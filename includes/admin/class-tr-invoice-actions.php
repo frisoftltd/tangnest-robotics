@@ -185,10 +185,17 @@ class TR_Invoice_Actions {
 			exit;
 		}
 
+		// v0.11.0: period is a derived display label, taken from the month
+		// period_end falls in — never the raw month field above, which only
+		// ever seeds the date defaults via this form's own JS. This is what
+		// keeps a backdated invoice's label consistent with the daily
+		// generator's and `wp tangnest backfill-cycle`'s convention.
+		$period = $period_end_dt->format( 'Y-m' );
+
 		// An admin may deliberately bill a span that crosses a month
 		// boundary — this never blocks the save, it only changes which
 		// success notice is shown afterward.
-		$dates_outside_period_month = 0 !== strpos( $period_start, $period ) || 0 !== strpos( $period_end, $period );
+		$dates_outside_period_month = 0 !== strpos( $period_start, $period );
 
 		$invoice_id = TR_Invoices::insert( [
 			'family_id'        => $family_id,

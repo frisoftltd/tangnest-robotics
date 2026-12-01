@@ -22,11 +22,12 @@ data, plus a genuine dry run for invoice generation and package
 consolidation. Registered only when running under WP-CLI; none of it
 runs on, or affects, a normal web request. Every command supports
 `--format=json` for scripting; `status`, `family`, `invoices` and
-`remind` also support `--format=table|csv|yaml`. Two exceptions have
+`remind` also support `--format=table|csv|yaml`. Three exceptions have
 no `--format` option: `test-product-amount`, which writes nothing to
 this plugin's tables but does create a real (if trivial) invoice at
-IremboPay, and `consolidate-packages`, a one-time migration whose
-output is a fixed report, not a queryable dataset.
+IremboPay; `consolidate-packages`, a one-time migration whose output is
+a fixed report, not a queryable dataset; and `backfill-cycle`, a
+one-time backfill whose output is the same kind of fixed report.
 
 No command prints a secret key, a raw token, or a full access/pay URL —
 token and link state are always shown as a status, never as the link
@@ -124,7 +125,7 @@ Would create 9 invoices for 2026-09 (26 Sep – 25 Oct), total 795,000 RWF
 
 Skipped 1 family
 [table] family  reason
-        2       already invoiced for 2026-09
+        2       already invoiced for this cycle
 
 No changes made. Run without --dry-run to create these.
 ```
@@ -247,7 +248,45 @@ Totals  14 families, 1,125,050.00 RWF before and after — no change
 No changes made. Re-run with --execute to apply.
 ```
 
+### `wp tangnest backfill-cycle [--execute] [--exclude=<ids>]`
+
+One-time backfill (v0.11.0) for a billing cycle the daily generator
+silently skipped. Unlike `generate`, which only ever asks "does
+billing_day fall on today", this looks backward: for each active
+family it computes the cycle they're currently in — the most recent
+occurrence of their billing day on or before today, through the day
+before the next one — and offers to create whatever invoice is missing
+for it. Reuses the same amount/snapshot logic and the same
+re-check-before-insert as `generate`.
+
+Dry run is the default, the same as `consolidate-packages` —
+forgetting `--execute` here must produce nothing. Each proposed cycle
+is checked against the family's paid invoices; an overlap of more than
+7 days is flagged with a warning so a cycle that would double-bill
+something already settled can be excluded with `--exclude=<ids>`
+before running for real.
+
+```
+$ wp tangnest backfill-cycle
+Would create 12 invoices, total 1,032,500 RWF
+
+[table] family  parent              period    cycle            amount    overlap
+        7       Umurerwa Emerance   2026-12   26 Nov – 25 Dec   120,000   5 days
+        24      Njoba Odii          2026-12   5 Nov – 4 Dec     47,500    ⚠ 29 days overlap with paid #52
+...
+
+No changes made. Re-run with --execute to apply.
+```
+
 ## Changelog
+
+### v0.11.0
+- Fix: Invoices are now keyed on the billing cycle start date, not the period label — a label collision could silently skip a whole month's billing
+- Fix: Cancelled and waived invoices no longer block a cycle from being regenerated
+- Changed: The period label is now taken from the month the cycle ends in, so an invoice covering 26 Nov – 25 Dec reads 2026-12
+- New: `wp tangnest backfill-cycle` creates invoices for a cycle that was missed
+- New: The daily generator logs why each family was skipped
+- Changed: An IremboPay webhook callback for an invoice that isn't ours now logs at debug level instead of info
 
 ### v0.10.5
 - Changed: Phone numbers are now entered in full international format with a country code, not Rwanda-only

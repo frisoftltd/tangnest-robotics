@@ -116,11 +116,23 @@ class TR_Webhook {
 			$outcome = 'exception: ' . $e->getMessage();
 			return $result;
 		} finally {
-			TR_Logger::info( 'IremboPay webhook interception', [
+			$context = [
 				'irembopay_invoice_number' => $invoice_number,
 				'claimed'                  => $claimed,
 				'outcome'                  => $outcome,
-			] );
+			];
+
+			// v0.11.0: a webhook retrying for an invoice that's never going
+			// to be ours (e.g. IremboPay retrying a dead test invoice,
+			// 21 times in one hour on 26 Nov 2026) is routine noise, not
+			// something worth an info-level line every time it fires.
+			// Anything we actually claimed, or couldn't even parse, still
+			// logs at info.
+			if ( 'not_ours' === $outcome ) {
+				TR_Logger::debug( 'IremboPay webhook interception', $context );
+			} else {
+				TR_Logger::info( 'IremboPay webhook interception', $context );
+			}
 		}
 	}
 

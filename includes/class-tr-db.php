@@ -91,6 +91,16 @@ class TR_DB {
 			self::migrate_phone_numbers_to_international_format();
 		}
 
+		// A brand new install's invoices table is created straight from
+		// create_tables() below, which already has the non-unique
+		// (family_id, period_start) index and nothing keyed on period — so
+		// there is no old unique index to drop and no stale label to
+		// recompute.
+		if ( $previous_version && version_compare( $previous_version, '0.11.0', '<' ) ) {
+			self::migrate_invoice_period_key();
+			self::migrate_recompute_invoice_period_labels();
+		}
+
 		update_option( self::DB_VERSION_OPTION, TANGNEST_ROBOTICS_DB_VERSION );
 	}
 
@@ -400,6 +410,90 @@ class TR_DB {
 	}
 
 	/**
+	 * v0.11.0 — period was never a safe uniqueness key: the daily
+	 * generator labels an invoice by the month it happens to run in, a
+	 * manually-created one by the month of service, and those two
+	 * conventions collided on 26 October, silently blocking thirteen
+	 * families' November billing under the old UNIQUE KEY (family_id,
+	 * period). dbDelta() never drops an index on its own, so the old
+	 * unique key needs its own explicit ALTER TABLE here. Its replacement
+	 * is a non-unique index on (family_id, period_start) — non-unique
+	 * because family #11 legitimately holds two invoices sharing one
+	 * period_start (#28 cancelled, #50 paid), which a unique constraint
+	 * could never allow. Runs once, as part of the version-gated upgrade
+	 * above.
+	 */
+	private static function migrate_invoice_period_key(): void {
+		global $wpdb;
+		$invoices_table = self::table_invoices();
+
+		$indexes     = $wpdb->get_results( "SHOW INDEX FROM {$invoices_table}" );
+		$index_names = array_unique( array_map( static function ( $row ) {
+			return $row->Key_name;
+		}, $indexes ) );
+
+		$had_unique_key   = in_array( 'family_period', $index_names, true );
+		$needs_new_index  = ! in_array( 'family_period_start', $index_names, true );
+
+		if ( $had_unique_key ) {
+			$wpdb->query( "ALTER TABLE {$invoices_table} DROP INDEX family_period" );
+		}
+
+		if ( $needs_new_index ) {
+			$wpdb->query( "ALTER TABLE {$invoices_table} ADD INDEX family_period_start (family_id, period_start)" );
+		}
+
+		TR_Logger::info( 'v0.11.0 migration: invoice period key replaced', [
+			'dropped_unique_family_period'    => $had_unique_key,
+			'added_family_period_start_index' => $needs_new_index,
+		] );
+	}
+
+	/**
+	 * v0.11.0 — period is now derived from the month period_end falls in
+	 * (an invoice covering 26 Nov – 25 Dec reads "2026-12"), not the month
+	 * generation happened to run in. Recomputes every existing row so old
+	 * and new invoices read consistently under the new convention.
+	 * Deliberately touches only the period column — amount, status,
+	 * dates and payment data are never written here. A row with no
+	 * period_end (pre-0.8.1, already backfilled by
+	 * migrate_backfill_invoice_period_dates()) is left alone rather than
+	 * guessed at. Runs once, as part of the version-gated upgrade above.
+	 */
+	private static function migrate_recompute_invoice_period_labels(): void {
+		global $wpdb;
+		$invoices_table = self::table_invoices();
+
+		$rows = $wpdb->get_results( "SELECT id, period, period_end FROM {$invoices_table}" );
+
+		$changed = 0;
+		foreach ( $rows as $row ) {
+			if ( empty( $row->period_end ) ) {
+				continue;
+			}
+
+			$new_period = gmdate( 'Y-m', strtotime( $row->period_end ) );
+			if ( $new_period === $row->period ) {
+				continue;
+			}
+
+			$wpdb->update(
+				$invoices_table,
+				[ 'period' => $new_period ],
+				[ 'id' => $row->id ],
+				[ '%s' ],
+				[ '%d' ]
+			);
+			$changed++;
+		}
+
+		TR_Logger::info( 'v0.11.0 migration: invoice period labels recomputed from period_end', [
+			'rows_changed' => $changed,
+			'rows_total'   => count( $rows ),
+		] );
+	}
+
+	/**
 	 * v0.6.0 makes monthly_amount a calculated figure by default. Every
 	 * family that existed before this ran had its amount hand-typed under
 	 * the old model — those figures must not be silently overwritten by a
@@ -572,7 +666,7 @@ class TR_DB {
 			created_at                DATETIME     NOT NULL,
 			updated_at                DATETIME     NOT NULL,
 			PRIMARY KEY  (id),
-			UNIQUE KEY family_period (family_id, period),
+			KEY family_period_start (family_id, period_start),
 			KEY status (status),
 			KEY due_date (due_date),
 			KEY irembopay_invoice_number (irembopay_invoice_number)

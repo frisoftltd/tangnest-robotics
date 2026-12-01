@@ -25,6 +25,16 @@
 define( 'ABSPATH', __DIR__ . '/' );
 define( 'DAY_IN_SECONDS', 86400 );
 
+// --- $wpdb stub: execute_plan() wraps each insert in its own
+// START TRANSACTION/COMMIT/ROLLBACK (v0.11.0) now that the unique DB key
+// is gone — the fake TR_Invoices below never touches $wpdb itself, this
+// is purely so that global $wpdb; $wpdb->query(...) has something to call.
+class WPDB_Stub {
+	public array $queries = [];
+	public function query( $sql ) { $this->queries[] = $sql; return true; }
+}
+$GLOBALS['wpdb'] = new WPDB_Stub();
+
 // --- Fixed "today" so billing-day math is deterministic. ---
 const TEST_TODAY = '2026-09-26';
 
@@ -145,20 +155,31 @@ class TR_Students {
 }
 
 class TR_Invoices {
-	private static array $store  = [ 7 => [ '2026-09' => true ] ]; // family 7 pre-invoiced
-	private static int   $next_id = 1000;
+	// family_id => period_start => status. Family 7 is pre-invoiced,
+	// pending, for the cycle starting on TEST_TODAY (v0.11.0: keyed on
+	// period_start, not the period label — see TR_Invoices' real class
+	// doc). Families 12/13 carry a cancelled/waived invoice for that same
+	// period_start on purpose: the whole point of this key change is that
+	// neither of those blocks the cycle from being billed again.
+	private static array $store = [
+		7  => [ '2026-09-26' => 'pending' ],
+		12 => [ '2026-09-26' => 'cancelled' ],
+		13 => [ '2026-09-26' => 'waived' ],
+	];
+	private static int $next_id = 1000;
 
-	public static function get_for_period( int $family_id, string $period ): ?object {
-		if ( ! empty( self::$store[ $family_id ][ $period ] ) ) {
-			return (object) [ 'id' => 1, 'family_id' => $family_id, 'period' => $period ];
+	public static function get_blocking_for_period_start( int $family_id, string $period_start ): ?object {
+		$status = self::$store[ $family_id ][ $period_start ] ?? null;
+		if ( null === $status || in_array( $status, [ 'cancelled', 'waived' ], true ) ) {
+			return null;
 		}
-		return null;
+		return (object) [ 'id' => 1, 'family_id' => $family_id, 'period_start' => $period_start, 'status' => $status ];
 	}
 
 	public static function insert( array $data ): int {
 		$GLOBALS['CALLS']['insert'][] = $data;
 		$id = ++self::$next_id;
-		self::$store[ (int) $data['family_id'] ][ $data['period'] ] = true;
+		self::$store[ (int) $data['family_id'] ][ $data['period_start'] ] = $data['status'] ?? 'pending';
 		return $id;
 	}
 
@@ -226,7 +247,10 @@ check( empty( $GLOBALS['CALLS']['send_invoice_issued_email'] ), 'build_plan(): n
 check( empty( $GLOBALS['CALLS']['log'] ), 'build_plan(): never calls TR_Logger — no log writes on a dry run' );
 check( 0 === $GLOBALS['CALLS']['mark_overdue_calls'], 'build_plan(): never calls TR_Invoices::mark_overdue_due_before()' );
 
-check( '2026-09' === $plan['period'], 'build_plan(): period is 2026-09' );
+// v0.11.0: period is derived from the month period_end falls in, not
+// from today — TEST_TODAY is 2026-09-26, so period_end is 2026-10-25
+// and the label is 2026-10, not 2026-09.
+check( '2026-10' === $plan['period'], 'build_plan(): period is 2026-10 (derived from period_end, not today)' );
 check( 2 === count( $plan['to_bill'] ), 'build_plan(): exactly 2 families would be billed' );
 check( 7 === count( $plan['skipped'] ), 'build_plan(): exactly 7 families are skipped' );
 
@@ -359,6 +383,33 @@ check(
 	'family 11 (program_end_date == today): still bills — the programme runs through its last day, not up to it'
 );
 
+// 4c. v0.11.0: a cancelled or waived invoice for this cycle must not
+//     block it from being billed again — the second real bug the period
+//     key change fixes. Families 12/13 are pre-loaded (see the TR_Invoices
+//     stub above) with a cancelled/waived invoice for exactly today's
+//     period_start.
+
+$GLOBALS['TEST_FAMILIES'][]   = make_family( 12 );
+$GLOBALS['TEST_FAMILIES'][]   = make_family( 13 );
+$GLOBALS['TEST_STUDENTS'][12] = [ (object) [ 'first_name' => 'X', 'last_name' => 'Y' ] ];
+$GLOBALS['TEST_STUDENTS'][13] = [ (object) [ 'first_name' => 'X', 'last_name' => 'Y' ] ];
+
+reset_calls();
+$plan_cancelled_blocks_nothing = TR_Invoice_Generator::build_plan( 12 );
+check( empty( $plan_cancelled_blocks_nothing['skipped'] ), 'family 12 (cancelled invoice on file for this cycle): not skipped' );
+check(
+	1 === count( $plan_cancelled_blocks_nothing['to_bill'] ) && 12 === ( $plan_cancelled_blocks_nothing['to_bill'][0]['family_id'] ?? null ),
+	'family 12: a cancelled invoice does not block regenerating this cycle'
+);
+
+reset_calls();
+$plan_waived_blocks_nothing = TR_Invoice_Generator::build_plan( 13 );
+check( empty( $plan_waived_blocks_nothing['skipped'] ), 'family 13 (waived invoice on file for this cycle): not skipped' );
+check(
+	1 === count( $plan_waived_blocks_nothing['to_bill'] ) && 13 === ( $plan_waived_blocks_nothing['to_bill'][0]['family_id'] ?? null ),
+	'family 13: a waived invoice does not block regenerating this cycle'
+);
+
 // 5. run() glues build_plan()+execute_plan()+the overdue sweep together,
 //    and logs skip reasons at the levels the old single-loop version did.
 // Families 1 and 9 are already invoiced for 2026-09 from step 4, so this
@@ -388,8 +439,9 @@ check( 2 === count( $GLOBALS['CALLS']['log'] ), 'run(--family=3): the ended noti
 check( 'info' === $GLOBALS['CALLS']['log'][0][0], 'run(--family=3): skip itself is logged at info level' );
 
 reset_calls();
-$run_result_4 = TR_Invoice_Generator::run( 6 ); // family 6: not_billing_day, not worth a log line of its own.
-check( 1 === count( $GLOBALS['CALLS']['log'] ), 'run(--family=6): not_billing_day is routine — only the run-complete line' );
+$run_result_4 = TR_Invoice_Generator::run( 6 ); // family 6: not_billing_day — v0.11.0: now logged too (every skip gets a line).
+check( 2 === count( $GLOBALS['CALLS']['log'] ), 'run(--family=6): not_billing_day now logs — the skip line plus the run-complete line' );
+check( 'info' === $GLOBALS['CALLS']['log'][0][0], 'run(--family=6): not_billing_day logs at info level' );
 
 if ( $failures > 0 ) {
 	echo "\n{$failures} failure(s).\n";

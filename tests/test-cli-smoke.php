@@ -31,6 +31,17 @@ namespace {
 define( 'ABSPATH', __DIR__ . '/' );
 define( 'TANGNEST_ROBOTICS_VERSION', '0.9.0' );
 define( 'TANGNEST_ROBOTICS_DB_VERSION', '0.8.6' );
+define( 'DAY_IN_SECONDS', 86400 );
+
+// v0.11.0 — TR_Invoice_Generator::execute_plan() (called by `generate`
+// without --dry-run, and reused as-is by `backfill-cycle --execute`)
+// wraps each insert in its own transaction now that the unique DB key on
+// (family_id, period) is gone. Nothing in this stub set touches $wpdb
+// itself, so this only needs to exist, not do anything.
+class WPDB_Stub {
+	public function query( $sql ) { return true; }
+}
+$GLOBALS['wpdb'] = new WPDB_Stub();
 
 class WP_CLI_Test_Exit extends \Exception {}
 
@@ -62,7 +73,7 @@ class WP_CLI {
 // --- WP function stubs ---
 
 function absint( $v ) { return abs( (int) $v ); }
-function current_time( $type ) { return 'mysql' === $type ? '2026-09-26 09:00:00' : ( 'Y-m-01' === $type ? '2026-09-01' : ( 'Y-m-t' === $type ? '2026-09-30' : ( 'Y-m' === $type ? '2026-09' : time() ) ) ); }
+function current_time( $type ) { return 'mysql' === $type ? '2026-09-26 09:00:00' : ( 'Y-m-01' === $type ? '2026-09-01' : ( 'Y-m-t' === $type ? '2026-09-30' : ( 'Y-m' === $type ? '2026-09' : ( 'Y-m-d' === $type ? '2026-09-26' : time() ) ) ) ); }
 function current_datetime() { return new \DateTimeImmutable( '2026-09-26', new \DateTimeZone( 'UTC' ) ); }
 function date_i18n( $format, $ts ) { return date( $format, $ts ); }
 function wp_date( $format, $ts ) { return date( $format, $ts ); }
@@ -73,6 +84,7 @@ function get_option( $name, $default = false ) { return 'admin_email' === $name 
 function wp_json_encode( $data, $flags = 0 ) { return json_encode( $data, $flags ); }
 function wp_generate_password( $length = 12, $special_chars = true, $extra_special_chars = false ) { return substr( str_repeat( 'ab12cd34ef56', 4 ), 0, $length ); }
 function wp_timezone() { return new \DateTimeZone( 'Africa/Kigali' ); }
+function __( $text, $domain = 'default' ) { return $text; }
 
 // --- Fixtures ---
 
@@ -124,6 +136,20 @@ class TR_Families {
 	public static function count( array $args = [] ): int { return count( self::get_list( $args ) ); }
 
 	public static function is_date_set( $v ): bool { return null !== $v && '' !== $v && '0000-00-00' !== $v; }
+
+	// v0.11.0: `backfill-cycle --execute` reuses TR_Invoice_Generator::
+	// execute_plan(), which calls build_student_snapshot(), which calls
+	// this — no fixture family here sets both program dates, so this
+	// always falls through to the package's duration, same as the real
+	// pre-v0.10.0 behaviour.
+	public static function total_months( int $family_id ): ?int {
+		$family = self::get( $family_id );
+		if ( null === $family ) {
+			return null;
+		}
+		$package = TR_Programs::get( (int) ( $family->package_id ?? 0 ) );
+		return $package ? (int) $package->duration_months : null;
+	}
 
 	public static function progress_label( object $family ): string { return 'Month 1 of 8'; }
 
@@ -202,21 +228,29 @@ class TR_Programs {
 class TR_Family_Events {
 	public static function get_by_family( int $family_id, int $limit = 0 ): array { return []; }
 	public static function actor_label( object $event ): string { return 'Tangnest'; }
+
+	// v0.11.0: `backfill-cycle --execute` reuses TR_Invoice_Generator::
+	// execute_plan(), which records an event for every invoice created.
+	public static function record( int $family_id, string $event_type, string $summary, ?string $old_value = null, ?string $new_value = null, ?int $recorded_by = null ): int {
+		return 1;
+	}
 }
 
 class TR_Invoices {
 	const STATUSES = [ 'pending', 'paid', 'overdue', 'cancelled', 'waived' ];
 
 	private static array $rows = [
-		9 => [ 'id' => 9, 'family_id' => 5, 'period' => '2026-09', 'status' => 'pending', 'amount' => 65000, 'currency' => 'RWF', 'due_date' => '2026-09-26', 'paid_at' => null ],
+		9 => [ 'id' => 9, 'family_id' => 5, 'period' => '2026-09', 'period_start' => '2026-08-26', 'period_end' => '2026-09-25', 'status' => 'pending', 'amount' => 65000, 'currency' => 'RWF', 'due_date' => '2026-09-26', 'paid_at' => null ],
 	];
 
 	public static function get( int $id ): ?object { return isset( self::$rows[ $id ] ) ? (object) self::$rows[ $id ] : null; }
 
 	public static function get_list( array $args = [] ): array { return array_map( static fn( $r ) => (object) $r, array_values( self::$rows ) ); }
 
-	public static function get_by_family( int $family_id ): array {
-		return array_values( array_map( static fn( $r ) => (object) $r, array_filter( self::$rows, static fn( $r ) => $r['family_id'] === $family_id ) ) );
+	public static function get_by_family( int $family_id, string $status = 'any' ): array {
+		return array_values( array_map( static fn( $r ) => (object) $r, array_filter( self::$rows, static function ( $r ) use ( $family_id, $status ) {
+			return $r['family_id'] === $family_id && ( 'any' === $status || $r['status'] === $status );
+		} ) ) );
 	}
 
 	public static function count( array $args = [] ): int { return count( self::$rows ); }
@@ -226,6 +260,12 @@ class TR_Invoices {
 	public static function collected_in_period( string $start, string $end ): float { return 240000.0; }
 
 	public static function get_for_period( int $family_id, string $period ): ?object { return null; }
+
+	// v0.11.0 — no fixture family has a pre-existing invoice for its
+	// current cycle, so this is always "nothing blocking" for this smoke
+	// test; the actual period_start/cancelled-waived logic is covered by
+	// tests/test-invoice-generator-plan.php.
+	public static function get_blocking_for_period_start( int $family_id, string $period_start ): ?object { return null; }
 
 	public static function insert( array $data ): int { return 999; }
 
@@ -375,6 +415,17 @@ check( 0 === count( TR_Invoices::get_list() ) || 1 === count( TR_Invoices::get_l
 
 run_command( static fn() => $cmd->generate( [], [ 'dry-run' => true, 'family' => 5 ] ), 'generate --dry-run --family=5' );
 run_command( static fn() => $cmd->generate( [], [ 'dry-run' => true, 'format' => 'json' ] ), 'generate --dry-run --format=json' );
+
+// backfill-cycle: dry run by default, --execute, --exclude.
+$lines = run_command( static fn() => $cmd->backfill_cycle( [], [] ), 'backfill-cycle (default, dry run)' );
+check( has_substring( $lines, 'Would create' ), 'backfill-cycle: says "Would create", not "Created"' );
+check( has_substring( $lines, 'No changes made' ), 'backfill-cycle: dry run reports no changes made' );
+
+run_command( static fn() => $cmd->backfill_cycle( [], [ 'exclude' => '2,6' ] ), 'backfill-cycle --exclude=2,6' );
+
+$lines = run_command( static fn() => $cmd->backfill_cycle( [], [ 'execute' => true ] ), 'backfill-cycle --execute' );
+check( has_substring( $lines, 'Created' ), 'backfill-cycle --execute: says "Created"' );
+check( ! has_substring( $lines, 'No changes made' ), 'backfill-cycle --execute: does not claim no changes were made' );
 
 // family <id>
 $lines = run_command( static fn() => $cmd->family( [ '5' ], [] ), 'family 5 (default)' );

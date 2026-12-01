@@ -2,10 +2,14 @@
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 /**
- * Thin $wpdb wrapper over wp_tr_invoices. The unique (family_id, period)
- * key on the table is the real safety net against double-billing — this
- * class never works around it with a "check first" query, it just lets a
- * duplicate insert() fail.
+ * Thin $wpdb wrapper over wp_tr_invoices. Before v0.11.0 a unique
+ * (family_id, period) key was the safety net against double-billing —
+ * it was dropped because period is a display label the generator and a
+ * manual invoice can mean different things by (see TR_DB's migration
+ * notes), not a key. get_blocking_for_period_start() is the
+ * application-level replacement: a deliberate trade of a DB-level
+ * guarantee for correct behaviour around cancelled/waived invoices, safe
+ * only because generation is a once-a-day, single-process operation.
  */
 class TR_Invoices {
 	const STATUSES = [ 'pending', 'paid', 'overdue', 'cancelled', 'waived' ];
@@ -159,6 +163,25 @@ class TR_Invoices {
 		$row = $wpdb->get_row( $wpdb->prepare(
 			"SELECT * FROM " . self::table() . " WHERE family_id = %d AND period = %s",
 			[ $family_id, $period ]
+		) );
+
+		return $row ?: null;
+	}
+
+	/**
+	 * The v0.11.0 replacement for keying generation off the period label
+	 * (see this class's own docblock): is there an invoice for this
+	 * family covering a cycle that starts on $period_start, which isn't
+	 * cancelled or waived — i.e. something that should still block this
+	 * cycle from being billed again. period_start is not unique either
+	 * (family #11 holds two), so this deliberately answers "is there
+	 * something blocking", not "fetch the one invoice for this cycle".
+	 */
+	public static function get_blocking_for_period_start( int $family_id, string $period_start ): ?object {
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare(
+			"SELECT * FROM " . self::table() . " WHERE family_id = %d AND period_start = %s AND status NOT IN (%s, %s) LIMIT 1",
+			[ $family_id, $period_start, 'cancelled', 'waived' ]
 		) );
 
 		return $row ?: null;

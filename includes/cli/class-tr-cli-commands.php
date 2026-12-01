@@ -306,6 +306,276 @@ class TR_CLI_Command {
 	}
 
 	/**
+	 * One-time backfill for a billing cycle the daily generator silently
+	 * skipped (v0.11.0 — see the release notes: a period-label collision
+	 * on 26 Oct 2026 made the 26 Nov run think thirteen families were
+	 * already invoiced). Unlike `generate`, which only ever evaluates
+	 * "does billing_day fall on today", this looks BACKWARD: for each
+	 * active family it computes the cycle they're currently IN — the
+	 * most recent occurrence of their billing day on or before today
+	 * through the day before the next one — and offers to create
+	 * whatever's missing for it. That backward-looking question is
+	 * deliberately something `generate`/TR_Invoice_Generator never asks
+	 * (see that class's own docblock on why); this command exists
+	 * precisely because an admin sometimes needs to ask it anyway.
+	 *
+	 * Reuses TR_Invoice_Generator::execute_plan() for the actual write —
+	 * same amount/snapshot logic, same re-check-before-insert, same
+	 * family event and email — so only the "which cycle" math below is
+	 * specific to this command.
+	 *
+	 * Dry run is the default, the opposite of `generate` and the same as
+	 * `consolidate-packages` — forgetting --execute here must produce
+	 * nothing against live billing data.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--execute]
+	 * : Actually create the invoices. Without this, prints what would
+	 * happen and writes nothing.
+	 *
+	 * [--exclude=<ids>]
+	 * : Comma-separated family IDs to leave out of this run — e.g. a
+	 * family whose proposed cycle overlaps something already paid.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp tangnest backfill-cycle
+	 *     wp tangnest backfill-cycle --execute --exclude=24
+	 *
+	 * @subcommand backfill-cycle
+	 * @when after_wp_load
+	 */
+	public function backfill_cycle( $args, $assoc_args ): void {
+		$execute = (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'execute', false );
+		$exclude = self::parse_id_list( (string) ( $assoc_args['exclude'] ?? '' ) );
+
+		$today_str = current_time( 'Y-m-d' );
+
+		$to_create = [];
+		$skipped   = [];
+
+		foreach ( TR_Families::get_list( [ 'status' => 'active', 'per_page' => 10000 ] ) as $family ) {
+			$family_id = (int) $family->id;
+
+			if ( in_array( $family_id, $exclude, true ) ) {
+				$skipped[] = [ 'family_id' => $family_id, 'code' => 'excluded', 'message' => 'excluded via --exclude' ];
+				continue;
+			}
+
+			$billable = TR_Invoice_Generator::is_billable( $family, $today_str );
+			if ( ! $billable['billable'] ) {
+				$skipped[] = [ 'family_id' => $family_id, 'code' => $billable['code'], 'message' => $billable['message'] ];
+				continue;
+			}
+
+			// is_billable() deliberately never checks program_start_date
+			// (see its own docblock) — this command's own skip list, unlike
+			// that shared gate, must include "not started yet" (Task 3 of
+			// the release this shipped in), so it's checked here instead.
+			if ( TR_Families::is_date_set( $family->program_start_date ) && $family->program_start_date > $today_str ) {
+				$skipped[] = [
+					'family_id' => $family_id,
+					'code'      => 'not_started',
+					'message'   => sprintf( 'programme has not started yet (starts %s)', $family->program_start_date ),
+				];
+				continue;
+			}
+
+			if ( (int) $family->billing_day < 1 ) {
+				$skipped[] = [ 'family_id' => $family_id, 'code' => 'no_billing_day', 'message' => 'no billing day set' ];
+				continue;
+			}
+
+			[ $period_start, $period_end ] = self::current_cycle_dates( (int) $family->billing_day, $today_str );
+
+			if ( null !== TR_Invoices::get_blocking_for_period_start( $family_id, $period_start ) ) {
+				$skipped[] = [
+					'family_id' => $family_id,
+					'code'      => 'already_invoiced',
+					'message'   => sprintf( 'already invoiced for this cycle (starting %s)', $period_start ),
+				];
+				continue;
+			}
+
+			$overlap = self::paid_overlap_days( $family_id, $period_start, $period_end );
+
+			$to_create[] = [
+				'family_id'       => $family_id,
+				'family'          => $family,
+				'period'          => substr( $period_end, 0, 7 ),
+				'period_start'    => $period_start,
+				'period_end'      => $period_end,
+				'due_date'        => $period_start,
+				'amount'          => $billable['amount'],
+				'currency'        => $family->currency ?: 'RWF',
+				'active_students' => $billable['active_students'],
+				'overlap_days'    => $overlap['days'],
+				'overlap_invoice' => $overlap['invoice_id'],
+			];
+		}
+
+		if ( ! $execute ) {
+			self::print_backfill_plan( $to_create, $skipped, $exclude, false );
+			WP_CLI::line( '' );
+			WP_CLI::line( 'No changes made. Re-run with --execute to apply.' );
+			return;
+		}
+
+		$result = TR_Invoice_Generator::execute_plan( [ 'to_bill' => $to_create ] );
+
+		TR_Logger::info( 'Backfill cycle run complete', [
+			'created'  => count( $result['created'] ),
+			'failed'   => count( $result['failed'] ),
+			'skipped'  => count( $skipped ),
+			'excluded' => $exclude,
+		] );
+
+		self::print_backfill_plan( $result['created'], $skipped, $exclude, true );
+
+		if ( ! empty( $result['failed'] ) ) {
+			WP_CLI::line( '' );
+			WP_CLI::warning( sprintf( '%d invoice(s) failed to insert — see the log.', count( $result['failed'] ) ) );
+		}
+	}
+
+	private static function parse_id_list( string $raw ): array {
+		if ( '' === trim( $raw ) ) {
+			return [];
+		}
+
+		return array_values( array_unique( array_filter( array_map( 'absint', explode( ',', $raw ) ) ) ) );
+	}
+
+	/**
+	 * The cycle a family is CURRENTLY in, as of today: period_start is the
+	 * most recent occurrence of their billing day on or before today;
+	 * period_end is the day before the next occurrence. billing_day is
+	 * clamped to a maximum of 28 at creation (TR_Families::
+	 * set_billing_anchor()), and every month has at least 28 days, so the
+	 * candidate date for "this month" is always valid.
+	 *
+	 * @return array{0: string, 1: string} [ period_start, period_end ], both Y-m-d.
+	 */
+	private static function current_cycle_dates( int $billing_day, string $today_str ): array {
+		$today = new DateTime( $today_str );
+		$day   = str_pad( (string) $billing_day, 2, '0', STR_PAD_LEFT );
+
+		$this_month_occurrence = DateTime::createFromFormat( 'Y-m-d', $today->format( 'Y-m' ) . '-' . $day );
+
+		$period_start = clone $this_month_occurrence;
+		if ( $this_month_occurrence > $today ) {
+			$period_start->modify( '-1 month' );
+		}
+
+		$period_end = clone $period_start;
+		$period_end->modify( '+1 month' )->modify( '-1 day' );
+
+		return [ $period_start->format( 'Y-m-d' ), $period_end->format( 'Y-m-d' ) ];
+	}
+
+	/**
+	 * How many days [$period_start, $period_end] overlaps the family's
+	 * most-overlapping PAID invoice — the number this command's "overlap"
+	 * column and >7-day warning are built from (Task 3 of the release
+	 * this shipped in: the October manual invoices ran a different cycle
+	 * to most families' billing day, so nearly every proposed cycle
+	 * overlaps something by a few days; this is what lets the admin see
+	 * which overlaps are routine and which, like family #24's, mean the
+	 * proposed cycle would double-bill something already settled).
+	 *
+	 * @return array{days: int, invoice_id: ?int}
+	 */
+	private static function paid_overlap_days( int $family_id, string $period_start, string $period_end ): array {
+		$best_days = 0;
+		$best_id   = null;
+
+		foreach ( TR_Invoices::get_by_family( $family_id, 'paid' ) as $invoice ) {
+			if ( empty( $invoice->period_start ) || empty( $invoice->period_end ) ) {
+				continue;
+			}
+
+			// Y-m-d strings compare correctly as plain strings — no need to
+			// round-trip through DateTime just to find the later/earlier one.
+			$overlap_start = max( $invoice->period_start, $period_start );
+			$overlap_end   = min( $invoice->period_end, $period_end );
+
+			if ( $overlap_start > $overlap_end ) {
+				continue;
+			}
+
+			$days = (int) ( ( strtotime( $overlap_end ) - strtotime( $overlap_start ) ) / DAY_IN_SECONDS ) + 1;
+
+			if ( $days > $best_days ) {
+				$best_days = $days;
+				$best_id   = (int) $invoice->id;
+			}
+		}
+
+		return [ 'days' => $best_days, 'invoice_id' => $best_id ];
+	}
+
+	private static function backfill_row( array $entry ): array {
+		$family = $entry['family'];
+		$user   = get_userdata( (int) $family->parent_user_id );
+
+		return [
+			'family' => $entry['family_id'],
+			'parent' => $user ? $user->display_name : '',
+			'period' => $entry['period'],
+			'cycle'  => date_i18n( 'j M', strtotime( $entry['period_start'] ) ) . ' – ' . date_i18n( 'j M', strtotime( $entry['period_end'] ) ),
+			'amount' => number_format( $entry['amount'], 0 ),
+			'overlap' => self::format_overlap( $entry['overlap_days'] ?? 0, $entry['overlap_invoice'] ?? null ),
+		];
+	}
+
+	private static function format_overlap( int $days, ?int $invoice_id ): string {
+		if ( $days <= 0 ) {
+			return '—';
+		}
+
+		if ( $days > 7 ) {
+			return sprintf( '⚠ %d days overlap with paid #%d', $days, $invoice_id );
+		}
+
+		return sprintf( '%d days', $days );
+	}
+
+	private static function print_backfill_plan( array $rows, array $skipped, array $exclude, bool $executed ): void {
+		$total = array_sum( array_map( static function ( $r ) {
+			return (float) $r['amount'];
+		}, $rows ) );
+		$currency = ! empty( $rows ) ? ( $rows[0]['currency'] ?? 'RWF' ) : 'RWF';
+
+		WP_CLI::line( sprintf(
+			'%s %d invoice%s, total %s %s',
+			$executed ? 'Created' : 'Would create',
+			count( $rows ),
+			1 === count( $rows ) ? '' : 's',
+			number_format( $total, 0 ),
+			$currency
+		) );
+		WP_CLI::line( '' );
+
+		if ( ! empty( $rows ) ) {
+			$table_rows = array_map( [ __CLASS__, 'backfill_row' ], $rows );
+			\WP_CLI\Utils\format_items( 'table', $table_rows, [ 'family', 'parent', 'period', 'cycle', 'amount', 'overlap' ] );
+		}
+
+		if ( ! empty( $skipped ) ) {
+			WP_CLI::line( '' );
+			WP_CLI::line( sprintf( 'Skipped %d famil%s', count( $skipped ), 1 === count( $skipped ) ? 'y' : 'ies' ) );
+			$skip_rows = array_map( static function ( $s ) {
+				return [ 'family' => $s['family_id'], 'code' => $s['code'], 'reason' => $s['message'] ];
+			}, $skipped );
+			\WP_CLI\Utils\format_items( 'table', $skip_rows, [ 'family', 'code', 'reason' ] );
+		}
+
+		WP_CLI::line( '' );
+		WP_CLI::line( sprintf( 'Excluded: %s', empty( $exclude ) ? 'none' : implode( ', ', $exclude ) ) );
+	}
+
+	/**
 	 * Everything about one family: parent, package, billing, programme
 	 * dates, progress, children, access/message token status, and every
 	 * invoice on file.

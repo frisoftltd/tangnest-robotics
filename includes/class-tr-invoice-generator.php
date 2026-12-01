@@ -21,14 +21,16 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 class TR_Invoice_Generator {
 
 	/**
-	 * Skip reasons worth a log line on a real run, and at what level —
-	 * matches the levels the pre-v0.9.0 inline version used. Reasons not
-	 * listed here (e.g. "not this family's billing day today") are too
-	 * routine to log on every single day they don't apply.
+	 * The level each skip code logs at (v0.11.0: every skip now gets a
+	 * line — see Task 4 of the release this shipped in. The 26 Nov 2026
+	 * incident, where thirteen silently-skipped families had to be
+	 * reconstructed from the invoices table a week later, is exactly what
+	 * this exists to prevent). A code not listed here still logs, at the
+	 * default 'info' level in log_skips() below — this map only raises
+	 * the more serious ones to 'warning'.
 	 */
 	const SKIP_LOG_LEVELS = [
 		'no_package'  => 'warning',
-		'ended'       => 'info',
 		'zero_amount' => 'warning',
 	];
 
@@ -53,6 +55,7 @@ class TR_Invoice_Generator {
 
 		TR_Logger::info( 'Invoice generation run complete', [
 			'created'        => count( $result['created'] ),
+			'skipped'        => count( $plan['skipped'] ),
 			'marked_overdue' => $overdue_count ?? 0,
 		] );
 
@@ -73,8 +76,16 @@ class TR_Invoice_Generator {
 	public static function build_plan( ?int $only_family_id = null ): array {
 		$today      = current_datetime();
 		$today_str  = $today->format( 'Y-m-d' );
-		$period     = $today->format( 'Y-m' );
 		$period_end = $today->modify( '+1 month' )->modify( '-1 day' )->format( 'Y-m-d' );
+
+		// v0.11.0: the period label is the month the cycle ENDS in, not
+		// the month generation happens to run in — an invoice created on
+		// 26 Nov covering 26 Nov - 25 Dec reads "2026-12", matching how
+		// Tangnest and parents already talk about it. Taking this straight
+		// off $period_end, rather than $today, is what makes this match
+		// every other place a period is generated (the admin "Create
+		// invoice" action, `wp tangnest backfill-cycle`).
+		$period = substr( $period_end, 0, 7 );
 
 		$families = TR_Families::get_list( [ 'status' => 'active', 'per_page' => 10000 ] );
 
@@ -88,7 +99,7 @@ class TR_Invoice_Generator {
 				continue;
 			}
 
-			$decision = self::evaluate_family( $family, $today, $today_str, $period );
+			$decision = self::evaluate_family( $family, $today, $today_str );
 
 			if ( null !== $decision['skip'] ) {
 				$skipped[] = array_merge(
@@ -172,7 +183,7 @@ class TR_Invoice_Generator {
 	 * ['skip' => ['code' => ..., 'message' => ..., 'context' => [...]]]
 	 * naming the first rule that excluded it.
 	 */
-	private static function evaluate_family( object $family, DateTimeInterface $today, string $today_str, string $period ): array {
+	private static function evaluate_family( object $family, DateTimeInterface $today, string $today_str ): array {
 		$family_id = (int) $family->id;
 
 		$billable = self::is_billable( $family, $today_str );
@@ -200,11 +211,15 @@ class TR_Invoice_Generator {
 			] ];
 		}
 
-		if ( null !== TR_Invoices::get_for_period( $family_id, $period ) ) {
+		// v0.11.0: keyed on period_start, not the period label — see
+		// TR_Invoices::get_blocking_for_period_start(). A cancelled or
+		// waived invoice no longer blocks this cycle from being billed
+		// again.
+		if ( null !== TR_Invoices::get_blocking_for_period_start( $family_id, $today_str ) ) {
 			return [ 'skip' => [
 				'code'    => 'already_invoiced',
-				'message' => sprintf( 'already invoiced for %s', $period ),
-				'context' => [ 'period' => $period ],
+				'message' => 'already invoiced for this cycle',
+				'context' => [ 'period_start' => $today_str ],
 			] ];
 		}
 
@@ -215,14 +230,41 @@ class TR_Invoice_Generator {
 	 * The execution step. Creates the invoice and sends the issued-invoice
 	 * email for every entry in $plan['to_bill'] — the one place either of
 	 * those actually happens. Never called for a dry run.
+	 *
+	 * v0.11.0: build_plan()'s get_blocking_for_period_start() check and
+	 * this method's insert() used to be protected end-to-end by the
+	 * UNIQUE KEY (family_id, period) — that key is gone (see TR_Invoices'
+	 * class doc), so each entry now re-checks for a blocking invoice
+	 * immediately before its own insert, inside its own transaction. This
+	 * is a deliberate trade of a DB-level guarantee for correct handling
+	 * of cancelled/waived invoices: it leaves a real, if tiny, race
+	 * window between the check and the insert. That's acceptable because
+	 * generation runs once a day, in a single process — the thing that
+	 * would actually need this race closed (two concurrent runs for the
+	 * same family) doesn't happen in practice. Whoever changes that
+	 * assumption later should put the uniqueness guarantee back at the DB
+	 * level instead of trusting this re-check alone.
 	 */
 	public static function execute_plan( array $plan ): array {
+		global $wpdb;
+
 		$created = [];
 		$failed  = [];
 
 		foreach ( $plan['to_bill'] as $entry ) {
 			$family    = $entry['family'];
 			$family_id = $entry['family_id'];
+
+			$wpdb->query( 'START TRANSACTION' );
+
+			if ( null !== TR_Invoices::get_blocking_for_period_start( $family_id, $entry['period_start'] ) ) {
+				$wpdb->query( 'ROLLBACK' );
+				TR_Logger::info( 'Invoice generation skipped at insert time: already invoiced for this cycle', [
+					'family_id'    => $family_id,
+					'period_start' => $entry['period_start'],
+				] );
+				continue;
+			}
 
 			$invoice_id = TR_Invoices::insert( [
 				'family_id'        => $family_id,
@@ -238,17 +280,16 @@ class TR_Invoice_Generator {
 			] );
 
 			if ( $invoice_id <= 0 ) {
-				// The unique (family_id, period) key is the real guard — this
-				// only fires if something else inserted the same period
-				// between build_plan()'s get_for_period() check and this
-				// insert().
-				TR_Logger::error( 'Invoice insert failed (likely a duplicate period)', [
+				$wpdb->query( 'ROLLBACK' );
+				TR_Logger::error( 'Invoice insert failed', [
 					'family_id' => $family_id,
 					'period'    => $entry['period'],
 				] );
 				$failed[] = $entry;
 				continue;
 			}
+
+			$wpdb->query( 'COMMIT' );
 
 			TR_Logger::info( 'Invoice generated', [
 				'family_id'  => $family_id,
@@ -280,11 +321,7 @@ class TR_Invoice_Generator {
 
 	private static function log_skips( array $skipped ): void {
 		foreach ( $skipped as $skip ) {
-			$level = self::SKIP_LOG_LEVELS[ $skip['code'] ] ?? null;
-			if ( null === $level ) {
-				continue;
-			}
-
+			$level   = self::SKIP_LOG_LEVELS[ $skip['code'] ] ?? 'info';
 			$context = array_merge( [ 'family_id' => $skip['family_id'] ], $skip['context'] ?? [] );
 			$message = 'Invoice generation skipped: ' . $skip['message'];
 
