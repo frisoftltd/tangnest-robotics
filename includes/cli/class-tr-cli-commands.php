@@ -109,9 +109,15 @@ class TR_CLI_Command {
 			} ) )
 			: [];
 
-		$invoices_pending = TR_Invoices::count( [ 'status' => 'pending' ] );
-		$invoices_paid    = TR_Invoices::count( [ 'status' => 'paid' ] );
-		$invoices_overdue = TR_Invoices::count( [ 'status' => 'overdue' ] );
+		// v0.11.1: pending/overdue reclassified via TR_Invoices::
+		// effective_status(), the same single source of truth the admin
+		// screen's view tabs now use — this is exactly the disagreement
+		// between this command and the admin list that the helper exists
+		// to close.
+		$pending_and_overdue = TR_Invoices::count_pending_and_overdue();
+		$invoices_pending    = $pending_and_overdue['pending'];
+		$invoices_overdue    = $pending_and_overdue['overdue'];
+		$invoices_paid       = TR_Invoices::count( [ 'status' => 'paid' ] );
 
 		$totals      = TR_Invoices::totals_by_status();
 		$outstanding = ( $totals['pending'] ?? 0.0 ) + ( $totals['overdue'] ?? 0.0 );
@@ -642,7 +648,7 @@ class TR_CLI_Command {
 				return [
 					'id'       => (int) $inv->id,
 					'period'   => $inv->period,
-					'status'   => $inv->status,
+					'status'   => TR_Invoices::effective_status( $inv ),
 					'amount'   => number_format( (float) $inv->amount, 0 ),
 					'currency' => $inv->currency,
 					'due_date' => $inv->due_date,
@@ -729,8 +735,17 @@ class TR_CLI_Command {
 			WP_CLI::error( sprintf( 'Unknown status "%s". Valid: %s', $status, implode( ', ', TR_Invoices::STATUSES ) ) );
 		}
 
+		// v0.11.1: pending/overdue is a status filter on TR_Invoices::
+		// effective_status(), not the stored column — a row stored
+		// "pending" whose due_date has passed must show up under
+		// --status=overdue (and disappear from --status=pending), same as
+		// the admin screen. Nothing else in TR_Invoices::STATUSES is ever
+		// reclassified, so every other value still filters at the SQL
+		// layer exactly as before.
+		$effective_status_filter = in_array( $status, [ 'pending', 'overdue' ], true );
+
 		$query_args = [ 'per_page' => 10000 ];
-		if ( '' !== $status ) {
+		if ( '' !== $status && ! $effective_status_filter ) {
 			$query_args['status'] = $status;
 		}
 		if ( $family_id > 0 ) {
@@ -742,6 +757,12 @@ class TR_CLI_Command {
 
 		$invoices = TR_Invoices::get_list( $query_args );
 
+		if ( $effective_status_filter ) {
+			$invoices = array_values( array_filter( $invoices, static function ( $inv ) use ( $status ) {
+				return $status === TR_Invoices::effective_status( $inv );
+			} ) );
+		}
+
 		$rows = array_map( static function ( $inv ) {
 			$family = TR_Families::get( (int) $inv->family_id );
 			$user   = $family ? get_userdata( (int) $family->parent_user_id ) : null;
@@ -751,7 +772,7 @@ class TR_CLI_Command {
 				'family'   => (int) $inv->family_id,
 				'parent'   => $user ? $user->display_name : '',
 				'period'   => $inv->period,
-				'status'   => $inv->status,
+				'status'   => TR_Invoices::effective_status( $inv ),
 				'amount'   => number_format( (float) $inv->amount, 0 ),
 				'currency' => $inv->currency,
 				'due_date' => $inv->due_date,
@@ -840,7 +861,7 @@ class TR_CLI_Command {
 			'parent_name'          => $user->display_name,
 			'parent_email'         => $user->user_email,
 			'period'               => $invoice->period,
-			'status'               => $invoice->status,
+			'status'               => TR_Invoices::effective_status( $invoice ),
 			'amount'               => number_format( (float) $invoice->amount, 0 ),
 			'currency'             => $invoice->currency,
 			'due_date'             => $invoice->due_date,

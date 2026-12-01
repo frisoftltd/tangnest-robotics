@@ -18,6 +18,48 @@ class TR_Invoices {
 		return TR_DB::table_invoices();
 	}
 
+	/**
+	 * v0.11.1 — the single source of truth for whether an invoice is
+	 * overdue right now, as opposed to whichever of the nightly sweep
+	 * (mark_overdue_due_before()) or a direct read of the stored status
+	 * column happened most recently. Before this existed, the admin
+	 * screen read ->status directly while `wp tangnest status` derived
+	 * overdue from due_date, so the two disagreed on everything the sweep
+	 * hadn't caught up to yet. Never writes anything — the stored column
+	 * still only ever changes via the sweep or an explicit status change
+	 * (payment, waive, cancel); this only changes what gets displayed or
+	 * counted in between.
+	 */
+	public static function effective_status( object $invoice ): string {
+		if ( 'pending' === $invoice->status && ! empty( $invoice->due_date ) && $invoice->due_date < current_time( 'Y-m-d' ) ) {
+			return 'overdue';
+		}
+
+		return $invoice->status;
+	}
+
+	/**
+	 * Pending/overdue counts reclassified through effective_status() —
+	 * global, not scoped to any filter, matching every other status tab
+	 * count this class exposes. Paid/cancelled/waived are never affected
+	 * by effective_status() (it only ever reclassifies a stored 'pending'
+	 * row), so counting those still uses the plain count() below.
+	 */
+	public static function count_pending_and_overdue(): array {
+		global $wpdb;
+		$rows = $wpdb->get_results( $wpdb->prepare(
+			"SELECT status, due_date FROM " . self::table() . " WHERE status IN (%s, %s)",
+			[ 'pending', 'overdue' ]
+		) );
+
+		$counts = [ 'pending' => 0, 'overdue' => 0 ];
+		foreach ( $rows as $row ) {
+			$counts[ self::effective_status( $row ) ]++;
+		}
+
+		return $counts;
+	}
+
 	public static function insert( array $data ): int {
 		global $wpdb;
 		$now = current_time( 'mysql' );

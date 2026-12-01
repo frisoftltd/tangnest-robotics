@@ -243,6 +243,28 @@ class TR_Invoices {
 		9 => [ 'id' => 9, 'family_id' => 5, 'period' => '2026-09', 'period_start' => '2026-08-26', 'period_end' => '2026-09-25', 'status' => 'pending', 'amount' => 65000, 'currency' => 'RWF', 'due_date' => '2026-09-26', 'paid_at' => null ],
 	];
 
+	// v0.11.1 — real logic, not stubbed away: this is the exact rule the
+	// real class's effective_status() implements, so a fixture's
+	// stored-pending-but-past-due row exercises the same reclassification
+	// the admin/CLI disagreement fix depends on.
+	public static function effective_status( object $invoice ): string {
+		if ( 'pending' === $invoice->status && ! empty( $invoice->due_date ) && $invoice->due_date < current_time( 'Y-m-d' ) ) {
+			return 'overdue';
+		}
+		return $invoice->status;
+	}
+
+	public static function count_pending_and_overdue(): array {
+		$counts = [ 'pending' => 0, 'overdue' => 0 ];
+		foreach ( self::$rows as $row ) {
+			$row_obj = (object) $row;
+			if ( in_array( $row_obj->status, [ 'pending', 'overdue' ], true ) ) {
+				$counts[ self::effective_status( $row_obj ) ]++;
+			}
+		}
+		return $counts;
+	}
+
 	public static function get( int $id ): ?object { return isset( self::$rows[ $id ] ) ? (object) self::$rows[ $id ] : null; }
 
 	public static function get_list( array $args = [] ): array { return array_map( static fn( $r ) => (object) $r, array_values( self::$rows ) ); }

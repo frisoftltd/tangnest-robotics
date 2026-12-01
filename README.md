@@ -280,6 +280,11 @@ No changes made. Re-run with --execute to apply.
 
 ## Changelog
 
+### v0.11.1
+- Changed: The Invoices screen now opens on the current month rather than all time
+- New: Monthly summary showing invoiced, collected, outstanding and collection rate per period
+- Fix: The admin screen and the CLI no longer disagree about which invoices are overdue
+
 ### v0.11.0
 - Fix: Invoices are now keyed on the billing cycle start date, not the period label — a label collision could silently skip a whole month's billing
 - Fix: Cancelled and waived invoices no longer block a cycle from being regenerated

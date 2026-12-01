@@ -35,6 +35,7 @@ class TR_Admin_Menu {
 		add_action( 'admin_init', [ 'TR_Invoice_Actions', 'maybe_handle_submit' ] );
 		add_action( 'admin_init', [ 'TR_Invoice_Actions', 'maybe_handle_row_actions' ] );
 		add_action( 'admin_init', [ 'TR_Invoice_Actions', 'maybe_handle_bulk_actions' ] );
+		add_action( 'admin_init', [ 'TR_Invoices_Table', 'maybe_handle_monthly_toggle' ] );
 		add_action( 'admin_init', [ $this, 'maybe_handle_row_actions' ] );
 		add_action( 'admin_init', [ $this, 'maybe_handle_family_row_actions' ] );
 	}
@@ -235,12 +236,26 @@ class TR_Admin_Menu {
 	private function render_invoices_list(): void {
 		$table = new TR_Invoices_Table();
 		$table->prepare_items();
+
+		// v0.11.1 Task 1: names the period in the heading whenever one is
+		// in effect, so a scoped figure (the common case now, since the
+		// default is the current month, not "All") is never mistaken for
+		// an all-time total.
+		$period_label = TR_Invoices_Table::period_heading_label( $table->resolve_period_filter() );
+		$heading      = '' !== $period_label
+			? sprintf(
+				/* translators: %s: month and year, e.g. December 2026 */
+				__( 'Invoices — %s', 'tangnest-robotics' ),
+				$period_label
+			)
+			: __( 'Invoices', 'tangnest-robotics' );
 		?>
 		<div class="wrap tr-admin-wrap">
-			<h1 class="wp-heading-inline"><?php esc_html_e( 'Invoices', 'tangnest-robotics' ); ?></h1>
+			<h1 class="wp-heading-inline"><?php echo esc_html( $heading ); ?></h1>
 			<hr class="wp-header-end">
 
 			<?php $table->render_summary_bar(); ?>
+			<?php $table->render_monthly_breakdown(); ?>
 
 			<form method="get">
 				<input type="hidden" name="page" value="<?php echo esc_attr( self::PAGE_INVOICES ); ?>">

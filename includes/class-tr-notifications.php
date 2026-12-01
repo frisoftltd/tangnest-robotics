@@ -216,8 +216,12 @@ class TR_Notifications {
 
 	/**
 	 * Used by the admin "Send reminder" row action on the Invoices screen.
-	 * Works for a pending or an overdue invoice — $days_overdue is 0 unless
-	 * the invoice is actually overdue.
+	 * Works for a pending or an overdue invoice — $days_overdue is 0
+	 * unless the invoice is actually overdue. v0.11.1: checked via
+	 * TR_Invoices::effective_status(), not the stored column directly —
+	 * a row still stored 'pending' whose due date has already passed
+	 * must still read as overdue in the email, or a reminder sent between
+	 * nightly sweeps would wrongly tell the parent nothing is due yet.
 	 */
 	public static function send_reminder_email( int $invoice_id ): bool {
 		$invoice = TR_Invoices::get( $invoice_id );
@@ -240,7 +244,7 @@ class TR_Notifications {
 		$pay_url       = self::pay_url_with_token( (int) $invoice->id, $message_token );
 
 		$days_overdue = 0;
-		if ( 'overdue' === $invoice->status ) {
+		if ( 'overdue' === TR_Invoices::effective_status( $invoice ) ) {
 			$days_overdue = max( 0, (int) floor( ( current_time( 'timestamp' ) - strtotime( $invoice->due_date ) ) / DAY_IN_SECONDS ) );
 		}
 
