@@ -22,6 +22,83 @@ class TR_Families {
 	const STATUSES        = [ 'active', 'inactive', 'completed' ];
 	const REVIEW_OPTION    = 'tangnest_robotics_review_families';
 
+	/**
+	 * v0.12.0 — family_type. 'programme' is the 8-month, monthly-billed
+	 * product; 'camp' is a one-off holiday camp, paid once and never
+	 * touched by the recurring billing engine. TYPE_ANY is a query
+	 * sentinel only, never stored.
+	 *
+	 * Nothing outside this class may spell 'programme' or 'camp' as a
+	 * string literal in a query: billing and reporting code asks
+	 * billing_type() (or camp_type(), when it is deliberately listing
+	 * camps) and this class's scoping helpers. That single choke point is
+	 * the whole point of v0.12.0 — a week was lost to one concept meaning
+	 * different things in different queries, and this must not repeat it.
+	 */
+	const TYPE_PROGRAMME = 'programme';
+	const TYPE_CAMP      = 'camp';
+	const TYPE_ANY       = 'any';
+
+	/**
+	 * The family type the recurring billing engine, the monthly
+	 * collection figures and the Families screen operate on. Every
+	 * billing/reporting family query is routed through this; get_list()
+	 * and count() apply it by default, so a caller has to explicitly ask
+	 * for camp_type() or TYPE_ANY to see anything else.
+	 */
+	public static function billing_type(): string {
+		return self::TYPE_PROGRAMME;
+	}
+
+	/**
+	 * Only for code that is deliberately listing or reporting on camps
+	 * (the Camps screen, `wp tangnest camps`, the camp revenue figures).
+	 */
+	public static function camp_type(): string {
+		return self::TYPE_CAMP;
+	}
+
+	public static function is_camp( object $family ): bool {
+		return ( $family->family_type ?? self::TYPE_PROGRAMME ) === self::camp_type();
+	}
+
+	public static function is_billing_type( object $family ): bool {
+		return ( $family->family_type ?? self::TYPE_PROGRAMME ) === self::billing_type();
+	}
+
+	/**
+	 * A prepared `family_type = '<type>'` fragment against $column
+	 * (e.g. 'f.family_type'), for the raw-SQL joins that can't go through
+	 * get_list(). '' for TYPE_ANY (no restriction). Defaults to
+	 * billing_type().
+	 */
+	public static function type_clause( ?string $type = null, string $column = 'family_type' ): string {
+		global $wpdb;
+		$type = $type ?? self::billing_type();
+
+		if ( self::TYPE_ANY === $type ) {
+			return '1=1';
+		}
+
+		return $wpdb->prepare( "{$column} = %s", [ $type ] );
+	}
+
+	/**
+	 * A prepared `<invoice family column> IN (SELECT id FROM families
+	 * WHERE family_type = ...)` fragment — how invoice aggregates are
+	 * scoped to one family type without joining. Defaults to
+	 * billing_type(). '1=1' for TYPE_ANY.
+	 */
+	public static function family_id_in_type( string $column = 'family_id', ?string $type = null ): string {
+		$type = $type ?? self::billing_type();
+
+		if ( self::TYPE_ANY === $type ) {
+			return '1=1';
+		}
+
+		return "{$column} IN ( SELECT id FROM " . self::table() . ' WHERE ' . self::type_clause( $type ) . ' )';
+	}
+
 	private static function table(): string {
 		return TR_DB::table_families();
 	}
@@ -68,6 +145,19 @@ class TR_Families {
 		return '%s';
 	}
 
+	/**
+	 * billing_day for a camp is the literal NULL keyword, never a bound
+	 * value — same reason as date_fragment(). For every other type it is
+	 * the integer it always was (0 meaning "not yet anchored").
+	 */
+	private static function billing_day_fragment( string $family_type, $value, array &$args ): string {
+		if ( self::camp_type() === $family_type ) {
+			return 'NULL';
+		}
+		$args[] = absint( $value );
+		return '%d';
+	}
+
 	public static function insert( array $data ): int {
 		global $wpdb;
 		$now = current_time( 'mysql' );
@@ -75,14 +165,22 @@ class TR_Families {
 		$program_start_date = self::normalize_date( $data['program_start_date'] ?? null );
 		$program_end_date   = self::normalize_date( $data['program_end_date'] ?? null );
 
+		$requested_type = $data['family_type'] ?? self::billing_type();
+		$family_type    = in_array( $requested_type, [ self::billing_type(), self::camp_type() ], true ) ? $requested_type : self::billing_type();
+
 		$args = [
 			absint( $data['parent_user_id'] ),
+			$family_type,
 			number_format( (float) ( $data['monthly_amount'] ?? 0 ), 2, '.', '' ),
 			! empty( $data['package_id'] ) ? absint( $data['package_id'] ) : null,
 			absint( $data['months_paid'] ?? 0 ),
 			$data['currency'] ?? 'RWF',
-			absint( $data['billing_day'] ?? 0 ),
 		];
+
+		// A camp has no billing day — NULL, never 0. 0 is the programme
+		// "not yet anchored" sentinel; NULL is a second line of defence
+		// against the daily generator ever picking a camp up.
+		$billing_day_sql = self::billing_day_fragment( $family_type, $data['billing_day'] ?? 0, $args );
 
 		$start_sql = self::date_fragment( $program_start_date, $args );
 		$end_sql   = self::date_fragment( $program_end_date, $args );
@@ -97,13 +195,15 @@ class TR_Families {
 		$args[] = $now;
 
 		$sql = $wpdb->prepare(
-			"INSERT INTO " . self::table() . " (parent_user_id, monthly_amount, package_id, months_paid, currency, billing_day, program_start_date, program_end_date, negotiated_amount, negotiated_for_child_count, negotiated_note, status, notes, created_at, updated_at)
-			 VALUES (%d, %s, %d, %d, %s, %d, {$start_sql}, {$end_sql}, {$negotiated_sql}, %d, %s, %s, %s, %s, %s)",
+			"INSERT INTO " . self::table() . " (parent_user_id, family_type, monthly_amount, package_id, months_paid, currency, billing_day, program_start_date, program_end_date, negotiated_amount, negotiated_for_child_count, negotiated_note, status, notes, created_at, updated_at)
+			 VALUES (%d, %s, %s, %d, %d, %s, {$billing_day_sql}, {$start_sql}, {$end_sql}, {$negotiated_sql}, %d, %s, %s, %s, %s, %s)",
 			$args
 		);
-		$wpdb->query( $sql );
+		$result = $wpdb->query( $sql );
 
-		return (int) $wpdb->insert_id;
+		// A failed INSERT leaves insert_id at whatever the last successful
+		// insert on this connection produced — report 0, never that stale id.
+		return false === $result ? 0 : (int) $wpdb->insert_id;
 	}
 
 	public static function update( int $id, array $data ): bool {
@@ -113,11 +213,16 @@ class TR_Families {
 		$program_start_date = self::normalize_date( $data['program_start_date'] ?? null );
 		$program_end_date   = self::normalize_date( $data['program_end_date'] ?? null );
 
+		// update() never changes family_type (that only happens via
+		// convert_to_programme()). billing_day is decided in SQL against
+		// the STORED type, so a camp family's stays NULL whatever a form
+		// posts — no read-then-write window, and no extra query.
 		$args = [
 			number_format( (float) ( $data['monthly_amount'] ?? 0 ), 2, '.', '' ),
 			! empty( $data['package_id'] ) ? absint( $data['package_id'] ) : null,
 			absint( $data['months_paid'] ?? 0 ),
 			$data['currency'] ?? 'RWF',
+			self::camp_type(),
 			absint( $data['billing_day'] ?? 0 ),
 		];
 
@@ -134,7 +239,7 @@ class TR_Families {
 		$args[] = $id;
 
 		$sql = $wpdb->prepare(
-			"UPDATE " . self::table() . " SET monthly_amount = %s, package_id = %d, months_paid = %d, currency = %s, billing_day = %d, program_start_date = {$start_sql}, program_end_date = {$end_sql},
+			"UPDATE " . self::table() . " SET monthly_amount = %s, package_id = %d, months_paid = %d, currency = %s, billing_day = CASE WHEN family_type = %s THEN NULL ELSE %d END, program_start_date = {$start_sql}, program_end_date = {$end_sql},
 			 negotiated_amount = {$negotiated_sql}, negotiated_for_child_count = %d, negotiated_note = %s, status = %s, notes = %s, updated_at = %s WHERE id = %d",
 			$args
 		);
@@ -154,6 +259,45 @@ class TR_Families {
 			"UPDATE " . self::table() . " SET monthly_amount = %s, updated_at = %s WHERE id = %d",
 			[ number_format( $amount, 2, '.', '' ), current_time( 'mysql' ), $id ]
 		) );
+	}
+
+	/**
+	 * Move to programme (v0.12.0) — the conversion the camp design exists
+	 * for. One UPDATE: type becomes billing_type(), the programme package,
+	 * amount, dates and a real billing day are written together, and
+	 * months_paid restarts at 0 (a camp never advanced it). The camp
+	 * invoice is untouched — it is history. Any negotiated rate is
+	 * cleared: it was agreed for a different product. Returns false if the
+	 * family isn't a camp family (so a double submit can't re-run it).
+	 */
+	public static function convert_to_programme( int $id, array $data ): bool {
+		global $wpdb;
+
+		$family = self::get( $id );
+		if ( null === $family || ! self::is_camp( $family ) ) {
+			return false;
+		}
+
+		$args = [
+			self::billing_type(),
+			absint( $data['package_id'] ),
+			number_format( (float) $data['monthly_amount'], 2, '.', '' ),
+			min( 28, max( 1, absint( $data['billing_day'] ) ) ),
+		];
+		$start_sql = self::date_fragment( self::normalize_date( $data['program_start_date'] ?? null ), $args );
+		$end_sql   = self::date_fragment( self::normalize_date( $data['program_end_date'] ?? null ), $args );
+		$args[]    = current_time( 'mysql' );
+		$args[]    = $id;
+		$args[]    = self::camp_type();
+
+		$sql = $wpdb->prepare(
+			"UPDATE " . self::table() . " SET family_type = %s, package_id = %d, monthly_amount = %s, billing_day = %d, program_start_date = {$start_sql}, program_end_date = {$end_sql},
+			 months_paid = 0, status = 'active', negotiated_amount = NULL, negotiated_for_child_count = NULL, negotiated_note = NULL, updated_at = %s
+			 WHERE id = %d AND family_type = %s",
+			$args
+		);
+
+		return false !== $wpdb->query( $sql ) && 1 === (int) $wpdb->rows_affected;
 	}
 
 	/**
@@ -427,6 +571,13 @@ class TR_Families {
 			return;
 		}
 
+		// A camp is paid once and has no months to count — advancing it
+		// would also auto-complete it (two weeks rounds to one month) the
+		// moment its only invoice was paid.
+		if ( self::is_camp( $family ) ) {
+			return;
+		}
+
 		$months_paid = (int) $family->months_paid + 1;
 
 		$sql = $wpdb->prepare(
@@ -532,7 +683,7 @@ class TR_Families {
 			'page'     => 1,
 		] );
 
-		$allowed_orderby = [ 'id', 'monthly_amount', 'billing_day', 'status', 'created_at' ];
+		$allowed_orderby = [ 'id', 'monthly_amount', 'billing_day', 'status', 'created_at', 'program_end_date' ];
 		$orderby         = in_array( $args['orderby'], $allowed_orderby, true ) ? $args['orderby'] : 'id';
 		$order           = 'DESC' === strtoupper( $args['order'] ) ? 'DESC' : 'ASC';
 
@@ -560,6 +711,15 @@ class TR_Families {
 	private static function build_where( array $args ): array {
 		$where  = [ '1=1' ];
 		$params = [];
+
+		// Scoped to billing_type() unless the caller explicitly names
+		// camp_type() or TYPE_ANY — a list/count that forgets to think
+		// about camps gets programme families only, never a mix.
+		$type = $args['family_type'] ?? self::billing_type();
+		if ( self::TYPE_ANY !== $type ) {
+			$where[]  = 'family_type = %s';
+			$params[] = in_array( $type, [ self::billing_type(), self::camp_type() ], true ) ? $type : self::billing_type();
+		}
 
 		if ( ! empty( $args['status'] ) ) {
 			$where[]  = 'status = %s';
@@ -605,6 +765,11 @@ class TR_Families {
 
 		$family = self::get( $family_id );
 		if ( null === $family || (int) $family->billing_day > 0 ) {
+			return;
+		}
+
+		// A camp family never gets a billing day — NULL stays NULL.
+		if ( self::is_camp( $family ) ) {
 			return;
 		}
 

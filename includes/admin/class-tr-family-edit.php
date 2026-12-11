@@ -56,6 +56,17 @@ class TR_Family_Edit {
 		$package    = $package_id > 0 ? TR_Programs::get( $package_id ) : null;
 		if ( null === $package ) {
 			$errors[] = __( 'Please select a package.', 'tangnest-robotics' );
+		} else {
+			// v0.12.0: the package type must match the family's own — never
+			// bill a programme family a camp total, or a camp family a
+			// monthly rate. (Move to programme is the one way across.)
+			$posted_family = $family_id > 0 ? TR_Families::get( $family_id ) : null;
+			$expected_type = ( $posted_family && TR_Families::is_camp( $posted_family ) ) ? TR_Programs::TYPE_CAMP : TR_Programs::TYPE_PROGRAMME;
+			if ( ( $package->package_type ?? TR_Programs::TYPE_PROGRAMME ) !== $expected_type ) {
+				$errors[] = TR_Programs::TYPE_CAMP === $expected_type
+					? __( 'A camp family can only be on a camp package. Use Move to programme on the Camps screen to put them on the 8-month programme.', 'tangnest-robotics' )
+					: __( 'Please select a programme package — camp packages are only for camp registrations.', 'tangnest-robotics' );
+			}
 		}
 
 		$billing_day_input = isset( $_POST['billing_day'] ) ? absint( $_POST['billing_day'] ) : 0;
@@ -683,7 +694,12 @@ class TR_Family_Edit {
 		$existing_parent_first  = $posted['existing_first_name'] ?? ( $selected_existing_user ? $selected_existing_user->first_name : '' );
 		$existing_parent_last   = $posted['existing_last_name'] ?? ( $selected_existing_user ? $selected_existing_user->last_name : '' );
 
-		$active_packages = TR_Programs::get_list( [ 'status' => 'active', 'per_page' => 200 ] );
+		// v0.12.0: a family can only be on a package of its own type — a
+		// programme family never sees camp packages here (and so can't be
+		// billed a camp's total every month), and vice versa for an
+		// existing camp family being edited.
+		$family_package_type = ( $family && TR_Families::is_camp( $family ) ) ? TR_Programs::TYPE_CAMP : TR_Programs::TYPE_PROGRAMME;
+		$active_packages     = TR_Programs::get_list( [ 'status' => 'active', 'package_type' => $family_package_type, 'per_page' => 200 ] );
 
 		// A family whose package has since been archived must still show
 		// it selected, not silently fall back to "— Select —".

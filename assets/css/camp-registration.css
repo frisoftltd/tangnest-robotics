@@ -1,0 +1,24 @@
+/* [tangnest_camp_registration] — v0.12.0 */
+.tr-camp-reg { max-width: 640px; margin: 0 auto; }
+.tr-camp-reg fieldset.tr-camp-reg__group { border: 1px solid #d8dde6; border-radius: 8px; padding: 16px 20px; margin: 0 0 20px; }
+.tr-camp-reg legend { font-weight: 700; padding: 0 8px; }
+.tr-camp-reg label { display: block; font-weight: 600; margin-bottom: 4px; }
+.tr-camp-reg input[type="text"],
+.tr-camp-reg input[type="email"],
+.tr-camp-reg input[type="tel"],
+.tr-camp-reg select { width: 100%; box-sizing: border-box; padding: 10px; }
+.tr-camp-reg__row { display: flex; gap: 12px; }
+.tr-camp-reg__row > p { flex: 1; margin: 0 0 12px; }
+.tr-camp-reg__child { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
+.tr-camp-reg__child input { flex: 1; }
+.tr-camp-reg__remove { background: none; border: 0; font-size: 22px; line-height: 1; cursor: pointer; color: #8a94a6; }
+.tr-camp-reg__price { background: #f4f7fb; border-radius: 6px; padding: 10px 14px; min-height: 1em; margin: 8px 0 0; }
+.tr-camp-reg__price:empty { display: none; }
+.tr-camp-reg__error { color: #b42318; margin: 4px 0 0; font-size: 0.9em; }
+.tr-camp-reg__notice { background: #f4f7fb; border-radius: 6px; padding: 14px 16px; }
+.tr-camp-reg__notice--ok { background: #ecfdf3; color: #067647; }
+.tr-camp-reg__notice--error { background: #fef3f2; color: #b42318; }
+.tr-camp-reg__submit { padding: 12px 28px; font-size: 1em; cursor: pointer; }
+/* Honeypot: off-screen rather than display:none, which simple bots skip. */
+.tr-camp-reg__hp { position: absolute; left: -9999px; top: auto; width: 1px; height: 1px; overflow: hidden; }
+@media (max-width: 520px) { .tr-camp-reg__row { flex-direction: column; gap: 0; } }

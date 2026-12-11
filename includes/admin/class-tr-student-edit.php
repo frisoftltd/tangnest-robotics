@@ -204,7 +204,7 @@ class TR_Student_Edit {
 		$posted = $state['values'] ?? [];
 
 		$family_mode = $posted['family_mode'] ?? 'existing';
-		$families    = TR_Families::get_list( [ 'per_page' => 200 ] );
+		$families    = TR_Families::get_list( [ 'per_page' => 200, 'family_type' => TR_Families::TYPE_ANY ] ); // deliberately both types: a camp child's family must stay selectable
 
 		$selected_family_id = isset( $posted['family_id'] ) ? absint( $posted['family_id'] ) : ( $student->family_id ?? 0 );
 		?>

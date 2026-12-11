@@ -278,7 +278,28 @@ Would create 12 invoices, total 1,032,500 RWF
 No changes made. Re-run with --execute to apply.
 ```
 
+## Holiday camps (v0.12.0)
+
+Camps are a separate product: paid once, no billing day, never touched by the monthly billing engine. A camp family has `wp_tr_families.family_type = 'camp'` and `billing_day` NULL. Every billing and reporting query goes through `TR_Families::billing_type()`; camp lists ask for camps by name.
+
+**Setup**
+1. Robotics → Packages → add a package, Type = Camp. Set camp start/end dates, the 1–3 child total prices, and the IremboPay product code.
+2. Tick "Offer on the public registration form". A camp shows on the form when it is active, flagged, has a complete 1–3 price table, a product code and both dates — regardless of what the dates are. Nothing closes a camp automatically: untick the checkbox to take it off the form.
+3. Create a page containing `[tangnest_camp_registration]`.
+4. Robotics → Settings → Camp registration: choose that page, set the notify email, and turn **Enable camp registration** on (default off — with it off the shortcode renders nothing and submissions are refused).
+
+**Abuse protection** (no third-party dependency): an off-screen honeypot and a signed 3-second time check (both discard silently and show the normal success page), a WordPress nonce, and a limit of 5 per IP per hour (bot discards and successful registrations count; a parent's validation mistakes do not). Every submission is logged with a truncated IP and its outcome. If this proves insufficient, the next step is the `captcha-code-authentication` plugin; it is deliberately not wired in yet.
+
+**Reporting:** Robotics → Camps shows camp revenue (Invoiced, Collected, Outstanding, Paid rate). The Invoices screen and monthly breakdown are programme-only. `wp tangnest status` has a Camps block and `wp tangnest camps [--format=json]` lists camp families. "Move to programme" converts a camp family into the 8-month programme.
+
 ## Changelog
+
+### v0.12.0
+- New: Holiday camps — one-off packages with their own dates and a single payment, kept out of monthly billing
+- New: Parents can register themselves for a camp from a public form, off by default
+- New: Robotics → Camps screen with its own revenue figures, reported apart from the programme
+- New: Move a camp family into the 8-month programme in one step
+- New: Per-package control over which camps appear on the public form
 
 ### v0.11.1
 - Changed: The Invoices screen now opens on the current month rather than all time

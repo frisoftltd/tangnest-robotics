@@ -121,12 +121,28 @@ $GLOBALS['TEST_FAMILIES'] = [
 // --- Stub collaborators (not the real classes — see test-invoice-generator-plan.php for why) ---
 
 class TR_Families {
+
+	// v0.12.0 — the family-type scoping the real class applies. The fake
+	// get_list() honours it the same way (default: billing_type() only),
+	// so a camp fixture is excluded by the same rule, not by luck.
+	public static function billing_type(): string { return 'programme'; }
+	public static function camp_type(): string { return 'camp'; }
+	public static function is_camp( object $family ): bool { return ( $family->family_type ?? 'programme' ) === 'camp'; }
+	public static function is_billing_type( object $family ): bool { return ( $family->family_type ?? 'programme' ) === 'programme'; }
+	public static function type_clause( ?string $type = null, string $column = 'family_type' ): string { return '1=1'; }
+	private static function filter_by_type( array $families, array $args ): array {
+		$type = $args['family_type'] ?? 'programme';
+		if ( 'any' === $type ) {
+			return $families;
+		}
+		return array_values( array_filter( $families, static fn( $f ) => ( $f->family_type ?? 'programme' ) === $type ) );
+	}
 	const STATUSES = [ 'active', 'inactive', 'completed' ];
 
 	public static function get( int $id ): ?object { return $GLOBALS['TEST_FAMILIES'][ $id ] ?? null; }
 
 	public static function get_list( array $args = [] ): array {
-		$out = array_values( $GLOBALS['TEST_FAMILIES'] );
+		$out = self::filter_by_type( array_values( $GLOBALS['TEST_FAMILIES'] ), $args );
 		if ( ! empty( $args['status'] ) ) {
 			$out = array_values( array_filter( $out, static fn( $f ) => $f->status === $args['status'] ) );
 		}
@@ -223,6 +239,29 @@ class TR_Programs {
 	// smoke test; the price-table completeness logic itself is covered by
 	// the real TR_Programs unit behaviour, not re-tested here.
 	public static function missing_price_labels( object $package ): array { return []; }
+}
+
+// v0.12.0 — the camp data source `wp tangnest status` / `camps` read. A
+// fixed fixture: 3 current camp families, 1 past, with revenue that must
+// show up ONLY in the Camps block, never in Outstanding/Collected.
+class TR_Camps {
+	const PAGE         = 'tangnest-robotics-camps';
+	const VIEW_CURRENT = 'current';
+	const VIEW_PAST    = 'past';
+
+	public static function summary(): array {
+		return [
+			'active'  => 3,
+			'past'    => 1,
+			'revenue' => [ 'invoiced' => 270000.0, 'collected' => 180000.0, 'outstanding' => 90000.0, 'collection_rate' => 66.7 ],
+		];
+	}
+
+	public static function get_rows( array $args = [] ): array { return []; }
+
+	public static function totals_for_rows( array $rows ): array {
+		return [ 'invoiced' => 0.0, 'collected' => 0.0, 'outstanding' => 0.0, 'collection_rate' => 0.0 ];
+	}
 }
 
 class TR_Family_Events {
@@ -406,6 +445,11 @@ check( has_substring( $lines, 'has no package' ), 'status: flags the family with
 check( has_substring( $lines, 'no IremboPay secret key' ), 'status: flags online pay enabled with no secret key' );
 check( has_substring( $lines, 'not scheduled' ), 'status: flags the missing cron event' );
 check( none_contain( $lines, 'raw' ) && none_contain( $lines, 'http' ), 'status: no URL-looking value in the output' );
+
+// v0.12.0: the Camps block, clearly apart from the programme figures.
+check( has_line( $lines, 'Camps         3 active, 1 past' ), 'status: Camps block shows active/past camp counts' );
+check( has_line( $lines, 'Camp revenue  270,000 RWF invoiced, 180,000 collected, 90,000 outstanding' ), 'status: Camps block shows camp revenue' );
+check( ! has_substring( $lines, 'Outstanding   270' ) && ! has_substring( $lines, 'Outstanding   90,000' ), 'status: camp revenue never appears in the programme Outstanding figure' );
 
 // Family 2 is active with billing_day=24 but no package — it can never
 // actually produce an invoice. Before is_billable() was shared with

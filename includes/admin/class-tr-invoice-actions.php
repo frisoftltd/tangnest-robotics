@@ -715,9 +715,17 @@ class TR_Invoice_Actions {
 		);
 	}
 
+	/**
+	 * v0.12.0: the Camps screen reuses these handlers (record payment,
+	 * reminders) and asks to come back to itself via tr_return=camps —
+	 * the only value honoured, so this can never be turned into an open
+	 * redirect.
+	 */
 	private static function redirect_with_notice( string $notice ): void {
+		$returns_to_camps = 'camps' === ( $_REQUEST['tr_return'] ?? '' );
+
 		wp_safe_redirect( add_query_arg( [
-			'page'      => TR_Admin_Menu::PAGE_INVOICES,
+			'page'      => $returns_to_camps ? TR_Camps::PAGE : TR_Admin_Menu::PAGE_INVOICES,
 			'tr_notice' => $notice,
 		], admin_url( 'admin.php' ) ) );
 		exit;
@@ -763,6 +771,9 @@ class TR_Invoice_Actions {
 			<form method="post">
 				<?php wp_nonce_field( 'tr_invoice_payment_' . $invoice_id, 'tr_invoice_payment_nonce' ); ?>
 				<input type="hidden" name="invoice_id" value="<?php echo esc_attr( $invoice_id ); ?>">
+				<?php if ( 'camps' === ( $_REQUEST['tr_return'] ?? '' ) ) : ?>
+					<input type="hidden" name="tr_return" value="camps">
+				<?php endif; ?>
 				<table class="form-table" role="presentation">
 					<tr>
 						<th><label for="tr-method"><?php esc_html_e( 'Method', 'tangnest-robotics' ); ?></label></th>

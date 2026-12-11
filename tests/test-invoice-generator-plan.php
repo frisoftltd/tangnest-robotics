@@ -76,6 +76,11 @@ $GLOBALS['TEST_FAMILIES'] = [
 	make_family( 7 ),                                                          // already_invoiced
 	make_family( 8, [ 'monthly_amount' => 0 ] ),                               // zero_amount
 	make_family( 9, [ 'monthly_amount' => 120000 ] ),                          // bills
+	// v0.12.0: a camp family that would otherwise bill today if anything
+	// let it through — active, package, children, amount, and even a
+	// billing day that matches today. It must be absent from the plan
+	// entirely: not in to_bill, and not in skipped with a reason either.
+	make_family( 10, [ 'family_type' => 'camp', 'monthly_amount' => 90000 ] ),
 ];
 
 $GLOBALS['TEST_STUDENTS'] = [
@@ -87,6 +92,7 @@ $GLOBALS['TEST_STUDENTS'] = [
 	7 => [ (object) [ 'first_name' => 'X', 'last_name' => 'Y' ] ],
 	8 => [ (object) [ 'first_name' => 'X', 'last_name' => 'Y' ] ],
 	9 => [ (object) [ 'first_name' => 'Bosco', 'last_name' => 'N' ], (object) [ 'first_name' => 'Divine', 'last_name' => 'N' ] ],
+	10 => [ (object) [ 'first_name' => 'Camp', 'last_name' => 'Kid' ], (object) [ 'first_name' => 'Camp', 'last_name' => 'Kid2' ] ],
 ];
 
 // --- Call recorders, inspected by the assertions below. ---
@@ -102,8 +108,24 @@ $GLOBALS['CALLS'] = [
 // doubles covering only what TR_Invoice_Generator actually calls. ---
 
 class TR_Families {
+
+	// v0.12.0 — the family-type scoping the real class applies. The fake
+	// get_list() honours it the same way (default: billing_type() only),
+	// so a camp fixture is excluded by the same rule, not by luck.
+	public static function billing_type(): string { return 'programme'; }
+	public static function camp_type(): string { return 'camp'; }
+	public static function is_camp( object $family ): bool { return ( $family->family_type ?? 'programme' ) === 'camp'; }
+	public static function is_billing_type( object $family ): bool { return ( $family->family_type ?? 'programme' ) === 'programme'; }
+	public static function type_clause( ?string $type = null, string $column = 'family_type' ): string { return '1=1'; }
+	private static function filter_by_type( array $families, array $args ): array {
+		$type = $args['family_type'] ?? 'programme';
+		if ( 'any' === $type ) {
+			return $families;
+		}
+		return array_values( array_filter( $families, static fn( $f ) => ( $f->family_type ?? 'programme' ) === $type ) );
+	}
 	public static function get_list( array $args = [] ): array {
-		return $GLOBALS['TEST_FAMILIES'];
+		return self::filter_by_type( $GLOBALS['TEST_FAMILIES'], $args );
 	}
 
 	public static function is_date_set( $value ): bool {
@@ -269,6 +291,27 @@ check( 'no_children' === ( $skip_by_family[5] ?? null ), 'family 5 skipped: no_c
 check( 'not_billing_day' === ( $skip_by_family[6] ?? null ), 'family 6 skipped: not_billing_day' );
 check( 'already_invoiced' === ( $skip_by_family[7] ?? null ), 'family 7 skipped: already_invoiced' );
 check( 'zero_amount' === ( $skip_by_family[8] ?? null ), 'family 8 skipped: zero_amount' );
+
+// v0.12.0: the camp family (10) is invisible to generation.
+$all_plan_ids = array_merge( array_column( $plan['to_bill'], 'family_id' ), array_column( $plan['skipped'], 'family_id' ) );
+check( ! in_array( 10, $all_plan_ids, true ), 'build_plan(): camp family 10 is not listed at all — not billed, not even skipped-with-a-reason' );
+
+$camp_only_plan = TR_Invoice_Generator::build_plan( 10 );
+check( empty( $camp_only_plan['to_bill'] ) && empty( $camp_only_plan['skipped'] ), '--family=<camp>: the plan is empty, the camp is never evaluated' );
+
+// Second line of defence: a camp family handed straight to the shared
+// gate, or to execute_plan(), is still refused — never an invoice.
+$camp_family = make_family( 10, [ 'family_type' => 'camp', 'monthly_amount' => 90000 ] );
+$camp_gate   = TR_Invoice_Generator::is_billable( $camp_family, TEST_TODAY );
+check( false === $camp_gate['billable'] && 'not_billing_type' === $camp_gate['code'], 'is_billable(): a camp family is never billable' );
+
+reset_calls();
+$forced = TR_Invoice_Generator::execute_plan( [ 'to_bill' => [ [
+	'family_id' => 10, 'family' => $camp_family, 'period' => '2026-10', 'period_start' => TEST_TODAY, 'period_end' => '2026-10-25',
+	'due_date' => TEST_TODAY, 'amount' => 90000.0, 'currency' => 'RWF', 'active_students' => $GLOBALS['TEST_STUDENTS'][10],
+] ] ] );
+check( empty( $GLOBALS['CALLS']['insert'] ) && empty( $forced['created'] ) && 1 === count( $forced['failed'] ), 'execute_plan(): refuses to insert an invoice for a camp family even if handed one' );
+reset_calls();
 
 // 1b. TR_Invoice_Generator::is_billable() directly — the shared gate
 //     extracted so `wp tangnest status`'s "next billing" figure and

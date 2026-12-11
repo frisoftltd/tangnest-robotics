@@ -128,6 +128,12 @@ class TR_CLI_Command {
 
 		[ $next_billing_date, $next_billing_count ] = self::next_billing_summary( $active_families, $billability );
 
+		// v0.12.0: camps are reported in their own block, never folded into
+		// the Families / Invoices / Outstanding / Collected figures above —
+		// those are programme-only by construction (TR_Families and
+		// TR_Invoices scope to billing_type() by default).
+		$camps = TR_Camps::summary();
+
 		$cron_next_ts = wp_next_scheduled( TR_Cron::HOOK );
 
 		$irembopay          = TR_IremboPay_Settings::get();
@@ -191,6 +197,11 @@ class TR_CLI_Command {
 			'invoices_overdue'            => $invoices_overdue,
 			'outstanding_amount'          => round( $outstanding, 2 ),
 			'collected_this_month'        => round( $collected_this_month, 2 ),
+			'camps_active'                => $camps['active'],
+			'camps_past'                  => $camps['past'],
+			'camp_invoiced'               => round( $camps['revenue']['invoiced'], 2 ),
+			'camp_collected'              => round( $camps['revenue']['collected'], 2 ),
+			'camp_outstanding'            => round( $camps['revenue']['outstanding'], 2 ),
 			'currency'                    => 'RWF',
 			'next_billing_date'           => $next_billing_date,
 			'next_billing_family_count'   => $next_billing_count,
@@ -252,6 +263,100 @@ class TR_CLI_Command {
 	}
 
 	/**
+	 * List holiday-camp families with their camp, amount and invoice
+	 * status (v0.12.0). Camps are paid once and never part of monthly
+	 * billing, so they are listed here rather than under any other
+	 * command's figures. Read-only.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--view=<view>]
+	 * : Which camps to list. Default: current (camp ends today or later).
+	 * ---
+	 * default: current
+	 * options:
+	 *   - current
+	 *   - past
+	 *   - all
+	 * ---
+	 *
+	 * [--package=<id>]
+	 * : Only families on this camp package.
+	 *
+	 * [--format=<format>]
+	 * : Render output in a particular format.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - csv
+	 *   - json
+	 *   - yaml
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp tangnest camps
+	 *     wp tangnest camps --view=all --format=json
+	 *
+	 * @when after_wp_load
+	 */
+	public function camps( $args, $assoc_args ): void {
+		$view   = $assoc_args['view'] ?? TR_Camps::VIEW_CURRENT;
+		$format = $assoc_args['format'] ?? 'table';
+
+		if ( ! in_array( $view, [ 'current', 'past', 'all' ], true ) ) {
+			WP_CLI::error( sprintf( 'Unknown view "%s". Valid: current, past, all', $view ) );
+		}
+
+		$rows = TR_Camps::get_rows( [
+			'view'       => $view,
+			'package_id' => isset( $assoc_args['package'] ) ? absint( $assoc_args['package'] ) : 0,
+		] );
+
+		$items = [];
+		foreach ( $rows as $row ) {
+			$invoice = $row->invoice;
+			$items[] = [
+				'family_id'  => (int) $row->id,
+				'parent'     => $row->display_name ?? '(no user)',
+				'email'      => $row->user_email ?? '',
+				'phone'      => $row->phone ?? '',
+				'children'   => (int) $row->active_students,
+				'camp'       => $row->camp_name ?? '(deleted camp)',
+				'camp_dates' => TR_Programs::format_date_range( $row->program_start_date, $row->program_end_date ),
+				'amount'     => round( (float) $row->monthly_amount, 2 ),
+				'invoice_id' => $invoice ? (int) $invoice->id : null,
+				'invoice'    => $invoice ? TR_Invoices::effective_status( $invoice ) : 'none',
+				'registered' => substr( (string) $row->created_at, 0, 10 ),
+			];
+		}
+
+		if ( in_array( $format, [ 'json', 'yaml' ], true ) ) {
+			WP_CLI::print_value( $items, $assoc_args );
+			return;
+		}
+
+		if ( empty( $items ) ) {
+			WP_CLI::line( 'No camp families.' );
+			return;
+		}
+
+		\WP_CLI\Utils\format_items( $format, $items, [ 'family_id', 'parent', 'email', 'phone', 'children', 'camp', 'camp_dates', 'amount', 'invoice', 'registered' ] );
+
+		if ( 'table' === $format ) {
+			$totals = TR_Camps::totals_for_rows( $rows );
+			WP_CLI::line( sprintf(
+				'Invoiced %s, collected %s, outstanding %s RWF — paid rate %s%%',
+				number_format( $totals['invoiced'], 0 ),
+				number_format( $totals['collected'], 0 ),
+				number_format( $totals['outstanding'], 0 ),
+				number_format( $totals['collection_rate'], 1 )
+			) );
+		}
+	}
+
+	/**
 	 * Preview or run monthly invoice generation. Shares its decision code
 	 * with the daily cron job — this never runs a second copy of the
 	 * eligibility rules, it calls the exact same one.
@@ -291,6 +396,9 @@ class TR_CLI_Command {
 			$family = TR_Families::get( $family_id );
 			if ( null === $family ) {
 				WP_CLI::error( "Family {$family_id} not found." );
+			}
+			if ( ! TR_Families::is_billing_type( $family ) ) {
+				WP_CLI::error( "Family {$family_id} is a camp family — camps are paid once at registration and are never part of monthly generation." );
 			}
 			if ( 'active' !== $family->status ) {
 				WP_CLI::warning( "Family {$family_id} status is \"{$family->status}\", not \"active\" — it is never eligible for generation." );
@@ -361,7 +469,9 @@ class TR_CLI_Command {
 		$to_create = [];
 		$skipped   = [];
 
-		foreach ( TR_Families::get_list( [ 'status' => 'active', 'per_page' => 10000 ] ) as $family ) {
+		// v0.12.0: billing_type() families only — a camp family is never
+		// backfilled; it has no billing cycle to be missing one of.
+		foreach ( TR_Families::get_list( [ 'status' => 'active', 'family_type' => TR_Families::billing_type(), 'per_page' => 10000 ] ) as $family ) {
 			$family_id = (int) $family->id;
 
 			if ( in_array( $family_id, $exclude, true ) ) {
@@ -1225,7 +1335,7 @@ class TR_CLI_Command {
 		$families_table = TR_DB::table_families();
 
 		return (float) $wpdb->get_var( $wpdb->prepare(
-			"SELECT COALESCE(SUM(monthly_amount), 0) FROM {$families_table} WHERE status = %s",
+			"SELECT COALESCE(SUM(monthly_amount), 0) FROM {$families_table} WHERE status = %s AND " . TR_Families::type_clause(),
 			[ 'active' ]
 		) );
 	}
@@ -1835,6 +1945,15 @@ class TR_CLI_Command {
 		WP_CLI::line( sprintf( 'Invoices      %d pending, %d paid, %d overdue', $data['invoices_pending'], $data['invoices_paid'], $data['invoices_overdue'] ) );
 		WP_CLI::line( sprintf( 'Outstanding   %s %s', number_format( $data['outstanding_amount'], 0 ), $data['currency'] ) );
 		WP_CLI::line( sprintf( 'Collected     %s %s this month', number_format( $data['collected_this_month'], 0 ), $data['currency'] ) );
+		WP_CLI::line( '' );
+		WP_CLI::line( sprintf( 'Camps         %d active, %d past', $data['camps_active'], $data['camps_past'] ) );
+		WP_CLI::line( sprintf(
+			'Camp revenue  %s %s invoiced, %s collected, %s outstanding',
+			number_format( $data['camp_invoiced'], 0 ),
+			$data['currency'],
+			number_format( $data['camp_collected'], 0 ),
+			number_format( $data['camp_outstanding'], 0 )
+		) );
 		WP_CLI::line( '' );
 
 		if ( $data['next_billing_date'] ) {

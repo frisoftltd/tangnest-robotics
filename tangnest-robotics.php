@@ -3,7 +3,7 @@
  * Plugin Name:       Tangnest Robotics — Class & Payment Manager
  * Plugin URI:        https://github.com/frisoftltd/tangnest-robotics
  * Description:       Manages robotics class enrollment, family billing, and IremboPay payments for Tangnest. Standalone — does not require WooCommerce or Tutor LMS.
- * Version:           0.11.1
+ * Version:           0.12.0
  * Author:            Fri Soft Ltd
  * Author URI:        https://frisoft.rw
  * License:           GPL-2.0-or-later
@@ -15,8 +15,8 @@
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-define( 'TANGNEST_ROBOTICS_VERSION',     '0.11.1' );
-define( 'TANGNEST_ROBOTICS_DB_VERSION',  '0.11.0' );
+define( 'TANGNEST_ROBOTICS_VERSION',     '0.12.0' );
+define( 'TANGNEST_ROBOTICS_DB_VERSION',  '0.12.0' );
 define( 'TANGNEST_ROBOTICS_PLUGIN_FILE', __FILE__ );
 define( 'TANGNEST_ROBOTICS_PLUGIN_DIR',  plugin_dir_path( __FILE__ ) );
 define( 'TANGNEST_ROBOTICS_PLUGIN_URL',  plugin_dir_url( __FILE__ ) );
@@ -71,6 +71,8 @@ final class Tangnest_Robotics {
 		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-irembopay-api.php';
 		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-payment.php';
 		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-webhook.php';
+		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-camps.php';
+		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-camp-registration.php';
 
 		if ( is_admin() ) {
 			require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/admin/class-tr-admin-menu.php';
@@ -82,6 +84,7 @@ final class Tangnest_Robotics {
 			require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/admin/class-tr-settings-page.php';
 			require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/admin/class-tr-invoices-table.php';
 			require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/admin/class-tr-invoice-actions.php';
+			require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/admin/class-tr-camps-page.php';
 		}
 
 		// wp-cli.phar loads the full plugin stack too, so this must stay
@@ -103,6 +106,7 @@ final class Tangnest_Robotics {
 		new TR_Parent_Dashboard();
 		new TR_Cron();
 		new TR_Webhook();
+		new TR_Camp_Registration();
 
 		if ( is_admin() ) {
 			new TR_Admin_Menu();

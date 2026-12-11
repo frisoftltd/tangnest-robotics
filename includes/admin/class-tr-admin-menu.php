@@ -13,6 +13,7 @@ class TR_Admin_Menu {
 	const PAGE_STUDENTS = 'tangnest-robotics-students';
 	const PAGE_PACKAGES = 'tangnest-robotics-packages';
 	const PAGE_INVOICES = 'tangnest-robotics-invoices';
+	const PAGE_CAMPS    = TR_Camps::PAGE;
 	const PAGE_SETTINGS = 'tangnest-robotics-settings';
 
 	public function __construct() {
@@ -32,6 +33,7 @@ class TR_Admin_Menu {
 		add_action( 'admin_init', [ 'TR_Packages_Page', 'maybe_handle_submit' ] );
 		add_action( 'admin_init', [ 'TR_Packages_Page', 'maybe_handle_row_actions' ] );
 		add_action( 'admin_init', [ 'TR_Settings_Page', 'maybe_handle_submit' ] );
+		add_action( 'admin_init', [ 'TR_Camps_Page', 'maybe_handle_actions' ] );
 		add_action( 'admin_init', [ 'TR_Invoice_Actions', 'maybe_handle_submit' ] );
 		add_action( 'admin_init', [ 'TR_Invoice_Actions', 'maybe_handle_row_actions' ] );
 		add_action( 'admin_init', [ 'TR_Invoice_Actions', 'maybe_handle_bulk_actions' ] );
@@ -52,6 +54,7 @@ class TR_Admin_Menu {
 		);
 
 		add_submenu_page( self::PAGE_FAMILIES, __( 'Families', 'tangnest-robotics' ), __( 'Families', 'tangnest-robotics' ), self::CAP, self::PAGE_FAMILIES, [ $this, 'render_families_page' ] );
+		add_submenu_page( self::PAGE_FAMILIES, __( 'Camps', 'tangnest-robotics' ), __( 'Camps', 'tangnest-robotics' ), self::CAP, self::PAGE_CAMPS, [ $this, 'render_camps_page' ] );
 		add_submenu_page( self::PAGE_FAMILIES, __( 'Students', 'tangnest-robotics' ), __( 'Students', 'tangnest-robotics' ), self::CAP, self::PAGE_STUDENTS, [ $this, 'render_students_page' ] );
 		add_submenu_page( self::PAGE_FAMILIES, __( 'Packages', 'tangnest-robotics' ), __( 'Packages', 'tangnest-robotics' ), self::CAP, self::PAGE_PACKAGES, [ $this, 'render_packages_page' ] );
 		add_submenu_page( self::PAGE_FAMILIES, __( 'Invoices', 'tangnest-robotics' ), __( 'Invoices', 'tangnest-robotics' ), self::CAP, self::PAGE_INVOICES, [ $this, 'render_invoices_page' ] );
@@ -197,6 +200,14 @@ class TR_Admin_Menu {
 		}
 
 		TR_Packages_Page::render();
+	}
+
+	public function render_camps_page(): void {
+		if ( ! current_user_can( self::CAP ) ) {
+			wp_die( esc_html__( 'You do not have permission to access this page.', 'tangnest-robotics' ) );
+		}
+
+		TR_Camps_Page::render();
 	}
 
 	public function render_settings_page(): void {
@@ -491,6 +502,10 @@ class TR_Admin_Menu {
 			'student_status_changed'  => [ 'success', __( 'Student status updated.', 'tangnest-robotics' ) ],
 			'invoice_updated'         => [ 'success', __( 'Invoice updated to the new amount.', 'tangnest-robotics' ) ],
 			'amount_edited'           => [ 'success', __( 'Invoice amount updated.', 'tangnest-robotics' ) ],
+			'camp_moved'              => [ 'success', __( 'Moved to the programme. Monthly billing will start from the next billing day.', 'tangnest-robotics' ) ],
+			'camp_deleted'            => [ 'success', __( 'Camp family permanently deleted.', 'tangnest-robotics' ) ],
+			'camp_not_found'          => [ 'error', __( 'That camp family could not be found.', 'tangnest-robotics' ) ],
+			'camp_delete_has_paid_invoices' => [ 'error', __( 'That camp family could not be deleted — it has a paid invoice, which is the financial record and must never be removed.', 'tangnest-robotics' ) ],
 		];
 
 		if ( 'invoices_bulk_deleted' === $notice ) {
@@ -575,7 +590,7 @@ class TR_Admin_Menu {
 		global $wpdb;
 		$families_table = TR_DB::table_families();
 		$count = (int) $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM {$families_table} WHERE status = %s AND package_id IS NULL",
+			"SELECT COUNT(*) FROM {$families_table} WHERE status = %s AND package_id IS NULL AND " . TR_Families::type_clause(),
 			[ 'active' ]
 		) );
 

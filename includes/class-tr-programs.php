@@ -24,6 +24,24 @@ class TR_Programs {
 	const STATUSES = [ 'active', 'inactive' ];
 
 	/**
+	 * v0.12.0 — package_type. A 'camp' package is a one-off holiday camp:
+	 * its price table is the TOTAL fee for that many children (not a
+	 * monthly rate), duration_months is ignored, and camp_start_date /
+	 * camp_end_date define it. Same four price columns, same lookup.
+	 */
+	const TYPE_PROGRAMME = 'programme';
+	const TYPE_CAMP      = 'camp';
+	const TYPES          = [ self::TYPE_PROGRAMME, self::TYPE_CAMP ];
+
+	/**
+	 * Child counts the public registration form can offer a price for —
+	 * and so how many child rows it allows. A camp package only has to be
+	 * priced for 1–3 to qualify; a 4th+ child needs price_additional_child
+	 * or the submission is refused as unpriceable.
+	 */
+	const REGISTRATION_MAX_CHILDREN = 8;
+
+	/**
 	 * child_count 1-3 to its own price column — 4+ is price_3_children
 	 * plus price_additional_child per extra child beyond 3, which has no
 	 * column of its own (see TR_Families::price_for_child_count()).
@@ -81,12 +99,20 @@ class TR_Programs {
 		$args[] = ( $data['start_date'] ?? '' ) !== '' ? $data['start_date'] : null;
 		$args[] = ( $data['notes'] ?? '' ) !== '' ? sanitize_textarea_field( $data['notes'] ) : null;
 		$args[] = in_array( $data['status'] ?? 'active', self::STATUSES, true ) ? $data['status'] : 'active';
+
+		$package_type = in_array( $data['package_type'] ?? self::TYPE_PROGRAMME, self::TYPES, true ) ? $data['package_type'] : self::TYPE_PROGRAMME;
+		$args[]       = $package_type;
+		$args[]       = ! empty( $data['show_on_registration'] ) ? 1 : 0;
+
+		$camp_start_sql = self::date_fragment( self::camp_date( $data['camp_start_date'] ?? null ), $args );
+		$camp_end_sql   = self::date_fragment( self::camp_date( $data['camp_end_date'] ?? null ), $args );
+
 		$args[] = $now;
 		$args[] = $now;
 
 		$sql = $wpdb->prepare(
-			"INSERT INTO " . self::table() . " (name, duration_months, default_monthly_fee, irembopay_product_code, course, child_count, price_1_child, price_2_children, price_3_children, price_additional_child, start_date, notes, status, created_at, updated_at)
-			 VALUES (%s, %d, %s, %s, %s, %d, {$price_1_sql}, {$price_2_sql}, {$price_3_sql}, {$price_4_sql}, %s, %s, %s, %s, %s)",
+			"INSERT INTO " . self::table() . " (name, duration_months, default_monthly_fee, irembopay_product_code, course, child_count, price_1_child, price_2_children, price_3_children, price_additional_child, start_date, notes, status, package_type, show_on_registration, camp_start_date, camp_end_date, created_at, updated_at)
+			 VALUES (%s, %d, %s, %s, %s, %d, {$price_1_sql}, {$price_2_sql}, {$price_3_sql}, {$price_4_sql}, %s, %s, %s, %s, %d, {$camp_start_sql}, {$camp_end_sql}, %s, %s)",
 			$args
 		);
 		$wpdb->query( $sql );
@@ -115,17 +141,135 @@ class TR_Programs {
 		$args[] = ( $data['start_date'] ?? '' ) !== '' ? $data['start_date'] : null;
 		$args[] = ( $data['notes'] ?? '' ) !== '' ? sanitize_textarea_field( $data['notes'] ) : null;
 		$args[] = in_array( $data['status'] ?? 'active', self::STATUSES, true ) ? $data['status'] : 'active';
+
+		// The v0.12.0 fields keep their stored value when a caller doesn't
+		// pass them (the archive row action and the CLI both rebuild a
+		// package from a fixed list of keys that predates these columns).
+		$existing     = self::get( $id );
+		$package_type = $data['package_type'] ?? ( $existing->package_type ?? self::TYPE_PROGRAMME );
+		$package_type = in_array( $package_type, self::TYPES, true ) ? $package_type : self::TYPE_PROGRAMME;
+		$args[]       = $package_type;
+		$args[]       = (int) ( array_key_exists( 'show_on_registration', $data ) ? ! empty( $data['show_on_registration'] ) : ! empty( $existing->show_on_registration ) );
+
+		$camp_start     = array_key_exists( 'camp_start_date', $data ) ? $data['camp_start_date'] : ( $existing->camp_start_date ?? null );
+		$camp_end       = array_key_exists( 'camp_end_date', $data ) ? $data['camp_end_date'] : ( $existing->camp_end_date ?? null );
+		$camp_start_sql = self::date_fragment( self::camp_date( $camp_start ), $args );
+		$camp_end_sql   = self::date_fragment( self::camp_date( $camp_end ), $args );
+
 		$args[] = $now;
 		$args[] = $id;
 
 		$sql = $wpdb->prepare(
 			"UPDATE " . self::table() . " SET name = %s, duration_months = %d, default_monthly_fee = %s, irembopay_product_code = %s, course = %s, child_count = %d,
 			 price_1_child = {$price_1_sql}, price_2_children = {$price_2_sql}, price_3_children = {$price_3_sql}, price_additional_child = {$price_4_sql},
-			 start_date = %s, notes = %s, status = %s, updated_at = %s WHERE id = %d",
+			 start_date = %s, notes = %s, status = %s, package_type = %s, show_on_registration = %d, camp_start_date = {$camp_start_sql}, camp_end_date = {$camp_end_sql},
+			 updated_at = %s WHERE id = %d",
 			$args
 		);
 
 		return false !== $wpdb->query( $sql );
+	}
+
+	/**
+	 * Same NULL-keyword approach as price_fragment() — a DATE column fed
+	 * an empty string through %s stores '0000-00-00', not NULL.
+	 */
+	private static function date_fragment( ?string $value, array &$args ): string {
+		if ( null === $value ) {
+			return 'NULL';
+		}
+		$args[] = $value;
+		return '%s';
+	}
+
+	private static function camp_date( $value ): ?string {
+		return ( null !== $value && '' !== $value && '0000-00-00' !== $value ) ? (string) $value : null;
+	}
+
+	public static function is_camp( object $package ): bool {
+		return ( $package->package_type ?? self::TYPE_PROGRAMME ) === self::TYPE_CAMP;
+	}
+
+	/**
+	 * "15 to 26 Dec" (same month), "28 Dec to 8 Jan" (across months),
+	 * "28 Dec 2026 to 8 Jan 2027" (across years). Empty when either camp
+	 * date is unset.
+	 */
+	public static function camp_dates_label( object $package, bool $long_month = false ): string {
+		return self::format_date_range( $package->camp_start_date ?? null, $package->camp_end_date ?? null, $long_month );
+	}
+
+	public static function format_date_range( $start, $end, bool $long_month = false ): string {
+		if ( empty( $start ) || empty( $end ) || '0000-00-00' === $start || '0000-00-00' === $end ) {
+			return '';
+		}
+
+		$s = strtotime( $start );
+		$e = strtotime( $end );
+		if ( false === $s || false === $e ) {
+			return '';
+		}
+
+		$month = $long_month ? 'F' : 'M';
+		$to    = ' ' . __( 'to', 'tangnest-robotics' ) . ' ';
+
+		if ( gmdate( 'Y', $s ) !== gmdate( 'Y', $e ) ) {
+			return date_i18n( "j {$month} Y", $s ) . $to . date_i18n( "j {$month} Y", $e );
+		}
+
+		if ( gmdate( 'm', $s ) === gmdate( 'm', $e ) ) {
+			return date_i18n( 'j', $s ) . $to . date_i18n( "j {$month}", $e );
+		}
+
+		return date_i18n( "j {$month}", $s ) . $to . date_i18n( "j {$month}", $e );
+	}
+
+	/**
+	 * Whether a camp package may be offered on the public registration
+	 * form. Every condition is required; missing any one and the package
+	 * is silently omitted — a parent must never reach a camp that cannot
+	 * be priced, paid, or attended. Deliberately uses the package's own
+	 * product code, NOT the site-wide default: a camp without a code of
+	 * its own is not one to open to the public.
+	 */
+	public static function qualifies_for_registration( object $package ): bool {
+		if ( ! self::is_camp( $package ) || 'active' !== $package->status || empty( $package->show_on_registration ) ) {
+			return false;
+		}
+
+		if ( ! empty( self::missing_price_labels( $package ) ) ) {
+			return false;
+		}
+
+		if ( empty( $package->irembopay_product_code ) ) {
+			return false;
+		}
+
+		// Dates are deliberately NOT part of qualifying: admin controls
+		// visibility solely with the show_on_registration checkbox, and
+		// nothing closes a camp automatically. The dates still set the
+		// family's programme dates and are displayed, so a camp without
+		// a complete date pair cannot be offered.
+		$start = $package->camp_start_date ?? null;
+		$end   = $package->camp_end_date ?? null;
+
+		return ! empty( $start ) && '0000-00-00' !== $start && ! empty( $end ) && '0000-00-00' !== $end;
+	}
+
+	/**
+	 * Every camp package currently qualifying for the public form, soonest
+	 * first. The one list both the form's dropdown and the submit handler's
+	 * re-check use — a submitted package ID is never trusted on its own.
+	 */
+	public static function get_registration_camps(): array {
+		$camps = self::get_list( [
+			'status'       => 'active',
+			'package_type' => self::TYPE_CAMP,
+			'orderby'      => 'camp_start_date',
+			'per_page'     => 200,
+		] );
+
+		return array_values( array_filter( $camps, [ __CLASS__, 'qualifies_for_registration' ] ) );
 	}
 
 	public static function has_duration( object $package ): bool {
@@ -211,8 +355,13 @@ class TR_Programs {
 		return false !== $wpdb->query( $wpdb->prepare( "DELETE FROM " . self::table() . " WHERE id = %d", [ $id ] ) );
 	}
 
+	/**
+	 * Every family on the package, programme or camp alike — this guards
+	 * package deletion, so it must not let a camp package with camp
+	 * families look unused.
+	 */
 	public static function family_count( int $id ): int {
-		return TR_Families::count( [ 'package_id' => $id ] );
+		return TR_Families::count( [ 'package_id' => $id, 'family_type' => TR_Families::TYPE_ANY ] );
 	}
 
 	public static function get( int $id ): ?object {
@@ -234,7 +383,7 @@ class TR_Programs {
 			'page'     => 1,
 		] );
 
-		$allowed_orderby = [ 'name', 'duration_months', 'default_monthly_fee', 'start_date', 'status', 'created_at', 'id' ];
+		$allowed_orderby = [ 'name', 'duration_months', 'default_monthly_fee', 'start_date', 'status', 'created_at', 'id', 'camp_start_date' ];
 		$orderby         = in_array( $args['orderby'], $allowed_orderby, true ) ? $args['orderby'] : 'name';
 		$order           = 'DESC' === strtoupper( $args['order'] ) ? 'DESC' : 'ASC';
 
@@ -268,6 +417,11 @@ class TR_Programs {
 		if ( ! empty( $args['status'] ) ) {
 			$where[]  = 'status = %s';
 			$params[] = $args['status'];
+		}
+
+		if ( ! empty( $args['package_type'] ) && in_array( $args['package_type'], self::TYPES, true ) ) {
+			$where[]  = 'package_type = %s';
+			$params[] = $args['package_type'];
 		}
 
 		if ( ! empty( $args['search'] ) ) {

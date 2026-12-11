@@ -26,6 +26,8 @@ class TR_Family_Events {
 		'invoice_amount_edited',
 		'invoice_created',
 		'invoice_paid',
+		'camp_registered',
+		'moved_to_programme',
 	];
 
 	private static function table(): string {

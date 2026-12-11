@@ -40,7 +40,16 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 		<?php else : ?>
 
-			<?php $students = TR_Students::get_list( [ 'family_id' => (int) $family->id, 'per_page' => 200 ] ); ?>
+			<?php
+			$students = TR_Students::get_list( [ 'family_id' => (int) $family->id, 'per_page' => 200 ] );
+
+			// v0.12.0: a camp family sees its camp name and dates instead
+			// of "Month N of 8", and one invoice instead of a schedule.
+			$is_camp_family = TR_Families::is_camp( $family );
+			$camp_package   = ( $is_camp_family && ! empty( $family->package_id ) ) ? TR_Programs::get( (int) $family->package_id ) : null;
+			$camp_dates     = $camp_package ? TR_Programs::camp_dates_label( $camp_package ) : TR_Programs::format_date_range( $family->program_start_date, $family->program_end_date );
+			$camp_dates_long = $camp_package ? TR_Programs::camp_dates_label( $camp_package, true ) : TR_Programs::format_date_range( $family->program_start_date, $family->program_end_date, true );
+			?>
 
 			<?php if ( TR_Parent_Dashboard::consume_token_login_notice( $current_user->ID ) ) : ?>
 				<p class="tr-dashboard__notice tr-dashboard__notice--token" id="tr-token-notice">
@@ -66,6 +75,15 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 					?>
 				</h2>
 			</div>
+
+			<?php if ( $is_camp_family ) : ?>
+				<div class="tr-dashboard__due-card tr-dashboard__due-card--ok tr-dashboard__camp">
+					<p class="tr-dashboard__due-amount"><?php echo esc_html( $camp_package->name ?? __( 'Holiday camp', 'tangnest-robotics' ) ); ?></p>
+					<?php if ( '' !== $camp_dates ) : ?>
+						<p class="tr-dashboard__due-sub"><?php echo esc_html( $camp_dates_long ); ?></p>
+					<?php endif; ?>
+				</div>
+			<?php endif; ?>
 
 			<?php if ( empty( $students ) ) : ?>
 
@@ -99,7 +117,11 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 						<div class="tr-dashboard__card<?php echo 'active' !== $student->status ? ' tr-dashboard__card--inactive' : ''; ?>">
 							<h3><?php echo esc_html( trim( $student->first_name . ' ' . $student->last_name ) ); ?></h3>
 							<p class="tr-dashboard__program"><?php echo esc_html( $family_package->name ?? __( 'No package yet', 'tangnest-robotics' ) ); ?></p>
-							<?php if ( $family_package ) : ?>
+							<?php if ( $is_camp_family ) : ?>
+								<?php if ( '' !== $camp_dates ) : ?>
+									<p class="tr-dashboard__progress-label"><?php echo esc_html( $camp_dates ); ?></p>
+								<?php endif; ?>
+							<?php elseif ( $family_package ) : ?>
 								<p class="tr-dashboard__progress-label"><?php echo esc_html( TR_Families::progress_label( $family ) ); ?></p>
 								<?php if ( null !== $family_percent ) : ?>
 									<div class="tr-dashboard__progress-bar">
@@ -113,6 +135,69 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 				</div>
 
 			<?php endif; ?>
+
+			<?php if ( $is_camp_family ) : ?>
+
+				<?php
+				$camp_invoice = TR_Camps::invoice_for_family( (int) $family->id );
+				$camp_status  = $camp_invoice ? TR_Invoices::effective_status( $camp_invoice ) : '';
+				?>
+
+				<h3 class="tr-dashboard__section-title"><?php esc_html_e( 'Camp fee', 'tangnest-robotics' ); ?></h3>
+
+				<?php if ( null === $camp_invoice ) : ?>
+
+					<div class="tr-dashboard__empty"><p><?php esc_html_e( 'No invoice yet. Please contact Tangnest.', 'tangnest-robotics' ); ?></p></div>
+
+				<?php elseif ( 'paid' === $camp_status || 'waived' === $camp_status ) : ?>
+
+					<div class="tr-dashboard__due-card tr-dashboard__due-card--ok">
+						<p class="tr-dashboard__due-amount">
+							<?php
+							echo esc_html( '' !== $camp_dates_long
+								? sprintf(
+									/* translators: %s: camp dates, e.g. "15 to 26 December" */
+									__( 'Paid — your place is confirmed for %s.', 'tangnest-robotics' ),
+									$camp_dates_long
+								)
+								: __( 'Paid — your place is confirmed.', 'tangnest-robotics' )
+							);
+							?>
+						</p>
+						<p class="tr-dashboard__due-sub">
+							<?php
+							echo esc_html( number_format( (float) $camp_invoice->amount, 0 ) . ' ' . $camp_invoice->currency );
+							if ( 'paid' === $camp_status && $camp_invoice->paid_at ) {
+								echo ' &middot; ' . esc_html( substr( $camp_invoice->paid_at, 0, 10 ) );
+								if ( ! empty( $camp_invoice->payment_method ) ) {
+									echo ' &middot; ' . esc_html( ucfirst( str_replace( '_', ' ', $camp_invoice->payment_method ) ) );
+								}
+							}
+							?>
+						</p>
+					</div>
+
+				<?php elseif ( 'cancelled' === $camp_status ) : ?>
+
+					<div class="tr-dashboard__empty"><p><?php esc_html_e( 'This camp registration has been cancelled. Please contact Tangnest.', 'tangnest-robotics' ); ?></p></div>
+
+				<?php else : ?>
+
+					<div class="tr-dashboard__due-card tr-dashboard__due-card--due">
+						<p class="tr-dashboard__due-amount"><?php echo esc_html( number_format( (float) $camp_invoice->amount, 0 ) . ' ' . $camp_invoice->currency ); ?></p>
+						<p class="tr-dashboard__due-sub"><?php esc_html_e( 'Pay to confirm your place.', 'tangnest-robotics' ); ?></p>
+						<?php if ( TR_IremboPay_Settings::is_enabled() ) : ?>
+							<?php if ( TR_Payment::is_payable( $camp_invoice ) ) : ?>
+								<a class="tr-payment-button tr-payment-button--dashboard" href="<?php echo esc_url( TR_Payment::payment_page_url( (int) $camp_invoice->id ) ); ?>"><?php esc_html_e( 'Pay now', 'tangnest-robotics' ); ?></a>
+							<?php else : ?>
+								<p class="tr-dashboard__due-sub"><?php esc_html_e( 'Contact Tangnest to pay for this camp.', 'tangnest-robotics' ); ?></p>
+							<?php endif; ?>
+						<?php endif; ?>
+					</div>
+
+				<?php endif; ?>
+
+			<?php else : ?>
 
 			<?php
 			$invoices = TR_Invoices::get_by_family( (int) $family->id );
@@ -241,6 +326,8 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 						</div>
 					<?php endforeach; ?>
 				</div>
+
+			<?php endif; ?>
 
 			<?php endif; ?>
 

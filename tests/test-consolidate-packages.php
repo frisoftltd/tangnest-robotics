@@ -133,10 +133,26 @@ class TR_Programs {
 }
 
 class TR_Families {
+
+	// v0.12.0 — the family-type scoping the real class applies. The fake
+	// get_list() honours it the same way (default: billing_type() only),
+	// so a camp fixture is excluded by the same rule, not by luck.
+	public static function billing_type(): string { return 'programme'; }
+	public static function camp_type(): string { return 'camp'; }
+	public static function is_camp( object $family ): bool { return ( $family->family_type ?? 'programme' ) === 'camp'; }
+	public static function is_billing_type( object $family ): bool { return ( $family->family_type ?? 'programme' ) === 'programme'; }
+	public static function type_clause( ?string $type = null, string $column = 'family_type' ): string { return '1=1'; }
+	private static function filter_by_type( array $families, array $args ): array {
+		$type = $args['family_type'] ?? 'programme';
+		if ( 'any' === $type ) {
+			return $families;
+		}
+		return array_values( array_filter( $families, static fn( $f ) => ( $f->family_type ?? 'programme' ) === $type ) );
+	}
 	public static function get( int $id ): ?object { return $GLOBALS['TEST_FAMILIES'][ $id ] ?? null; }
 
 	public static function get_list( array $args = [] ): array {
-		$out = array_values( $GLOBALS['TEST_FAMILIES'] );
+		$out = self::filter_by_type( array_values( $GLOBALS['TEST_FAMILIES'] ), $args );
 		if ( ! empty( $args['status'] ) ) {
 			$out = array_values( array_filter( $out, static fn( $f ) => $f->status === $args['status'] ) );
 		}

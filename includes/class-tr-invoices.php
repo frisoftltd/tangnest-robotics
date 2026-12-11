@@ -10,6 +10,14 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  * application-level replacement: a deliberate trade of a DB-level
  * guarantee for correct behaviour around cancelled/waived invoices, safe
  * only because generation is a once-a-day, single-process operation.
+ *
+ * v0.12.0 — every list, count and aggregate here is scoped to the
+ * billing family type (TR_Families::billing_type()) unless the caller
+ * passes a $family_type / 'family_type' naming camp_type() or TYPE_ANY,
+ * or asks about one specific family_id (which is never scoped — a
+ * family's own invoices are its own whatever its type). That default is
+ * what keeps camp revenue out of every monthly figure without each
+ * caller having to remember to exclude it.
  */
 class TR_Invoices {
 	const STATUSES = [ 'pending', 'paid', 'overdue', 'cancelled', 'waived' ];
@@ -45,10 +53,10 @@ class TR_Invoices {
 	 * by effective_status() (it only ever reclassifies a stored 'pending'
 	 * row), so counting those still uses the plain count() below.
 	 */
-	public static function count_pending_and_overdue(): array {
+	public static function count_pending_and_overdue( ?string $family_type = null ): array {
 		global $wpdb;
 		$rows = $wpdb->get_results( $wpdb->prepare(
-			"SELECT status, due_date FROM " . self::table() . " WHERE status IN (%s, %s)",
+			"SELECT status, due_date FROM " . self::table() . " WHERE status IN (%s, %s) AND " . TR_Families::family_id_in_type( 'family_id', $family_type ),
 			[ 'pending', 'overdue' ]
 		) );
 
@@ -58,6 +66,30 @@ class TR_Invoices {
 		}
 
 		return $counts;
+	}
+
+	/**
+	 * Pure function — the one definition of the four headline figures,
+	 * shared by the Invoices summary bar, the monthly breakdown, the Camps
+	 * screen and `wp tangnest status` (the admin table class is not even
+	 * loaded under WP-CLI, so this lives here). "Invoiced" is defined as
+	 * exactly collected + outstanding — a strict identity, not a separate
+	 * sum — so the two always reconcile. Cancelled and waived are excluded
+	 * from all four: neither is money still owed or received.
+	 */
+	public static function totals_from_status_map( array $totals_by_status ): array {
+		$collected   = $totals_by_status['paid'] ?? 0.0;
+		$outstanding = ( $totals_by_status['pending'] ?? 0.0 ) + ( $totals_by_status['overdue'] ?? 0.0 );
+		$invoiced    = $collected + $outstanding;
+
+		$collection_rate = $invoiced > 0 ? round( ( $collected / $invoiced ) * 100, 1 ) : 0.0;
+
+		return [
+			'invoiced'        => $invoiced,
+			'collected'       => $collected,
+			'outstanding'     => $outstanding,
+			'collection_rate' => $collection_rate,
+		];
 	}
 
 	public static function insert( array $data ): int {
@@ -169,6 +201,8 @@ class TR_Invoices {
 		if ( ! empty( $args['family_id'] ) ) {
 			$where[]  = 'family_id = %d';
 			$params[] = absint( $args['family_id'] );
+		} else {
+			$where[] = TR_Families::family_id_in_type( 'family_id', $args['family_type'] ?? null );
 		}
 
 		if ( ! empty( $args['status'] ) && in_array( $args['status'], self::STATUSES, true ) ) {
@@ -229,10 +263,10 @@ class TR_Invoices {
 		return $row ?: null;
 	}
 
-	public static function get_outstanding(): array {
+	public static function get_outstanding( ?string $family_type = null ): array {
 		global $wpdb;
 		$sql = $wpdb->prepare(
-			"SELECT * FROM " . self::table() . " WHERE status IN (%s, %s) ORDER BY due_date ASC",
+			"SELECT * FROM " . self::table() . " WHERE status IN (%s, %s) AND " . TR_Families::family_id_in_type( 'family_id', $family_type ) . " ORDER BY due_date ASC",
 			[ 'pending', 'overdue' ]
 		);
 
@@ -334,11 +368,17 @@ class TR_Invoices {
 		$wpdb->query( $sql );
 	}
 
+	/**
+	 * The nightly overdue sweep — programme invoices only. A camp invoice
+	 * is due the day it is issued and is never part of the monthly cycle
+	 * this sweep belongs to; its overdue state is still correct everywhere
+	 * it is shown, because that is always derived via effective_status().
+	 */
 	public static function mark_overdue_due_before( string $date ): int {
 		global $wpdb;
 
 		$sql = $wpdb->prepare(
-			"UPDATE " . self::table() . " SET status = %s, updated_at = %s WHERE status = %s AND due_date < %s",
+			"UPDATE " . self::table() . " SET status = %s, updated_at = %s WHERE status = %s AND due_date < %s AND " . TR_Families::family_id_in_type( 'family_id' ),
 			[ 'overdue', current_time( 'mysql' ), 'pending', $date ]
 		);
 		$wpdb->query( $sql );
@@ -352,10 +392,10 @@ class TR_Invoices {
 	 * aggregates whatever the admin's current list-table filters are. Used
 	 * by `wp tangnest status` for the outstanding/collected figures.
 	 */
-	public static function totals_by_status(): array {
+	public static function totals_by_status( ?string $family_type = null ): array {
 		global $wpdb;
 
-		$rows = $wpdb->get_results( "SELECT status, COALESCE(SUM(amount), 0) AS total FROM " . self::table() . " GROUP BY status" );
+		$rows = $wpdb->get_results( "SELECT status, COALESCE(SUM(amount), 0) AS total FROM " . self::table() . " WHERE " . TR_Families::family_id_in_type( 'family_id', $family_type ) . " GROUP BY status" );
 
 		$totals = [];
 		foreach ( $rows as $row ) {
@@ -371,11 +411,11 @@ class TR_Invoices {
 	 * `wp tangnest status`, as opposed to totals_by_status()'s all-time
 	 * "collected" figure.
 	 */
-	public static function collected_in_period( string $start_date, string $end_date ): float {
+	public static function collected_in_period( string $start_date, string $end_date, ?string $family_type = null ): float {
 		global $wpdb;
 
 		$sql = $wpdb->prepare(
-			"SELECT COALESCE(SUM(amount), 0) FROM " . self::table() . " WHERE status = %s AND paid_at IS NOT NULL AND DATE(paid_at) BETWEEN %s AND %s",
+			"SELECT COALESCE(SUM(amount), 0) FROM " . self::table() . " WHERE status = %s AND paid_at IS NOT NULL AND DATE(paid_at) BETWEEN %s AND %s AND " . TR_Families::family_id_in_type( 'family_id', $family_type ),
 			[ 'paid', $start_date, $end_date ]
 		);
 

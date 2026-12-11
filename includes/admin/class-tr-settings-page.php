@@ -12,6 +12,7 @@ class TR_Settings_Page {
 	const GENERATE_NONCE   = 'tr_generate_invoices_now';
 	const REMINDERS_NONCE  = 'tr_reminders_save';
 	const IREMBOPAY_NONCE  = 'tr_irembopay_save';
+	const CAMP_NONCE       = 'tr_camp_settings_save';
 
 	public static function maybe_handle_submit(): void {
 		if ( isset( $_POST['tr_settings_nonce'] ) ) {
@@ -31,7 +32,42 @@ class TR_Settings_Page {
 
 		if ( isset( $_POST['tr_irembopay_nonce'] ) ) {
 			self::handle_irembopay_save();
+			return;
 		}
+
+		if ( isset( $_POST['tr_camp_settings_nonce'] ) ) {
+			self::handle_camp_settings_save();
+		}
+	}
+
+	/**
+	 * v0.12.0 — the public camp form's off switch (default OFF), the page
+	 * it lives on, and who is told about each registration. A blank or
+	 * invalid notify address is stored as blank, which means "the site
+	 * admin email".
+	 */
+	private static function handle_camp_settings_save(): void {
+		check_admin_referer( self::CAMP_NONCE, 'tr_camp_settings_nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do that.', 'tangnest-robotics' ) );
+		}
+
+		$notify = isset( $_POST['camp_notify_email'] ) ? sanitize_email( wp_unslash( $_POST['camp_notify_email'] ) ) : '';
+
+		update_option( TR_Camp_Registration::OPTION, [
+			'enabled'      => ! empty( $_POST['camp_registration_enabled'] ),
+			'page_id'      => isset( $_POST['camp_registration_page_id'] ) ? absint( $_POST['camp_registration_page_id'] ) : 0,
+			'notify_email' => is_email( $notify ) ? $notify : '',
+		], false );
+
+		TR_Logger::info( 'Camp registration settings saved', [
+			'enabled' => ! empty( $_POST['camp_registration_enabled'] ),
+			'by'      => wp_get_current_user()->user_login,
+		] );
+
+		wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE, 'camp_updated' => 1 ], admin_url( 'admin.php' ) ) );
+		exit;
 	}
 
 	private static function handle_settings_save(): void {
@@ -153,6 +189,10 @@ class TR_Settings_Page {
 
 			<?php if ( isset( $_GET['reminders_updated'] ) ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Reminder schedule saved.', 'tangnest-robotics' ); ?></p></div>
+			<?php endif; ?>
+
+			<?php if ( isset( $_GET['camp_updated'] ) ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Camp registration settings saved.', 'tangnest-robotics' ); ?></p></div>
 			<?php endif; ?>
 
 			<?php if ( isset( $_GET['irembopay_updated'] ) ) : ?>
@@ -282,6 +322,50 @@ class TR_Settings_Page {
 					</tr>
 				</table>
 				<?php submit_button( __( 'Save IremboPay Settings', 'tangnest-robotics' ) ); ?>
+			</form>
+
+			<hr>
+
+			<?php $camp_settings = TR_Camp_Registration::settings(); ?>
+			<h2><?php esc_html_e( 'Camp registration', 'tangnest-robotics' ); ?></h2>
+			<form method="post">
+				<?php wp_nonce_field( self::CAMP_NONCE, 'tr_camp_settings_nonce' ); ?>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th><?php esc_html_e( 'Enable camp registration', 'tangnest-robotics' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="camp_registration_enabled" value="1" <?php checked( $camp_settings['enabled'] ); ?>>
+								<?php esc_html_e( 'Let parents register themselves for a holiday camp from the public form', 'tangnest-robotics' ); ?>
+							</label>
+							<p class="description"><?php esc_html_e( 'Off by default. This form creates real user accounts for anyone who submits it. While off, the [tangnest_camp_registration] shortcode shows nothing and submissions are refused — no page edit needed.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th><label for="tr-camp-page"><?php esc_html_e( 'Registration page', 'tangnest-robotics' ); ?></label></th>
+						<td>
+							<?php
+							wp_dropdown_pages( [
+								'name'              => 'camp_registration_page_id',
+								'id'                => 'tr-camp-page',
+								'selected'          => $camp_settings['page_id'],
+								'show_option_none'  => __( '— Select page —', 'tangnest-robotics' ),
+								'option_none_value' => 0,
+								'post_status'       => 'publish',
+							] );
+							?>
+							<p class="description"><?php esc_html_e( 'The page containing the [tangnest_camp_registration] shortcode.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th><label for="tr-camp-notify"><?php esc_html_e( 'Notify on registration', 'tangnest-robotics' ); ?></label></th>
+						<td>
+							<input type="email" id="tr-camp-notify" name="camp_notify_email" class="regular-text" placeholder="<?php echo esc_attr( (string) get_option( 'admin_email' ) ); ?>" value="<?php echo esc_attr( $camp_settings['notify_email'] ); ?>">
+							<p class="description"><?php esc_html_e( 'Who is emailed about each new registration. Leave blank to use the site admin email.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+				</table>
+				<?php submit_button( __( 'Save Camp Settings', 'tangnest-robotics' ) ); ?>
 			</form>
 
 			<hr>

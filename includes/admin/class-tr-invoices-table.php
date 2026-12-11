@@ -98,14 +98,14 @@ class TR_Invoices_Table extends WP_List_Table {
 		$current        = current_time( 'Y-m' );
 
 		$has_current = (int) $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM {$invoices_table} WHERE period = %s",
+			"SELECT COUNT(*) FROM {$invoices_table} WHERE period = %s AND " . TR_Families::family_id_in_type( 'family_id' ),
 			[ $current ]
 		) );
 		if ( $has_current > 0 ) {
 			return $current;
 		}
 
-		$most_recent = $wpdb->get_var( "SELECT period FROM {$invoices_table} ORDER BY period DESC LIMIT 1" );
+		$most_recent = $wpdb->get_var( "SELECT period FROM {$invoices_table} WHERE " . TR_Families::family_id_in_type( 'family_id' ) . " ORDER BY period DESC LIMIT 1" );
 
 		return $most_recent ? (string) $most_recent : $current;
 	}
@@ -193,8 +193,8 @@ class TR_Invoices_Table extends WP_List_Table {
 		}
 
 		global $wpdb;
-		$periods  = $wpdb->get_col( 'SELECT DISTINCT period FROM ' . TR_DB::table_invoices() . ' ORDER BY period DESC' );
-		$packages = TR_Programs::get_list( [ 'per_page' => 200 ] );
+		$periods  = $wpdb->get_col( 'SELECT DISTINCT period FROM ' . TR_DB::table_invoices() . ' WHERE ' . TR_Families::family_id_in_type( 'family_id' ) . ' ORDER BY period DESC' );
+		$packages = TR_Programs::get_list( [ 'package_type' => TR_Programs::TYPE_PROGRAMME, 'per_page' => 200 ] );
 
 		// v0.11.1: the resolved period (current month by default, or
 		// whatever the admin last chose — see resolve_period_filter()),
@@ -247,7 +247,11 @@ class TR_Invoices_Table extends WP_List_Table {
 		$orderby     = $orderby_map[ $orderby_key ] ?? 'i.due_date';
 		$order       = isset( $_REQUEST['order'] ) && 'asc' === strtolower( wp_unslash( $_REQUEST['order'] ) ) ? 'ASC' : 'DESC';
 
-		$where  = [ '1=1' ];
+		// v0.12.0: this screen is programme-only — camp invoices are
+		// reported separately under Robotics → Camps and must never sit in
+		// a monthly collection figure. The summary cards below reuse this
+		// exact where clause, so they are scoped by the same rule.
+		$where  = [ TR_Families::type_clause( null, 'f.family_type' ) ];
 		$params = [];
 
 		// v0.11.1: the Pending/Overdue tabs must filter on
@@ -371,18 +375,7 @@ class TR_Invoices_Table extends WP_List_Table {
 	 * dollar figure — see monthly_breakdown() below.
 	 */
 	public static function totals_from_status_map( array $totals_by_status ): array {
-		$collected   = $totals_by_status['paid'] ?? 0.0;
-		$outstanding = ( $totals_by_status['pending'] ?? 0.0 ) + ( $totals_by_status['overdue'] ?? 0.0 );
-		$invoiced    = $collected + $outstanding;
-
-		$collection_rate = $invoiced > 0 ? round( ( $collected / $invoiced ) * 100, 1 ) : 0.0;
-
-		return [
-			'invoiced'        => $invoiced,
-			'collected'       => $collected,
-			'outstanding'     => $outstanding,
-			'collection_rate' => $collection_rate,
-		];
+		return TR_Invoices::totals_from_status_map( $totals_by_status );
 	}
 
 	public function render_summary_bar(): void {
@@ -429,7 +422,7 @@ class TR_Invoices_Table extends WP_List_Table {
 		$invoices_table = TR_DB::table_invoices();
 
 		$periods = $wpdb->get_col( $wpdb->prepare(
-			"SELECT DISTINCT period FROM {$invoices_table} ORDER BY period DESC LIMIT %d",
+			"SELECT DISTINCT period FROM {$invoices_table} WHERE " . TR_Families::family_id_in_type( 'family_id' ) . " ORDER BY period DESC LIMIT %d",
 			[ $limit ]
 		) );
 
@@ -441,7 +434,7 @@ class TR_Invoices_Table extends WP_List_Table {
 		$rows         = $wpdb->get_results( $wpdb->prepare(
 			"SELECT period, status, COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
 			 FROM {$invoices_table}
-			 WHERE period IN ( {$placeholders} )
+			 WHERE period IN ( {$placeholders} ) AND " . TR_Families::family_id_in_type( 'family_id' ) . "
 			 GROUP BY period, status",
 			$periods
 		) );
@@ -587,6 +580,15 @@ class TR_Invoices_Table extends WP_List_Table {
 							</tr>
 						</tfoot>
 					</table>
+					<p class="description tr-monthly-summary__note">
+						<?php
+						printf(
+							/* translators: %s: link to the Camps screen */
+							esc_html__( 'Camp revenue is shown separately under %s.', 'tangnest-robotics' ),
+							'<a href="' . esc_url( admin_url( 'admin.php?page=' . TR_Admin_Menu::PAGE_CAMPS ) ) . '">' . esc_html__( 'Robotics → Camps', 'tangnest-robotics' ) . '</a>'
+						);
+						?>
+					</p>
 				<?php endif; ?>
 			<?php endif; ?>
 		</div>

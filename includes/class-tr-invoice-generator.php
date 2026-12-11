@@ -87,7 +87,15 @@ class TR_Invoice_Generator {
 		// invoice" action, `wp tangnest backfill-cycle`).
 		$period = substr( $period_end, 0, 7 );
 
-		$families = TR_Families::get_list( [ 'status' => 'active', 'per_page' => 10000 ] );
+		// v0.12.0: billing_type() families only. Camp families are filtered
+		// out of the query itself — never evaluated, so never listed, not
+		// even as skipped-with-a-reason. Camps are billed once, at
+		// registration, and have no billing day for this to anchor on.
+		$families = TR_Families::get_list( [
+			'status'      => 'active',
+			'family_type' => TR_Families::billing_type(),
+			'per_page'    => 10000,
+		] );
 
 		$to_bill = [];
 		$skipped = [];
@@ -150,6 +158,13 @@ class TR_Invoice_Generator {
 	 * phantom "next billing" date no admin could account for.
 	 */
 	public static function is_billable( object $family, string $today_str ): array {
+		// Second line of defence (the list queries already exclude camps):
+		// anything that hands this method a camp family directly still
+		// gets "no", never an invoice.
+		if ( ! TR_Families::is_billing_type( $family ) ) {
+			return [ 'billable' => false, 'code' => 'not_billing_type', 'message' => 'family is not billed monthly', 'context' => [] ];
+		}
+
 		if ( empty( $family->package_id ) ) {
 			return [ 'billable' => false, 'code' => 'no_package', 'message' => 'family has no package', 'context' => [] ];
 		}
@@ -254,6 +269,14 @@ class TR_Invoice_Generator {
 		foreach ( $plan['to_bill'] as $entry ) {
 			$family    = $entry['family'];
 			$family_id = $entry['family_id'];
+
+			// Belt and braces, same as is_billable(): never insert a
+			// recurring invoice for anything but a billing_type() family.
+			if ( ! TR_Families::is_billing_type( $family ) ) {
+				TR_Logger::error( 'Invoice generation refused: family is not a billing-type family', [ 'family_id' => $family_id ] );
+				$failed[] = $entry;
+				continue;
+			}
 
 			$wpdb->query( 'START TRANSACTION' );
 

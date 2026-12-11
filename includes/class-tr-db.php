@@ -42,6 +42,13 @@ class TR_DB {
 			return;
 		}
 
+		// v0.12.0: snapshot what the migration below must leave untouched,
+		// BEFORE create_tables() alters anything. Only meaningful on a site
+		// that already had families.
+		$pre_0120_snapshot = ( $previous_version && version_compare( $previous_version, '0.12.0', '<' ) )
+			? self::families_amount_snapshot()
+			: null;
+
 		self::create_tables();
 
 		// A brand new install has no rows to protect — only run this against
@@ -101,7 +108,103 @@ class TR_DB {
 			self::migrate_recompute_invoice_period_labels();
 		}
 
+		// A brand new install has every family/package created with the
+		// type it should have from the start, and a nullable billing_day
+		// straight from create_tables() below.
+		if ( null !== $pre_0120_snapshot ) {
+			self::migrate_family_and_package_types( $pre_0120_snapshot );
+		}
+
 		update_option( self::DB_VERSION_OPTION, TANGNEST_ROBOTICS_DB_VERSION );
+	}
+
+	/**
+	 * Row count and total monthly_amount across every family, for the
+	 * v0.12.0 before/after check.
+	 */
+	private static function families_amount_snapshot(): array {
+		global $wpdb;
+		$families_table = self::table_families();
+
+		$row = $wpdb->get_row( "SELECT COUNT(*) AS families, COALESCE(SUM(monthly_amount), 0) AS total FROM {$families_table}" );
+
+		return [
+			'families' => $row ? (int) $row->families : 0,
+			'total'    => $row ? round( (float) $row->total, 2 ) : 0.0,
+		];
+	}
+
+	/**
+	 * v0.12.0 adds family_type to families and package_type (plus the
+	 * camp columns) to packages. dbDelta() has already added each column
+	 * with DEFAULT 'programme', so every existing row is a programme row
+	 * by construction; this makes that explicit anyway (an empty or NULL
+	 * value from any older half-applied state becomes 'programme' too),
+	 * and relaxes billing_day to nullable — a camp family has NO billing
+	 * day, and dbDelta() never changes a column's nullability on its own.
+	 * MODIFY keeps every existing value as-is.
+	 *
+	 * Nothing here may move a family's monthly_amount or billing
+	 * behaviour: the row count and total are compared against the
+	 * snapshot taken before create_tables() ran, and a mismatch is logged
+	 * as an error. Runs once, as part of the version-gated upgrade above.
+	 */
+	private static function migrate_family_and_package_types( array $before ): void {
+		global $wpdb;
+		$families_table = self::table_families();
+		$programs_table = self::table_programs();
+
+		$billing_day_column = $wpdb->get_row( "SHOW COLUMNS FROM {$families_table} LIKE 'billing_day'" );
+		$billing_day_made_nullable = false;
+		if ( $billing_day_column && 'NO' === $billing_day_column->Null ) {
+			$wpdb->query( "ALTER TABLE {$families_table} MODIFY billing_day TINYINT(3) UNSIGNED DEFAULT NULL" );
+			$billing_day_made_nullable = true;
+		}
+
+		$programme = TR_Families::billing_type();
+
+		$families_fixed = $wpdb->query( $wpdb->prepare(
+			"UPDATE {$families_table} SET family_type = %s WHERE family_type IS NULL OR family_type = ''",
+			[ $programme ]
+		) );
+		$families_programme = (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(*) FROM {$families_table} WHERE family_type = %s",
+			[ $programme ]
+		) );
+
+		$packages_fixed = $wpdb->query( $wpdb->prepare(
+			"UPDATE {$programs_table} SET package_type = %s WHERE package_type IS NULL OR package_type = ''",
+			[ TR_Programs::TYPE_PROGRAMME ]
+		) );
+		$packages_programme = (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(*) FROM {$programs_table} WHERE package_type = %s",
+			[ TR_Programs::TYPE_PROGRAMME ]
+		) );
+
+		$after = self::families_amount_snapshot();
+
+		TR_Logger::info( 'v0.12.0 migration: families marked as programme', [
+			'families_programme'     => $families_programme,
+			'rows_explicitly_set'    => false !== $families_fixed ? (int) $families_fixed : 0,
+			'billing_day_nullable'   => $billing_day_made_nullable,
+		] );
+		TR_Logger::info( 'v0.12.0 migration: packages marked as programme', [
+			'packages_programme'  => $packages_programme,
+			'rows_explicitly_set' => false !== $packages_fixed ? (int) $packages_fixed : 0,
+		] );
+
+		$context = [
+			'families_before' => $before['families'],
+			'families_after'  => $after['families'],
+			'total_before'    => $before['total'],
+			'total_after'     => $after['total'],
+		];
+
+		if ( $before['families'] === $after['families'] && abs( $before['total'] - $after['total'] ) < 0.005 ) {
+			TR_Logger::info( 'v0.12.0 migration: family amounts verified unchanged', $context );
+		} else {
+			TR_Logger::error( 'v0.12.0 migration: family count or total monthly_amount CHANGED — investigate immediately', $context );
+		}
 	}
 
 	/**
@@ -548,11 +651,12 @@ class TR_DB {
 		dbDelta( "CREATE TABLE {$families} (
 			id                       BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
 			parent_user_id           BIGINT(20) UNSIGNED NOT NULL,
+			family_type              VARCHAR(20)  NOT NULL DEFAULT 'programme',
 			package_id               BIGINT(20) UNSIGNED DEFAULT NULL,
 			monthly_amount           DECIMAL(12,2) NOT NULL DEFAULT '0.00',
 			months_paid              TINYINT(3)   UNSIGNED NOT NULL DEFAULT 0,
 			currency                 VARCHAR(10)  NOT NULL DEFAULT 'RWF',
-			billing_day              TINYINT(3)   UNSIGNED NOT NULL DEFAULT 1,
+			billing_day              TINYINT(3)   UNSIGNED DEFAULT NULL,
 			program_start_date       DATE         DEFAULT NULL,
 			program_end_date         DATE         DEFAULT NULL,
 			negotiated_amount            DECIMAL(12,2) DEFAULT NULL,
@@ -579,7 +683,8 @@ class TR_DB {
 			UNIQUE KEY access_token_hash (access_token_hash),
 			UNIQUE KEY message_token_hash (message_token_hash),
 			KEY status (status),
-			KEY package_id (package_id)
+			KEY package_id (package_id),
+			KEY family_type (family_type)
 		) {$charset};" );
 
 		$students = self::table_students();
@@ -615,6 +720,10 @@ class TR_DB {
 			start_date             DATE         DEFAULT NULL,
 			notes                  TEXT         DEFAULT NULL,
 			status                 VARCHAR(20)  NOT NULL DEFAULT 'active',
+			package_type           VARCHAR(20)  NOT NULL DEFAULT 'programme',
+			show_on_registration   TINYINT(1)   NOT NULL DEFAULT 0,
+			camp_start_date        DATE         DEFAULT NULL,
+			camp_end_date          DATE         DEFAULT NULL,
 			created_at             DATETIME     NOT NULL,
 			updated_at             DATETIME     NOT NULL,
 			PRIMARY KEY  (id)

@@ -30,9 +30,11 @@ class TR_Students {
 				$now,
 			]
 		);
-		$wpdb->query( $sql );
+		$result = $wpdb->query( $sql );
 
-		return (int) $wpdb->insert_id;
+		// A failed INSERT leaves insert_id at whatever the last successful
+		// insert on this connection produced — report 0, never that stale id.
+		return false === $result ? 0 : (int) $wpdb->insert_id;
 	}
 
 	public static function update( int $id, array $data ): bool {

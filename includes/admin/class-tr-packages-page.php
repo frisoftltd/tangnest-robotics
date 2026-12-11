@@ -31,11 +31,39 @@ class TR_Packages_Page {
 			$errors[] = __( 'Package name is required.', 'tangnest-robotics' );
 		}
 
+		// v0.12.0: Programme or Camp. A camp has no duration (ignored and
+		// stored as 0), requires both camp dates, and its price table is
+		// the TOTAL fee, not a monthly rate.
+		$package_type = isset( $_POST['package_type'] ) && in_array( $_POST['package_type'], TR_Programs::TYPES, true ) ? $_POST['package_type'] : TR_Programs::TYPE_PROGRAMME;
+		$is_camp      = TR_Programs::TYPE_CAMP === $package_type;
+
+		$camp_start_date = '';
+		$camp_end_date   = '';
+		if ( $is_camp ) {
+			foreach ( [ 'camp_start_date' => __( 'Camp start date', 'tangnest-robotics' ), 'camp_end_date' => __( 'Camp end date', 'tangnest-robotics' ) ] as $field => $label ) {
+				$raw = isset( $_POST[ $field ] ) ? sanitize_text_field( wp_unslash( $_POST[ $field ] ) ) : '';
+				$dt  = '' !== $raw ? DateTime::createFromFormat( 'Y-m-d', $raw ) : false;
+				if ( ! $dt || $dt->format( 'Y-m-d' ) !== $raw ) {
+					/* translators: %s: field label */
+					$errors[] = sprintf( __( '%s is required and must be a valid date.', 'tangnest-robotics' ), $label );
+				} elseif ( 'camp_start_date' === $field ) {
+					$camp_start_date = $raw;
+				} else {
+					$camp_end_date = $raw;
+				}
+			}
+
+			if ( '' !== $camp_start_date && '' !== $camp_end_date && $camp_start_date > $camp_end_date ) {
+				$errors[] = __( 'Camp start date must be on or before the camp end date.', 'tangnest-robotics' );
+			}
+		}
+		$show_on_registration = $is_camp && ! empty( $_POST['show_on_registration'] );
+
 		// v0.10.0: duration moves to the family and is now only a default
 		// for a new one — an active package no longer requires it. Blank
 		// means "no default", not zero months.
 		$duration_raw    = isset( $_POST['duration_months'] ) ? trim( wp_unslash( $_POST['duration_months'] ) ) : '';
-		$duration_months = '' !== $duration_raw ? absint( $duration_raw ) : 0;
+		$duration_months = ( '' !== $duration_raw && ! $is_camp ) ? absint( $duration_raw ) : 0;
 		if ( $duration_months > 36 ) {
 			$errors[] = __( 'Duration must be 36 months or fewer.', 'tangnest-robotics' );
 		}
@@ -109,6 +137,10 @@ class TR_Packages_Page {
 			'start_date'             => $start_date,
 			'notes'                  => $notes,
 			'status'                 => $status,
+			'package_type'           => $package_type,
+			'show_on_registration'   => $show_on_registration,
+			'camp_start_date'        => $is_camp ? $camp_start_date : null,
+			'camp_end_date'          => $is_camp ? $camp_end_date : null,
 		], $price_fields );
 
 		if ( $id > 0 ) {
@@ -117,7 +149,11 @@ class TR_Packages_Page {
 			$id = TR_Programs::insert( $data );
 		}
 
-		wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE, 'updated' => 1 ], admin_url( 'admin.php' ) ) );
+		$redirect_args = [ 'page' => self::PAGE, 'updated' => 1 ];
+		if ( $is_camp ) {
+			$redirect_args['view'] = 'camps';
+		}
+		wp_safe_redirect( add_query_arg( $redirect_args, admin_url( 'admin.php' ) ) );
 		exit;
 	}
 
@@ -232,6 +268,11 @@ class TR_Packages_Page {
 		// existing one with no duration set shows blank, not a false 0.
 		$duration_display = $program ? ( (int) $program->duration_months > 0 ? (int) $program->duration_months : '' ) : 8;
 
+		// v0.12.0: the form opens as Camp when editing a camp, or when
+		// reached from the Camps view's own "Add camp" link.
+		$form_type = $program ? ( $program->package_type ?? TR_Programs::TYPE_PROGRAMME ) : ( isset( $_GET['package_type'] ) && TR_Programs::TYPE_CAMP === $_GET['package_type'] ? TR_Programs::TYPE_CAMP : TR_Programs::TYPE_PROGRAMME );
+		$form_is_camp = TR_Programs::TYPE_CAMP === $form_type;
+
 		$errors = get_transient( self::error_key() );
 		if ( $errors ) {
 			delete_transient( self::error_key() );
@@ -262,6 +303,34 @@ class TR_Packages_Page {
 						<td><input type="text" id="tr-name" name="name" class="regular-text" required value="<?php echo esc_attr( $program->name ?? '' ); ?>"></td>
 					</tr>
 					<tr>
+						<th><label for="tr-package-type"><?php esc_html_e( 'Type', 'tangnest-robotics' ); ?></label></th>
+						<td>
+							<select id="tr-package-type" name="package_type">
+								<option value="<?php echo esc_attr( TR_Programs::TYPE_PROGRAMME ); ?>" <?php selected( $form_type, TR_Programs::TYPE_PROGRAMME ); ?>><?php esc_html_e( 'Programme (billed monthly)', 'tangnest-robotics' ); ?></option>
+								<option value="<?php echo esc_attr( TR_Programs::TYPE_CAMP ); ?>" <?php selected( $form_type, TR_Programs::TYPE_CAMP ); ?>><?php esc_html_e( 'Camp (paid once)', 'tangnest-robotics' ); ?></option>
+							</select>
+							<p class="description"><?php esc_html_e( 'A camp is a one-off holiday camp with its own dates and a single total price. It is kept out of monthly billing entirely.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+					<tr class="tr-row-camp-only" <?php echo $form_is_camp ? '' : 'style="display:none;"'; ?>>
+						<th><label for="tr-camp-start"><?php esc_html_e( 'Camp start date', 'tangnest-robotics' ); ?></label></th>
+						<td><input type="date" id="tr-camp-start" name="camp_start_date" value="<?php echo esc_attr( $program->camp_start_date ?? '' ); ?>"></td>
+					</tr>
+					<tr class="tr-row-camp-only" <?php echo $form_is_camp ? '' : 'style="display:none;"'; ?>>
+						<th><label for="tr-camp-end"><?php esc_html_e( 'Camp end date', 'tangnest-robotics' ); ?></label></th>
+						<td><input type="date" id="tr-camp-end" name="camp_end_date" value="<?php echo esc_attr( $program->camp_end_date ?? '' ); ?>"></td>
+					</tr>
+					<tr class="tr-row-camp-only" <?php echo $form_is_camp ? '' : 'style="display:none;"'; ?>>
+						<th><?php esc_html_e( 'Public registration', 'tangnest-robotics' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="show_on_registration" value="1" <?php checked( ! empty( $program->show_on_registration ) ); ?>>
+								<?php esc_html_e( 'Offer on the public registration form', 'tangnest-robotics' ); ?>
+							</label>
+							<p class="description"><?php esc_html_e( 'It only actually appears when it is active, fully priced for 1–3 children, has a product code, and has not ended. Anything missing and it is silently left off — parents never see a camp that can\'t be priced or paid for.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+					<tr>
 						<th><label for="tr-course"><?php esc_html_e( 'Course', 'tangnest-robotics' ); ?></label></th>
 						<td>
 							<input type="text" id="tr-course" name="course" class="regular-text" value="<?php echo esc_attr( $program->course ?? '' ); ?>">
@@ -288,7 +357,10 @@ class TR_Packages_Page {
 						</td>
 					</tr>
 					<tr>
-						<th><?php esc_html_e( 'Monthly price by number of children', 'tangnest-robotics' ); ?></th>
+						<th>
+							<span class="tr-label-programme" <?php echo $form_is_camp ? 'style="display:none;"' : ''; ?>><?php esc_html_e( 'Monthly price by number of children', 'tangnest-robotics' ); ?></span>
+							<span class="tr-label-camp" <?php echo $form_is_camp ? '' : 'style="display:none;"'; ?>><?php esc_html_e( 'Total price by number of children', 'tangnest-robotics' ); ?></span>
+						</th>
 						<td>
 							<table class="form-table" role="presentation" style="margin:0;">
 								<tr>
@@ -318,7 +390,7 @@ class TR_Packages_Page {
 							<p class="description"><?php esc_html_e( 'No longer read for billing (v0.10.0) — kept only so old data isn\'t lost. Use the price table above.', 'tangnest-robotics' ); ?></p>
 						</td>
 					</tr>
-					<tr>
+					<tr class="tr-row-programme-only" <?php echo $form_is_camp ? 'style="display:none;"' : ''; ?>>
 						<th><label for="tr-duration"><?php esc_html_e( 'Default duration (months)', 'tangnest-robotics' ); ?></label></th>
 						<td>
 							<input type="number" id="tr-duration" name="duration_months" min="0" max="36" value="<?php echo esc_attr( $duration_display ); ?>">
@@ -348,6 +420,22 @@ class TR_Packages_Page {
 					</tr>
 				</table>
 				<?php submit_button( $program ? __( 'Update Package', 'tangnest-robotics' ) : __( 'Add Package', 'tangnest-robotics' ) ); ?>
+				<script>
+				(function () {
+					var type = document.getElementById('tr-package-type');
+					function apply() {
+						var camp = type.value === '<?php echo esc_js( TR_Programs::TYPE_CAMP ); ?>';
+						document.querySelectorAll('.tr-row-camp-only').forEach(function (r) { r.style.display = camp ? '' : 'none'; });
+						document.querySelectorAll('.tr-row-programme-only').forEach(function (r) { r.style.display = camp ? 'none' : ''; });
+						document.querySelector('.tr-label-camp').style.display = camp ? '' : 'none';
+						document.querySelector('.tr-label-programme').style.display = camp ? 'none' : '';
+						document.getElementById('tr-camp-start').required = camp;
+						document.getElementById('tr-camp-end').required = camp;
+					}
+					type.addEventListener('change', apply);
+					apply();
+				})();
+				</script>
 				<?php if ( $program ) : ?>
 					<a href="<?php echo esc_url( add_query_arg( [ 'page' => self::PAGE ], admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Cancel', 'tangnest-robotics' ); ?></a>
 				<?php endif; ?>
@@ -355,8 +443,19 @@ class TR_Packages_Page {
 
 			<hr>
 
+			<?php
+			// v0.12.0: the list defaults to Programme packages, with a Camps
+			// view alongside.
+			$list_view = isset( $_GET['view'] ) && 'camps' === $_GET['view'] ? 'camps' : 'programmes';
+			$base_url  = add_query_arg( [ 'page' => self::PAGE ], admin_url( 'admin.php' ) );
+			?>
 			<h2><?php esc_html_e( 'All Packages', 'tangnest-robotics' ); ?></h2>
-			<?php self::render_table(); ?>
+			<ul class="subsubsub">
+				<li><a href="<?php echo esc_url( $base_url ); ?>" class="<?php echo 'programmes' === $list_view ? 'current' : ''; ?>"><?php esc_html_e( 'Programmes', 'tangnest-robotics' ); ?> <span class="count">(<?php echo esc_html( (string) TR_Programs::count( [ 'package_type' => TR_Programs::TYPE_PROGRAMME ] ) ); ?>)</span></a> |</li>
+				<li><a href="<?php echo esc_url( add_query_arg( 'view', 'camps', $base_url ) ); ?>" class="<?php echo 'camps' === $list_view ? 'current' : ''; ?>"><?php esc_html_e( 'Camps', 'tangnest-robotics' ); ?> <span class="count">(<?php echo esc_html( (string) TR_Programs::count( [ 'package_type' => TR_Programs::TYPE_CAMP ] ) ); ?>)</span></a></li>
+			</ul>
+			<div style="clear:both;"></div>
+			<?php self::render_table( 'camps' === $list_view ? TR_Programs::TYPE_CAMP : TR_Programs::TYPE_PROGRAMME ); ?>
 		</div>
 		<?php
 	}
@@ -404,17 +503,24 @@ class TR_Packages_Page {
 		printf( '<div class="notice notice-%s is-dismissible"><p>%s</p></div>', esc_attr( $type ), esc_html( $text ) );
 	}
 
-	private static function render_table(): void {
-		$programs = TR_Programs::get_list( [ 'per_page' => 200 ] );
+	private static function render_table( string $package_type = TR_Programs::TYPE_PROGRAMME ): void {
+		$is_camp_view = TR_Programs::TYPE_CAMP === $package_type;
+		$programs     = TR_Programs::get_list( [
+			'package_type' => $package_type,
+			'orderby'      => $is_camp_view ? 'camp_start_date' : 'name',
+			'order'        => $is_camp_view ? 'DESC' : 'ASC',
+			'per_page'     => 200,
+		] );
 		?>
 		<table class="wp-list-table widefat fixed striped">
 			<thead>
 				<tr>
 					<th><?php esc_html_e( 'Name', 'tangnest-robotics' ); ?></th>
+					<th><?php esc_html_e( 'Type', 'tangnest-robotics' ); ?></th>
 					<th><?php esc_html_e( 'Course', 'tangnest-robotics' ); ?></th>
 					<th><?php esc_html_e( 'Product Code', 'tangnest-robotics' ); ?></th>
-					<th><?php esc_html_e( 'Price (1 / 2 / 3 / +each)', 'tangnest-robotics' ); ?></th>
-					<th><?php esc_html_e( 'Default Duration', 'tangnest-robotics' ); ?></th>
+					<th><?php echo esc_html( $is_camp_view ? __( 'Total price (1 / 2 / 3 / +each)', 'tangnest-robotics' ) : __( 'Price (1 / 2 / 3 / +each)', 'tangnest-robotics' ) ); ?></th>
+					<th><?php echo esc_html( $is_camp_view ? __( 'Camp dates', 'tangnest-robotics' ) : __( 'Default Duration', 'tangnest-robotics' ) ); ?></th>
 					<th><?php esc_html_e( 'Notes', 'tangnest-robotics' ); ?></th>
 					<th><?php esc_html_e( 'Families', 'tangnest-robotics' ); ?></th>
 					<th><?php esc_html_e( 'Status', 'tangnest-robotics' ); ?></th>
@@ -423,7 +529,7 @@ class TR_Packages_Page {
 			</thead>
 			<tbody>
 				<?php if ( empty( $programs ) ) : ?>
-					<tr><td colspan="9"><?php esc_html_e( 'No packages yet.', 'tangnest-robotics' ); ?></td></tr>
+					<tr><td colspan="10"><?php echo esc_html( $is_camp_view ? __( 'No camps yet.', 'tangnest-robotics' ) : __( 'No packages yet.', 'tangnest-robotics' ) ); ?></td></tr>
 				<?php else : ?>
 					<?php foreach ( $programs as $program ) : ?>
 						<?php
@@ -433,6 +539,7 @@ class TR_Packages_Page {
 						?>
 						<tr>
 							<td><?php echo esc_html( $program->name ); ?></td>
+							<td><?php echo esc_html( TR_Programs::is_camp( $program ) ? __( 'Camp', 'tangnest-robotics' ) : __( 'Programme', 'tangnest-robotics' ) ); ?></td>
 							<td><?php echo esc_html( $program->course ?? '' ); ?></td>
 							<td>
 								<?php echo esc_html( $program->irembopay_product_code ?? '' ); ?>
@@ -454,7 +561,18 @@ class TR_Packages_Page {
 									</span>
 								<?php endif; ?>
 							</td>
-							<td><?php echo esc_html( TR_Programs::has_duration( $program ) ? (string) (int) $program->duration_months : '—' ); ?></td>
+							<td>
+								<?php if ( TR_Programs::is_camp( $program ) ) : ?>
+									<?php echo esc_html( '' !== TR_Programs::camp_dates_label( $program ) ? TR_Programs::camp_dates_label( $program ) : '—' ); ?>
+									<?php if ( ! empty( $program->show_on_registration ) ) : ?>
+										<br><span class="tr-invoice-meta">
+											<?php echo esc_html( TR_Programs::qualifies_for_registration( $program ) ? __( 'On public form', 'tangnest-robotics' ) : __( 'Flagged, but not showing — check status, prices, product code and dates', 'tangnest-robotics' ) ); ?>
+										</span>
+									<?php endif; ?>
+								<?php else : ?>
+									<?php echo esc_html( TR_Programs::has_duration( $program ) ? (string) (int) $program->duration_months : '—' ); ?>
+								<?php endif; ?>
+							</td>
 							<td><?php echo esc_html( wp_trim_words( (string) ( $program->notes ?? '' ), 8 ) ); ?></td>
 							<td><?php echo esc_html( (string) $family_count ); ?></td>
 							<td><?php echo esc_html( ucfirst( $program->status ) ); ?></td>

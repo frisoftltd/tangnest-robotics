@@ -91,7 +91,9 @@ class TR_Families_Table extends WP_List_Table {
 		$orderby     = $orderby_map[ $orderby_key ] ?? 'f.id';
 		$order       = isset( $_REQUEST['order'] ) && 'desc' === strtolower( wp_unslash( $_REQUEST['order'] ) ) ? 'DESC' : 'ASC';
 
-		$where  = [ '1=1' ];
+		// v0.12.0: the Families screen lists programme families only —
+		// camp families live under Robotics → Camps.
+		$where  = [ TR_Families::type_clause( null, 'f.family_type' ) ];
 		$params = [];
 
 		if ( in_array( $status, TR_Families::STATUSES, true ) ) {
