@@ -186,19 +186,11 @@ class TR_Programs {
 		return ( null !== $value && '' !== $value && '0000-00-00' !== $value ) ? (string) $value : null;
 	}
 
-	public static function is_camp( object $package ): bool {
-		return ( $package->package_type ?? self::TYPE_PROGRAMME ) === self::TYPE_CAMP;
-	}
-
 	/**
 	 * "15 to 26 Dec" (same month), "28 Dec to 8 Jan" (across months),
-	 * "28 Dec 2026 to 8 Jan 2027" (across years). Empty when either camp
-	 * date is unset.
+	 * "28 Dec 2026 to 8 Jan 2027" (across years). Empty when either date
+	 * is unset.
 	 */
-	public static function camp_dates_label( object $package, bool $long_month = false ): string {
-		return self::format_date_range( $package->camp_start_date ?? null, $package->camp_end_date ?? null, $long_month );
-	}
-
 	public static function format_date_range( $start, $end, bool $long_month = false ): string {
 		if ( empty( $start ) || empty( $end ) || '0000-00-00' === $start || '0000-00-00' === $end ) {
 			return '';
@@ -225,51 +217,77 @@ class TR_Programs {
 	}
 
 	/**
-	 * Whether a camp package may be offered on the public registration
-	 * form. Every condition is required; missing any one and the package
-	 * is silently omitted — a parent must never reach a camp that cannot
-	 * be priced, paid, or attended. Deliberately uses the package's own
-	 * product code, NOT the site-wide default: a camp without a code of
-	 * its own is not one to open to the public.
+	 * v0.12.2 — the ONE place that decides whether a package is offered on
+	 * the public registration form. Returns the reasons it is NOT (empty
+	 * array = it qualifies), so the Packages screen can tell admin exactly
+	 * what is missing instead of leaving a ticked box silently inert.
+	 *
+	 * A package qualifies when it is active, ticked for the form, fully
+	 * priced for 1–3 children, and carries its own IremboPay product code.
+	 * Not read any more: package_type and the camp_* date columns (a camp
+	 * is a label on a family, not a kind of product — they stay in the
+	 * table, untouched, but nothing consults them here).
 	 */
-	public static function qualifies_for_registration( object $package ): bool {
-		if ( ! self::is_camp( $package ) || 'active' !== $package->status || empty( $package->show_on_registration ) ) {
-			return false;
+	public static function registration_blockers( object $package ): array {
+		$blockers = [];
+
+		if ( 'active' !== ( $package->status ?? '' ) ) {
+			$blockers[] = __( 'package is not active', 'tangnest-robotics' );
 		}
 
-		if ( ! empty( self::missing_price_labels( $package ) ) ) {
-			return false;
+		$missing = self::missing_price_labels( $package );
+		if ( ! empty( $missing ) ) {
+			/* translators: %s: comma-separated list of missing counts */
+			$blockers[] = sprintf( __( 'price missing for %s', 'tangnest-robotics' ), implode( ', ', $missing ) );
 		}
 
 		if ( empty( $package->irembopay_product_code ) ) {
-			return false;
+			$blockers[] = __( 'no IremboPay product code', 'tangnest-robotics' );
 		}
 
-		// Dates are deliberately NOT part of qualifying: admin controls
-		// visibility solely with the show_on_registration checkbox, and
-		// nothing closes a camp automatically. The dates still set the
-		// family's programme dates and are displayed, so a camp without
-		// a complete date pair cannot be offered.
-		$start = $package->camp_start_date ?? null;
-		$end   = $package->camp_end_date ?? null;
+		return $blockers;
+	}
 
-		return ! empty( $start ) && '0000-00-00' !== $start && ! empty( $end ) && '0000-00-00' !== $end;
+	public static function qualifies_for_registration( object $package ): bool {
+		return ! empty( $package->show_on_registration ) && empty( self::registration_blockers( $package ) );
 	}
 
 	/**
-	 * Every camp package currently qualifying for the public form, soonest
-	 * first. The one list both the form's dropdown and the submit handler's
-	 * re-check use — a submitted package ID is never trusted on its own.
+	 * Every package currently on the public form, by name. The one list
+	 * both the form's dropdown and the submit handler's re-check use — a
+	 * submitted package ID is never trusted on its own.
 	 */
-	public static function get_registration_camps(): array {
-		$camps = self::get_list( [
-			'status'       => 'active',
-			'package_type' => self::TYPE_CAMP,
-			'orderby'      => 'camp_start_date',
-			'per_page'     => 200,
+	public static function get_registration_packages(): array {
+		$packages = self::get_list( [
+			'status'   => 'active',
+			'orderby'  => 'name',
+			'per_page' => 200,
 		] );
 
-		return array_values( array_filter( $camps, [ __CLASS__, 'qualifies_for_registration' ] ) );
+		return array_values( array_filter( $packages, [ __CLASS__, 'qualifies_for_registration' ] ) );
+	}
+
+	/**
+	 * The dates a self-registered family gets: today, to today plus the
+	 * package's duration — one month when the package has none (duration
+	 * is optional since v0.10.0). Month arithmetic clamps to the last day
+	 * of a shorter month (31 Jan + 1 month = 28/29 Feb, not 3 March).
+	 *
+	 * @return array{0:string,1:string} [ start, end ] as Y-m-d.
+	 */
+	public static function registration_dates( object $package, string $today ): array {
+		$months = self::has_duration( $package ) ? (int) $package->duration_months : 1;
+
+		return [ $today, self::add_months( $today, $months ) ];
+	}
+
+	public static function add_months( string $date, int $months ): string {
+		$d      = new DateTimeImmutable( $date );
+		$day    = (int) $d->format( 'j' );
+		$first  = $d->modify( 'first day of this month' )->modify( '+' . $months . ' months' );
+		$target = min( $day, (int) $first->format( 't' ) );
+
+		return $first->setDate( (int) $first->format( 'Y' ), (int) $first->format( 'n' ), $target )->format( 'Y-m-d' );
 	}
 
 	public static function has_duration( object $package ): bool {

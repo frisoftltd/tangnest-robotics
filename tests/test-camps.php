@@ -86,6 +86,7 @@ function get_userdata( $id ) { return new WP_User(); }
 function wp_set_current_user( $id ) { $GLOBALS['CALLS']['signed_in'][] = $id; }
 function wp_set_auth_cookie( $id, $remember = false ) { $GLOBALS['CALLS']['auth_cookie'][] = $id; }
 function is_user_logged_in() { return false; }
+function current_user_can( $cap ) { return ! empty( $GLOBALS['IS_ADMIN'] ); }
 function admin_url( $p = '' ) { return 'http://example.test/wp-admin/' . $p; }
 function esc_html( $t ) { return htmlspecialchars( (string) $t ); }
 function esc_url( $t ) { return $t; }
@@ -93,6 +94,14 @@ function wp_json_encode( $v, $f = 0 ) { return json_encode( $v, $f ); }
 function is_wp_error( $v ) { return $v instanceof WP_Error; }
 function wp_parse_args( $args, $defaults = [] ) { return array_merge( $defaults, (array) $args ); }
 function add_shortcode() {}
+function wp_nonce_field( $a, $n ) { echo '<input type="hidden" name="' . $n . '" value="good-nonce">'; }
+function esc_attr( $t ) { return htmlspecialchars( (string) $t ); }
+function esc_js( $t ) { return addslashes( (string) $t ); }
+function esc_html_e( $t, $d = 'default' ) { echo htmlspecialchars( $t ); }
+function esc_attr_e( $t, $d = 'default' ) { echo htmlspecialchars( $t ); }
+function selected( $a, $b ) { echo (string) $a === (string) $b ? 'selected="selected"' : ''; }
+function wp_enqueue_style() {}
+function wp_register_style() {}
 function add_action() {}
 
 class TR_Logger {
@@ -172,34 +181,53 @@ function check( bool $condition, string $label ): void {
 }
 function wpdb(): Fake_WPDB { return $GLOBALS['wpdb']; }
 
-function camp_package( array $o = [] ): object {
+// ============================================================================
+// 1. Which packages qualify for the public form (v0.12.2: any ordinary
+//    package — active, ticked, fully priced, product code; no dates, no type)
+// ============================================================================
+
+function pkg( array $o = [] ): object {
+	if ( array_key_exists( 'PKG_DURATION', $GLOBALS ) && ! array_key_exists( 'duration_months', $o ) ) {
+		$o['duration_months'] = $GLOBALS['PKG_DURATION'];
+	}
 	return (object) array_merge( [
-		'id' => 31, 'name' => 'Robotics Holiday Camp', 'status' => 'active', 'package_type' => 'camp',
-		'show_on_registration' => 1, 'irembopay_product_code' => 'PC-CAMP1',
+		'id' => 31, 'name' => 'Intro Robotics (1 month)', 'status' => 'active', 'package_type' => 'programme',
+		'show_on_registration' => 1, 'irembopay_product_code' => 'PC-PKG1',
 		'price_1_child' => '45000.00', 'price_2_children' => '90000.00', 'price_3_children' => '120000.00', 'price_additional_child' => null,
-		'camp_start_date' => '2026-12-15', 'camp_end_date' => '2026-12-26', 'duration_months' => 0,
+		'camp_start_date' => null, 'camp_end_date' => null, 'duration_months' => 1,
 	], $o );
 }
+// Existing camp_package() callers below keep working: it is just a package.
+function camp_package( array $o = [] ): object { return pkg( $o ); }
 
-// ============================================================================
-// 1. Which camp packages qualify for the public form
-// ============================================================================
+check( true === TR_Programs::qualifies_for_registration( pkg() ), 'qualifies: an ordinary active, ticked, priced, coded package — no camp type or dates needed' );
+check( true === TR_Programs::qualifies_for_registration( pkg( [ 'package_type' => 'camp', 'camp_start_date' => '2020-01-01', 'camp_end_date' => '2020-01-10' ] ) ), 'qualifies: legacy camp-type columns and stale camp dates are not read at all' );
+check( true === TR_Programs::qualifies_for_registration( pkg( [ 'duration_months' => 0 ] ) ), 'qualifies: a package with no duration qualifies' );
+check( false === TR_Programs::qualifies_for_registration( pkg( [ 'status' => 'inactive' ] ) ), 'qualifies: inactive is omitted' );
+check( false === TR_Programs::qualifies_for_registration( pkg( [ 'show_on_registration' => 0 ] ) ), 'qualifies: not ticked is omitted' );
+check( false === TR_Programs::qualifies_for_registration( pkg( [ 'price_1_child' => null ] ) ), 'qualifies: a missing 1-child price is omitted' );
+check( false === TR_Programs::qualifies_for_registration( pkg( [ 'price_2_children' => null ] ) ), 'qualifies: a missing 2-children price is omitted' );
+check( false === TR_Programs::qualifies_for_registration( pkg( [ 'price_3_children' => null ] ) ), 'qualifies: a missing 3-children price is omitted' );
+check( false === TR_Programs::qualifies_for_registration( pkg( [ 'irembopay_product_code' => '' ] ) ), 'qualifies: no product code is omitted' );
+check( false === TR_Programs::qualifies_for_registration( pkg( [ 'irembopay_product_code' => null ] ) ), 'qualifies: NULL product code is omitted' );
+check( true === TR_Programs::qualifies_for_registration( pkg( [ 'price_additional_child' => null ] ) ), 'qualifies: price_additional_child is optional' );
 
-$today = '2026-12-11';
-check( true === TR_Programs::qualifies_for_registration( camp_package() ), 'qualifies: an active, flagged, fully priced, coded, future camp' );
-check( false === TR_Programs::qualifies_for_registration( camp_package( [ 'status' => 'inactive' ] ) ), 'qualifies: inactive is omitted' );
-check( false === TR_Programs::qualifies_for_registration( camp_package( [ 'show_on_registration' => 0 ] ) ), 'qualifies: not flagged is omitted' );
-check( false === TR_Programs::qualifies_for_registration( camp_package( [ 'package_type' => 'programme' ] ) ), 'qualifies: a programme package never qualifies' );
-check( false === TR_Programs::qualifies_for_registration( camp_package( [ 'price_2_children' => null ] ) ), 'qualifies: a missing 2-children price is omitted' );
-check( false === TR_Programs::qualifies_for_registration( camp_package( [ 'price_1_child' => null ] ) ), 'qualifies: a missing 1-child price is omitted' );
-check( false === TR_Programs::qualifies_for_registration( camp_package( [ 'price_3_children' => null ] ) ), 'qualifies: a missing 3-children price is omitted' );
-check( false === TR_Programs::qualifies_for_registration( camp_package( [ 'irembopay_product_code' => '' ] ) ), 'qualifies: no product code is omitted' );
-check( false === TR_Programs::qualifies_for_registration( camp_package( [ 'irembopay_product_code' => null ] ) ), 'qualifies: NULL product code is omitted' );
-check( true === TR_Programs::qualifies_for_registration( camp_package( [ 'camp_start_date' => '2020-01-01', 'camp_end_date' => '2020-01-10' ] ) ), 'qualifies: dates in the past do not close a camp — only the checkbox does' );
-check( true === TR_Programs::qualifies_for_registration( camp_package( [ 'camp_end_date' => '2026-12-11' ] ) ), 'qualifies: a camp ending today still qualifies' );
-check( false === TR_Programs::qualifies_for_registration( camp_package( [ 'camp_end_date' => null ] ) ), 'qualifies: no end date is omitted (dates are needed for the family programme dates)' );
-check( false === TR_Programs::qualifies_for_registration( camp_package( [ 'camp_start_date' => null ] ) ), 'qualifies: no start date is omitted' );
-check( true === TR_Programs::qualifies_for_registration( camp_package( [ 'price_additional_child' => null ] ) ), 'qualifies: price_additional_child is optional' );
+$why = TR_Programs::registration_blockers( pkg( [ 'status' => 'inactive', 'price_2_children' => null, 'irembopay_product_code' => '' ] ) );
+check( 3 === count( $why ), 'blockers: every reason a ticked package is held back is reported to admin (inactive, price, code)' );
+check( [] === TR_Programs::registration_blockers( pkg() ), 'blockers: none for a package that qualifies' );
+
+// The form dropdown and the submit re-check use one list, built with the one rule.
+$GLOBALS['TEST_RESULTS_FN'] = static fn( $sql ) => [ pkg(), pkg( [ 'id' => 32, 'show_on_registration' => 0 ] ), pkg( [ 'id' => 33, 'irembopay_product_code' => '' ] ) ];
+check( [ 31 ] === array_map( static fn( $p ) => (int) $p->id, TR_Programs::get_registration_packages() ), 'get_registration_packages(): exactly the qualifying packages' );
+$GLOBALS['TEST_RESULTS_FN'] = null;
+
+// Family dates come from the package duration; one month when it has none.
+check( [ '2026-12-11', '2027-08-11' ] === TR_Programs::registration_dates( pkg( [ 'duration_months' => 8 ] ), '2026-12-11' ), 'registration_dates: today to today + the package duration (8 months)' );
+check( [ '2026-12-11', '2027-01-11' ] === TR_Programs::registration_dates( pkg( [ 'duration_months' => 0 ] ), '2026-12-11' ), 'registration_dates: no duration defaults to one month' );
+check( [ '2026-12-11', '2027-01-11' ] === TR_Programs::registration_dates( pkg( [ 'duration_months' => null ] ), '2026-12-11' ), 'registration_dates: NULL duration defaults to one month' );
+check( '2027-02-28' === TR_Programs::add_months( '2027-01-31', 1 ), 'add_months: 31 Jan + 1 month clamps to 28 Feb' );
+check( '2028-02-29' === TR_Programs::add_months( '2028-01-31', 1 ), 'add_months: clamps to 29 Feb in a leap year' );
+check( '2027-01-10' === TR_Programs::add_months( '2026-12-10', 1 ), 'add_months: rolls over the year' );
 
 check( '15 to 26 Dec' === TR_Programs::format_date_range( '2026-12-15', '2026-12-26' ), 'format_date_range: same month reads "15 to 26 Dec"' );
 check( '15 to 26 December' === TR_Programs::format_date_range( '2026-12-15', '2026-12-26', true ), 'format_date_range: long month reads "15 to 26 December"' );
@@ -412,6 +440,37 @@ function wrote_anything(): bool {
 	return count( wpdb()->sql_matching( 'INSERT' ) ) > 0 || ! empty( $GLOBALS['CALLS']['wp_insert_user'] );
 }
 
+// 5-pre. The shortcode never renders nothing (v0.12.2).
+$render = static function ( bool $admin ): string {
+	$GLOBALS['IS_ADMIN'] = $admin;
+	$_GET = [];
+	return ( new TR_Camp_Registration() )->render_shortcode();
+};
+$saved_results_fn = $GLOBALS['TEST_RESULTS_FN'];
+$saved_row_fn     = $GLOBALS['TEST_ROW_FN'];
+$GLOBALS['OPTIONS'][ TR_Camp_Registration::OPTION ] = [ 'enabled' => false ];
+$visitor = $render( false );
+$admin   = $render( true );
+check( '' !== trim( $visitor ) && false !== strpos( $visitor, 'Registration is not open at the moment.' ), 'shortcode, disabled: a visitor sees "Registration is not open at the moment."' );
+check( false === strpos( $visitor, 'Settings' ) && false === strpos( $visitor, 'notice-warning' ), 'shortcode, disabled: a visitor sees no configuration detail' );
+check( false !== strpos( $admin, 'Registration is not open at the moment.' ) && false !== strpos( $admin, 'Registration is turned off in Settings.' ) && false !== strpos( $admin, 'notice notice-warning' ), 'shortcode, disabled: an admin also sees why, as an admin notice' );
+
+$GLOBALS['OPTIONS'][ TR_Camp_Registration::OPTION ] = [ 'enabled' => true, 'page_id' => 12 ];
+$GLOBALS['TEST_RESULTS_FN'] = static fn( $sql ) => [ pkg( [ 'show_on_registration' => 0 ] ) ];
+$visitor = $render( false );
+$admin   = $render( true );
+check( false !== strpos( $visitor, 'Registration is not open at the moment.' ) && false === strpos( $visitor, 'ticked' ) && false === strpos( $visitor, 'product code' ), 'shortcode, nothing qualifies: a visitor sees the plain message only' );
+check( false !== strpos( $admin, 'No package is ticked for the registration form. Tick one on a package that is active, fully priced and has a product code.' ), 'shortcode, nothing qualifies: an admin also sees the exact reason' );
+
+$GLOBALS['TEST_RESULTS_FN'] = static fn( $sql ) => [ pkg() ];
+$GLOBALS['TEST_ROW_FN']     = static fn( $sql ) => pkg();
+$visitor = $render( false );
+check( false !== strpos( $visitor, '<form' ) && false !== strpos( $visitor, 'Intro Robotics (1 month)' ) && false === strpos( $visitor, 'Dec' ), 'shortcode, a package qualifies: the form lists it by name and price, with no camp dates' );
+$GLOBALS['TEST_RESULTS_FN'] = $saved_results_fn;
+$GLOBALS['TEST_ROW_FN']     = $saved_row_fn;
+$GLOBALS['IS_ADMIN']        = false;
+unset( $GLOBALS['OPTIONS'][ TR_Camp_Registration::OPTION ] ); // back to the default: off
+
 // 5a. Off by default: the handler refuses.
 reset_world();
 $r = post_submission();
@@ -512,15 +571,28 @@ check( 1 === count( wpdb()->sql_matching( 'INSERT INTO wp_tr_invoices' ) ), 'suc
 check( 2 === count( wpdb()->sql_matching( 'INSERT INTO wp_tr_students' ) ), 'success: both children are created' );
 check( 1 === count( wpdb()->sql_matching( 'INSERT INTO wp_tr_families' ) ), 'success: exactly one family' );
 $fam = wpdb()->sql_matching( 'INSERT INTO wp_tr_families' )[0];
-check( false !== strpos( $fam, "'camp'" ) && false !== strpos( $fam, "'90000.00'" ) && false !== strpos( $fam, "'RWF', NULL, '2026-12-15', '2026-12-26'" ), 'success: camp family, camp total as the amount, billing_day NULL, camp dates copied' );
+check( false !== strpos( $fam, "'camp'" ) && false !== strpos( $fam, "'90000.00'" ) && false !== strpos( $fam, "'RWF', NULL, '2026-12-11', '2027-01-11'" ), 'success: camp label, the package price as the amount, billing_day NULL, dates = today to today + the 1-month package duration' );
 $inv = wpdb()->sql_matching( 'INSERT INTO wp_tr_invoices' )[0];
-check( false !== strpos( $inv, "'2026-12'" ) && false !== strpos( $inv, "'2026-12-15'" ) && false !== strpos( $inv, "'2026-12-26'" ) && false !== strpos( $inv, "'90000.00'" ) && false !== strpos( $inv, "'pending'" ) && false !== strpos( $inv, "'2026-12-11'" ), 'success: invoice spans the camp dates, is for the total, pending, due today' );
+check( false !== strpos( $inv, "'2027-01'" ) && false !== strpos( $inv, "'2026-12-11'" ) && false !== strpos( $inv, "'2027-01-11'" ) && false !== strpos( $inv, "'90000.00'" ) && false !== strpos( $inv, "'pending'" ), 'success: invoice runs today to the end date, for the package price, pending, due today' );
 check( [ 77 ] === ( $GLOBALS['CALLS']['auth_cookie'] ?? [] ), 'success: the parent is signed in' );
 check( 1 === count( $GLOBALS['CALLS']['welcome'] ?? [] ), 'success: the welcome email is sent' );
 check( 1 === count( $GLOBALS['CALLS']['mail'] ?? [] ) && 'admin@example.com' === $GLOBALS['CALLS']['mail'][0][0], 'success: the admin is notified, at the site admin email by default' );
 check( 'subscriber' === $GLOBALS['CALLS']['wp_insert_user'][0]['role'], 'success: the new user is a subscriber' );
 check( '+250788123456' === $GLOBALS['USERMETA'][77]['phone_number'] && 'Ada Lovelace' === $GLOBALS['USERMETA'][77]['parent_name'] && 'new@example.com' === $GLOBALS['USERMETA'][77]['parent_email'], 'success: phone_number, parent_name and parent_email meta are set' );
 check( 'accepted' === last_log_outcome(), 'success: logged as accepted' );
+
+// An 8-month package registers an 8-month family; a package with no
+// duration registers a one-month family and invoice.
+foreach ( [ [ 8, '2027-08-11' ], [ 0, '2027-01-11' ], [ null, '2027-01-11' ] ] as $i => [ $months, $end ] ) {
+	reset_world();
+	$GLOBALS['PKG_DURATION'] = $months;
+	$r = post_submission( [ '__ip' => '192.0.2.7' . $i, 'email' => "dur{$i}@example.com" ] );
+	$fam = wpdb()->sql_matching( 'INSERT INTO wp_tr_families' )[0] ?? '';
+	$inv = wpdb()->sql_matching( 'INSERT INTO wp_tr_invoices' )[0] ?? '';
+	$label = null === $months ? 'no (NULL)' : $months;
+	check( 'redirect' === $r['result'] && false !== strpos( $fam, "'2026-12-11', '{$end}'" ) && false !== strpos( $inv, "'{$end}'" ) && 1 === count( wpdb()->sql_matching( 'INSERT INTO wp_tr_invoices' ) ), "duration {$label}: family and its one invoice end on {$end}" );
+}
+unset( $GLOBALS['PKG_DURATION'] );
 
 // A failure after the user and family exist must roll EVERYTHING back.
 reset_world();

@@ -194,7 +194,7 @@ class TR_Invoices_Table extends WP_List_Table {
 
 		global $wpdb;
 		$periods  = $wpdb->get_col( 'SELECT DISTINCT period FROM ' . TR_DB::table_invoices() . ' WHERE ' . TR_Families::family_id_in_type( 'family_id' ) . ' ORDER BY period DESC' );
-		$packages = TR_Programs::get_list( [ 'package_type' => TR_Programs::TYPE_PROGRAMME, 'per_page' => 200 ] );
+		$packages = TR_Programs::get_list( [ 'per_page' => 200 ] );
 
 		// v0.11.1: the resolved period (current month by default, or
 		// whatever the admin last chose — see resolve_period_filter()),

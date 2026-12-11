@@ -47,8 +47,10 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 			// of "Month N of 8", and one invoice instead of a schedule.
 			$is_camp_family = TR_Families::is_camp( $family );
 			$camp_package   = ( $is_camp_family && ! empty( $family->package_id ) ) ? TR_Programs::get( (int) $family->package_id ) : null;
-			$camp_dates     = $camp_package ? TR_Programs::camp_dates_label( $camp_package ) : TR_Programs::format_date_range( $family->program_start_date, $family->program_end_date );
-			$camp_dates_long = $camp_package ? TR_Programs::camp_dates_label( $camp_package, true ) : TR_Programs::format_date_range( $family->program_start_date, $family->program_end_date, true );
+			// v0.12.2: the dates are the family's own (set at registration
+			// from the package's duration) — a package carries no camp dates.
+			$camp_dates      = TR_Programs::format_date_range( $family->program_start_date, $family->program_end_date );
+			$camp_dates_long = TR_Programs::format_date_range( $family->program_start_date, $family->program_end_date, true );
 			?>
 
 			<?php if ( TR_Parent_Dashboard::consume_token_login_notice( $current_user->ID ) ) : ?>

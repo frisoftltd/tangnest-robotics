@@ -283,16 +283,23 @@ No changes made. Re-run with --execute to apply.
 Camps are a separate product: paid once, no billing day, never touched by the monthly billing engine. A camp family has `wp_tr_families.family_type = 'camp'` and `billing_day` NULL. Every billing and reporting query goes through `TR_Families::billing_type()`; camp lists ask for camps by name.
 
 **Setup**
-1. Robotics → Packages → add a package, Type = Camp. Set camp start/end dates, the 1–3 child total prices, and the IremboPay product code.
-2. Tick "Offer on the public registration form". A camp shows on the form when it is active, flagged, has a complete 1–3 price table, a product code and both dates — regardless of what the dates are. Nothing closes a camp automatically: untick the checkbox to take it off the form.
-3. Create a page containing `[tangnest_camp_registration]`.
-4. Robotics → Settings → Camp registration: choose that page, set the notify email, and turn **Enable camp registration** on (default off — with it off the shortcode renders nothing and submissions are refused).
+1. A camp is a label on a family, not a kind of package: it means "this family registered themselves". Price, period and product code all come from an ordinary package.
+2. Robotics → Packages → edit any package and tick **Show on registration form**. It appears on the form when it is active, priced for 1–3 children and has an IremboPay product code. The Packages list has an "On registration form" column; a ticked package that is held back shows why.
+3. A self-registered family starts today and runs for the package's duration (one month if the package has none), with one invoice for the package price, due today.
+4. Create a page containing `[tangnest_camp_registration]`.
+5. Robotics → Settings → Camp registration: choose that page, set the notify email, and turn **Enable camp registration** on (default off). The page never renders blank: it shows "Registration is not open at the moment." when off or when no package qualifies, and a logged-in admin also sees the reason.
 
 **Abuse protection** (no third-party dependency): an off-screen honeypot and a signed 3-second time check (both discard silently and show the normal success page), a WordPress nonce, and a limit of 5 per IP per hour (bot discards and successful registrations count; a parent's validation mistakes do not). Every submission is logged with a truncated IP and its outcome. If this proves insufficient, the next step is the `captcha-code-authentication` plugin; it is deliberately not wired in yet.
 
 **Reporting:** Robotics → Camps shows camp revenue (Invoiced, Collected, Outstanding, Paid rate). The Invoices screen and monthly breakdown are programme-only. `wp tangnest status` has a Camps block and `wp tangnest camps [--format=json]` lists camp families. "Move to programme" converts a camp family into the 8-month programme.
 
 ## Changelog
+
+### v0.12.2
+- Changed: Camp registration now uses the existing packages — tick "Show on registration form" on any active, priced package with a product code. No separate camp packages, camp dates or camp prices
+- Changed: A self-registered family starts today and runs for the package's duration (one month if the package has none)
+- New: The Packages list shows which packages are on the registration form, and why a ticked one is held back
+- Fix: The registration page no longer renders blank — it always shows the form or a message, and admins see the reason
 
 ### v0.12.1
 - Fix: A failure while sending the camp registration emails can no longer stop the parent reaching their dashboard

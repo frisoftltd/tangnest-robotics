@@ -404,14 +404,14 @@ class TR_Camp_Registration {
 		// submitted ID alone is never trusted.
 		$clean['camp'] = null;
 		$camp_id       = absint( $values['camp_id'] ?? 0 );
-		foreach ( TR_Programs::get_registration_camps() as $camp ) {
+		foreach ( TR_Programs::get_registration_packages() as $camp ) {
 			if ( (int) $camp->id === $camp_id ) {
 				$clean['camp'] = $camp;
 				break;
 			}
 		}
 		if ( null === $clean['camp'] ) {
-			$errors['camp_id'] = __( 'Please choose one of the camps listed.', 'tangnest-robotics' );
+			$errors['camp_id'] = __( 'Please choose one of the packages listed.', 'tangnest-robotics' );
 		}
 
 		$clean['amount'] = null;
@@ -471,6 +471,11 @@ class TR_Camp_Registration {
 		$camp      = $clean['camp'];
 		$amount    = (float) $clean['amount'];
 		$today     = current_time( 'Y-m-d' );
+
+		// v0.12.2: the family's dates come from the package's duration
+		// (one month when it has none), not from any camp dates.
+		[ $start_date, $end_date ] = TR_Programs::registration_dates( $camp, $today );
+
 		$user_id   = 0;
 		$family_id = 0;
 
@@ -509,8 +514,8 @@ class TR_Camp_Registration {
 				'months_paid'        => 0,
 				'currency'           => 'RWF',
 				'billing_day'        => null,
-				'program_start_date' => $camp->camp_start_date,
-				'program_end_date'   => $camp->camp_end_date,
+				'program_start_date' => $start_date,
+				'program_end_date'   => $end_date,
 				'status'             => 'active',
 			] );
 
@@ -543,9 +548,9 @@ class TR_Camp_Registration {
 
 			$invoice_id = TR_Invoices::insert( [
 				'family_id'        => $family_id,
-				'period'           => substr( $camp->camp_end_date, 0, 7 ),
-				'period_start'     => $camp->camp_start_date,
-				'period_end'       => $camp->camp_end_date,
+				'period'           => substr( $end_date, 0, 7 ),
+				'period_start'     => $start_date,
+				'period_end'       => $end_date,
 				'amount'           => $amount,
 				'currency'         => 'RWF',
 				'status'           => 'pending',
@@ -566,7 +571,7 @@ class TR_Camp_Registration {
 					/* translators: 1: camp name, 2: camp dates, 3: child count, 4: total */
 					__( 'Registered online for %1$s (%2$s) — %3$d child(ren), %4$s RWF', 'tangnest-robotics' ),
 					$camp->name,
-					TR_Programs::camp_dates_label( $camp ),
+					TR_Programs::format_date_range( $start_date, $end_date ),
 					$child_count,
 					number_format( $amount, 0 )
 				),
@@ -670,7 +675,7 @@ class TR_Camp_Registration {
 		$body .= '<p><strong>' . esc_html__( 'Parent:', 'tangnest-robotics' ) . '</strong> ' . esc_html( $user->display_name ) . '<br>';
 		$body .= '<strong>' . esc_html__( 'Email:', 'tangnest-robotics' ) . '</strong> ' . esc_html( $user->user_email ) . '<br>';
 		$body .= '<strong>' . esc_html__( 'Phone:', 'tangnest-robotics' ) . '</strong> ' . esc_html( $clean['phone'] ) . '</p>';
-		$body .= '<p><strong>' . esc_html__( 'Camp:', 'tangnest-robotics' ) . '</strong> ' . esc_html( $camp->name ) . ' (' . esc_html( TR_Programs::camp_dates_label( $camp ) ) . ')<br>';
+		$body .= '<p><strong>' . esc_html__( 'Camp:', 'tangnest-robotics' ) . '</strong> ' . esc_html( $camp->name ) . ' (' . esc_html( TR_Programs::format_date_range( ...TR_Programs::registration_dates( $camp, current_time( 'Y-m-d' ) ) ) ) . ')<br>';
 		$body .= '<strong>' . esc_html__( 'Total:', 'tangnest-robotics' ) . '</strong> ' . esc_html( number_format( $amount, 0 ) ) . ' RWF — ' . esc_html__( 'invoice issued, awaiting payment', 'tangnest-robotics' ) . '</p>';
 		$body .= '<p><strong>' . esc_html__( 'Children:', 'tangnest-robotics' ) . '</strong></p><ul>' . implode( '', $children ) . '</ul>';
 		$body .= '<p><a href="' . esc_url( $camps_url ) . '">' . esc_html__( 'Open Robotics → Camps', 'tangnest-robotics' ) . '</a></p>';
@@ -690,8 +695,11 @@ class TR_Camp_Registration {
 	// -------------------------------------------------------------------- render
 
 	public function render_shortcode(): string {
+		// v0.12.2: never output nothing. Disabled or no package → a plain
+		// message for the visitor; a logged-in admin additionally gets the
+		// reason, as an admin notice (never shown to a parent).
 		if ( ! self::is_enabled() ) {
-			return '';
+			return self::closed_message( __( 'Registration is turned off in Settings.', 'tangnest-robotics' ) );
 		}
 
 		if ( isset( $_GET['tr_camp_received'] ) ) {
@@ -709,16 +717,33 @@ class TR_Camp_Registration {
 				. '</p></div>';
 		}
 
-		$camps = TR_Programs::get_registration_camps();
+		$camps = TR_Programs::get_registration_packages();
 		if ( empty( $camps ) ) {
-			return '<div class="tr-camp-reg"><p class="tr-camp-reg__notice">'
-				. esc_html__( 'There are no camps open for registration at the moment. Please check back soon.', 'tangnest-robotics' )
-				. '</p></div>';
+			return self::closed_message( __( 'No package is ticked for the registration form. Tick one on a package that is active, fully priced and has a product code.', 'tangnest-robotics' ) );
 		}
 
 		ob_start();
 		self::render_form( $camps, self::$state );
 		return ob_get_clean();
+	}
+
+	/**
+	 * The "not open" message every closed state shows. Visitors see only
+	 * the plain line; a user who can manage options also sees why, in an
+	 * admin-notice box — configuration detail never reaches a parent.
+	 */
+	private static function closed_message( string $admin_reason ): string {
+		$html = '<div class="tr-camp-reg"><p class="tr-camp-reg__notice">'
+			. esc_html__( 'Registration is not open at the moment.', 'tangnest-robotics' )
+			. '</p>';
+
+		if ( current_user_can( 'manage_options' ) ) {
+			$html .= '<div class="notice notice-warning inline tr-camp-reg__admin-note"><p><strong>'
+				. esc_html__( 'Only you can see this (admin):', 'tangnest-robotics' ) . '</strong> '
+				. esc_html( $admin_reason ) . '</p></div>';
+		}
+
+		return $html . '</div>';
 	}
 
 	/**
@@ -799,25 +824,23 @@ class TR_Camp_Registration {
 				</fieldset>
 
 				<fieldset class="tr-camp-reg__group">
-					<legend><?php esc_html_e( 'Camp', 'tangnest-robotics' ); ?></legend>
+					<legend><?php esc_html_e( 'Package', 'tangnest-robotics' ); ?></legend>
 					<p>
-						<label for="tr-camp-select"><?php esc_html_e( 'Which camp?', 'tangnest-robotics' ); ?></label>
+						<label for="tr-camp-select"><?php esc_html_e( 'Which package?', 'tangnest-robotics' ); ?></label>
 						<select id="tr-camp-select" name="camp_id" required>
-							<option value=""><?php esc_html_e( '— Select a camp —', 'tangnest-robotics' ); ?></option>
+							<option value=""><?php esc_html_e( '— Select a package —', 'tangnest-robotics' ); ?></option>
 							<?php foreach ( $camps as $camp ) : ?>
 								<?php
 								$prices = self::price_map( $camp );
 								$lowest = ! empty( $prices ) ? min( $prices ) : null;
-								$dates  = TR_Programs::camp_dates_label( $camp );
 								?>
 								<option
 									value="<?php echo esc_attr( $camp->id ); ?>"
 									data-name="<?php echo esc_attr( $camp->name ); ?>"
-									data-dates="<?php echo esc_attr( $dates ); ?>"
 									data-prices="<?php echo esc_attr( wp_json_encode( $prices ) ); ?>"
 									<?php selected( $selected, (int) $camp->id ); ?>>
 									<?php
-									echo esc_html( $camp->name . ' — ' . $dates );
+									echo esc_html( $camp->name );
 									if ( null !== $lowest ) {
 										echo esc_html( ' — ' . sprintf(
 											/* translators: %s: formatted price */
@@ -881,7 +904,7 @@ class TR_Camp_Registration {
 				var prices = {};
 				try { prices = JSON.parse(opt.getAttribute('data-prices') || '{}'); } catch (e) {}
 				var n = filled();
-				var head = '<strong>' + esc(opt.getAttribute('data-name')) + ' &mdash; ' + esc(opt.getAttribute('data-dates')) + '</strong>';
+				var head = '<strong>' + esc(opt.getAttribute('data-name')) + '</strong>';
 				if (n < 1) { line.innerHTML = head + '<br><?php echo esc_js( __( 'Add your child\'s name to see the price.', 'tangnest-robotics' ) ); ?>'; return; }
 				var label = n + ' ' + (n === 1 ? '<?php echo esc_js( __( 'child', 'tangnest-robotics' ) ); ?>' : '<?php echo esc_js( __( 'children', 'tangnest-robotics' ) ); ?>');
 				if (prices[n] === undefined) {

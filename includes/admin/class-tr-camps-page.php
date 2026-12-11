@@ -186,7 +186,7 @@ class TR_Camps_Page {
 					<option value="0"><?php esc_html_e( 'All camps', 'tangnest-robotics' ); ?></option>
 					<?php foreach ( $packages as $package ) : ?>
 						<option value="<?php echo esc_attr( $package->id ); ?>" <?php selected( $package_id, (int) $package->id ); ?>>
-							<?php echo esc_html( $package->name . ( '' !== TR_Programs::camp_dates_label( $package ) ? ' — ' . TR_Programs::camp_dates_label( $package ) : '' ) ); ?>
+							<?php echo esc_html( $package->name ); ?>
 						</option>
 					<?php endforeach; ?>
 				</select>
@@ -326,7 +326,7 @@ class TR_Camps_Page {
 		$user        = get_userdata( (int) $family->parent_user_id );
 		$children    = TR_Families::active_child_count( $family_id );
 		$camp        = ! empty( $family->package_id ) ? TR_Programs::get( (int) $family->package_id ) : null;
-		$packages    = TR_Programs::get_list( [ 'status' => 'active', 'package_type' => TR_Programs::TYPE_PROGRAMME, 'per_page' => 200 ] );
+		$packages    = TR_Programs::get_list( [ 'status' => 'active', 'per_page' => 200 ] );
 		$billing_day = min( 28, (int) current_time( 'j' ) );
 
 		// The amount each package would bill, computed server-side by the

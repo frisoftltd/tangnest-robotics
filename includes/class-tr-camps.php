@@ -40,8 +40,9 @@ class TR_Camps {
 		$where  = [ TR_Families::type_clause( TR_Families::camp_type(), 'f.family_type' ) ];
 		$params = [];
 
-		// The camp's own end date, falling back to the family's copy of it.
-		$end_expr = 'COALESCE(p.camp_end_date, f.program_end_date)';
+		// v0.12.2: a camp is a label on a family, so the family's own end
+		// date (from the package's duration at registration) is the date.
+		$end_expr = 'f.program_end_date';
 		$today    = current_time( 'Y-m-d' );
 
 		if ( self::VIEW_CURRENT === $args['view'] ) {
@@ -65,7 +66,7 @@ class TR_Camps {
 		}
 
 		$sql = "SELECT f.*, u.display_name, u.user_email,
-					p.name AS camp_name, p.camp_start_date, p.camp_end_date,
+					p.name AS camp_name,
 					(SELECT um.meta_value FROM {$wpdb->usermeta} um WHERE um.user_id = f.parent_user_id AND um.meta_key = 'phone_number' LIMIT 1) AS phone,
 					(SELECT COUNT(*) FROM {$students_table} s WHERE s.family_id = f.id AND s.status = 'active') AS active_students
 				FROM {$families_table} f
@@ -134,10 +135,19 @@ class TR_Camps {
 	}
 
 	/**
-	 * Camp packages, for the Camps screen's package filter.
+	 * The packages camp families are actually on, for the Camps screen's
+	 * package filter (v0.12.2: any package can be one — there is no camp
+	 * package type to filter by).
 	 */
 	public static function camp_packages(): array {
-		return TR_Programs::get_list( [ 'package_type' => TR_Programs::TYPE_CAMP, 'orderby' => 'camp_start_date', 'order' => 'DESC', 'per_page' => 200 ] );
+		global $wpdb;
+
+		return (array) $wpdb->get_results(
+			'SELECT DISTINCT p.* FROM ' . TR_DB::table_programs() . ' p
+			 INNER JOIN ' . TR_DB::table_families() . ' f ON f.package_id = p.id
+			 WHERE ' . TR_Families::type_clause( TR_Families::camp_type(), 'f.family_type' ) . '
+			 ORDER BY p.name ASC'
+		);
 	}
 
 	/**
@@ -151,7 +161,7 @@ class TR_Camps {
 		$children = TR_Families::active_child_count( $family_id );
 		$package  = $package_id > 0 ? TR_Programs::get( $package_id ) : null;
 
-		if ( null === $package || TR_Programs::is_camp( $package ) ) {
+		if ( null === $package ) {
 			return [ 'amount' => null, 'children' => $children, 'error' => __( 'Please choose a programme package.', 'tangnest-robotics' ) ];
 		}
 
