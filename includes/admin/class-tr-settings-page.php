@@ -55,15 +55,22 @@ class TR_Settings_Page {
 
 		$notify = isset( $_POST['camp_notify_email'] ) ? sanitize_email( wp_unslash( $_POST['camp_notify_email'] ) ) : '';
 
+		// Absent or "0" is off; "1" is on. Only this key is read for it.
+		$enabled = ! empty( $_POST['camp_registration_enabled'] );
+
 		update_option( TR_Camp_Registration::OPTION, [
-			'enabled'      => ! empty( $_POST['camp_registration_enabled'] ),
+			'enabled'      => $enabled,
 			'page_id'      => isset( $_POST['camp_registration_page_id'] ) ? absint( $_POST['camp_registration_page_id'] ) : 0,
 			'notify_email' => is_email( $notify ) ? $notify : '',
 		], false );
 
 		TR_Logger::info( 'Camp registration settings saved', [
-			'enabled' => ! empty( $_POST['camp_registration_enabled'] ),
-			'by'      => wp_get_current_user()->user_login,
+			'enabled'       => $enabled,
+			// Whether the checkbox field reached the server at all (a ticked
+			// box, or the explicit 0). false here means something between the
+			// browser and PHP removed it — not the handler.
+			'field_present' => isset( $_POST['camp_registration_enabled'] ),
+			'by'            => wp_get_current_user()->user_login,
 		] );
 
 		wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE, 'camp_updated' => 1 ], admin_url( 'admin.php' ) ) );
@@ -335,6 +342,8 @@ class TR_Settings_Page {
 						<th><?php esc_html_e( 'Enable camp registration', 'tangnest-robotics' ); ?></th>
 						<td>
 							<label>
+								<?php /* v0.12.3: an unticked box sends nothing, so send an explicit 0 first; the ticked box's 1 follows it and wins. */ ?>
+								<input type="hidden" name="camp_registration_enabled" value="0">
 								<input type="checkbox" name="camp_registration_enabled" value="1" <?php checked( $camp_settings['enabled'] ); ?>>
 								<?php esc_html_e( 'Let parents register themselves for a holiday camp from the public form', 'tangnest-robotics' ); ?>
 							</label>

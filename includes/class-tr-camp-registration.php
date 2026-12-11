@@ -90,10 +90,20 @@ class TR_Camp_Registration {
 	}
 
 	public function maybe_enqueue_assets(): void {
-		if ( ! $this->is_registration_page() ) {
+		if ( ! $this->is_registration_page() && ! $this->current_post_has_shortcode() ) {
 			return;
 		}
 
+		self::enqueue_style();
+	}
+
+	private function current_post_has_shortcode(): bool {
+		$post = function_exists( 'get_post' ) ? get_post() : null;
+
+		return $post && isset( $post->post_content ) && has_shortcode( (string) $post->post_content, self::SHORTCODE );
+	}
+
+	private static function enqueue_style(): void {
 		wp_enqueue_style(
 			'tangnest-robotics-camp-registration',
 			TANGNEST_ROBOTICS_PLUGIN_URL . 'assets/css/camp-registration.css',
@@ -695,6 +705,7 @@ class TR_Camp_Registration {
 	// -------------------------------------------------------------------- render
 
 	public function render_shortcode(): string {
+		self::enqueue_style(); // no-op if already queued; covers builder/widget output
 		// v0.12.2: never output nothing. Disabled or no package → a plain
 		// message for the visitor; a logged-in admin additionally gets the
 		// reason, as an admin notice (never shown to a parent).
@@ -781,9 +792,19 @@ class TR_Camp_Registration {
 			}
 		};
 
+		$invalid = static function ( string $key ) use ( $errors ): string {
+			return isset( $errors[ $key ] ) ? ' aria-invalid="true"' : '';
+		};
+
 		$general = $state['general'] ?? ( $errors['general'] ?? '' );
 		?>
 		<div class="tr-camp-reg">
+			<div class="tr-camp-reg__card">
+			<header class="tr-camp-reg__header">
+				<h2 class="tr-camp-reg__title"><?php esc_html_e( 'Register for Tangnest Camp', 'tangnest-robotics' ); ?></h2>
+				<p class="tr-camp-reg__lead"><?php esc_html_e( 'Fill in your details and your child\'s name. You\'ll go straight to your dashboard, where you can pay.', 'tangnest-robotics' ); ?></p>
+			</header>
+
 			<?php if ( '' !== $general ) : ?>
 				<p class="tr-camp-reg__notice tr-camp-reg__notice--error" role="alert"><?php echo esc_html( $general ); ?></p>
 			<?php endif; ?>
@@ -803,22 +824,22 @@ class TR_Camp_Registration {
 					<div class="tr-camp-reg__row">
 						<p>
 							<label for="tr-camp-first"><?php esc_html_e( 'First name', 'tangnest-robotics' ); ?></label>
-							<input type="text" id="tr-camp-first" name="first_name" required maxlength="60" autocomplete="given-name" value="<?php echo esc_attr( $values['first_name'] ?? '' ); ?>">
+							<input type="text" id="tr-camp-first" name="first_name"<?php echo $invalid( 'parent_name' ); ?> required maxlength="60" autocomplete="given-name" value="<?php echo esc_attr( $values['first_name'] ?? '' ); ?>">
 						</p>
 						<p>
 							<label for="tr-camp-last"><?php esc_html_e( 'Last name', 'tangnest-robotics' ); ?></label>
-							<input type="text" id="tr-camp-last" name="last_name" required maxlength="60" autocomplete="family-name" value="<?php echo esc_attr( $values['last_name'] ?? '' ); ?>">
+							<input type="text" id="tr-camp-last" name="last_name"<?php echo $invalid( 'parent_name' ); ?> required maxlength="60" autocomplete="family-name" value="<?php echo esc_attr( $values['last_name'] ?? '' ); ?>">
 						</p>
 					</div>
 					<?php $field_error( 'parent_name' ); ?>
 					<p>
 						<label for="tr-camp-email"><?php esc_html_e( 'Email', 'tangnest-robotics' ); ?></label>
-						<input type="email" id="tr-camp-email" name="email" required autocomplete="email" value="<?php echo esc_attr( $values['email'] ?? '' ); ?>">
+						<input type="email" id="tr-camp-email" name="email"<?php echo $invalid( 'email' ); ?> required autocomplete="email" value="<?php echo esc_attr( $values['email'] ?? '' ); ?>">
 						<?php $field_error( 'email' ); ?>
 					</p>
 					<p>
 						<label for="tr-camp-phone"><?php esc_html_e( 'Phone (with country code)', 'tangnest-robotics' ); ?></label>
-						<input type="tel" id="tr-camp-phone" name="phone" required placeholder="+250788123456" autocomplete="tel" value="<?php echo esc_attr( $values['phone'] ?? '' ); ?>">
+						<input type="tel" id="tr-camp-phone" name="phone"<?php echo $invalid( 'phone' ); ?> required placeholder="+250788123456" autocomplete="tel" value="<?php echo esc_attr( $values['phone'] ?? '' ); ?>">
 						<?php $field_error( 'phone' ); ?>
 					</p>
 				</fieldset>
@@ -827,7 +848,7 @@ class TR_Camp_Registration {
 					<legend><?php esc_html_e( 'Package', 'tangnest-robotics' ); ?></legend>
 					<p>
 						<label for="tr-camp-select"><?php esc_html_e( 'Which package?', 'tangnest-robotics' ); ?></label>
-						<select id="tr-camp-select" name="camp_id" required>
+						<select id="tr-camp-select" name="camp_id"<?php echo $invalid( 'camp_id' ); ?> required>
 							<option value=""><?php esc_html_e( '— Select a package —', 'tangnest-robotics' ); ?></option>
 							<?php foreach ( $camps as $camp ) : ?>
 								<?php
@@ -854,16 +875,16 @@ class TR_Camp_Registration {
 						</select>
 						<?php $field_error( 'camp_id' ); ?>
 					</p>
-					<p class="tr-camp-reg__price" id="tr-camp-price" aria-live="polite"></p>
+					<div class="tr-camp-reg__price" id="tr-camp-price" aria-live="polite"></div>
 				</fieldset>
 
 				<fieldset class="tr-camp-reg__group">
 					<legend><?php esc_html_e( 'Children', 'tangnest-robotics' ); ?></legend>
-					<div id="tr-camp-children" data-max="<?php echo esc_attr( TR_Programs::REGISTRATION_MAX_CHILDREN ); ?>">
+					<div id="tr-camp-children" class="<?php echo count( $children ) < 2 ? 'is-single' : ''; ?>" data-max="<?php echo esc_attr( TR_Programs::REGISTRATION_MAX_CHILDREN ); ?>">
 						<?php foreach ( $children as $i => $child ) : ?>
 							<div class="tr-camp-reg__child">
-								<input type="text" name="children[<?php echo esc_attr( $i ); ?>][first_name]" placeholder="<?php esc_attr_e( 'Child\'s first name', 'tangnest-robotics' ); ?>" maxlength="60" value="<?php echo esc_attr( $child['first_name'] ?? '' ); ?>">
-								<input type="text" name="children[<?php echo esc_attr( $i ); ?>][last_name]" placeholder="<?php esc_attr_e( 'Child\'s last name', 'tangnest-robotics' ); ?>" maxlength="60" value="<?php echo esc_attr( $child['last_name'] ?? '' ); ?>">
+								<input type="text" name="children[<?php echo esc_attr( $i ); ?>][first_name]"<?php echo $invalid( 'children' ); ?> placeholder="<?php esc_attr_e( 'Child\'s first name', 'tangnest-robotics' ); ?>" maxlength="60" value="<?php echo esc_attr( $child['first_name'] ?? '' ); ?>">
+								<input type="text" name="children[<?php echo esc_attr( $i ); ?>][last_name]"<?php echo $invalid( 'children' ); ?> placeholder="<?php esc_attr_e( 'Child\'s last name', 'tangnest-robotics' ); ?>" maxlength="60" value="<?php echo esc_attr( $child['last_name'] ?? '' ); ?>">
 								<button type="button" class="tr-camp-reg__remove" aria-label="<?php esc_attr_e( 'Remove this child', 'tangnest-robotics' ); ?>">&times;</button>
 							</div>
 						<?php endforeach; ?>
@@ -872,8 +893,9 @@ class TR_Camp_Registration {
 					<p><button type="button" id="tr-camp-add-child" class="tr-camp-reg__add"><?php esc_html_e( '+ Add another child', 'tangnest-robotics' ); ?></button></p>
 				</fieldset>
 
-				<p><button type="submit" class="tr-camp-reg__submit"><?php esc_html_e( 'Register', 'tangnest-robotics' ); ?></button></p>
+				<p class="tr-camp-reg__actions"><button type="submit" class="tr-camp-reg__submit" data-busy="<?php esc_attr_e( 'Registering…', 'tangnest-robotics' ); ?>"><?php esc_html_e( 'Register and see my invoice', 'tangnest-robotics' ); ?></button></p>
 			</form>
+			</div>
 		</div>
 
 		<script>
@@ -904,14 +926,16 @@ class TR_Camp_Registration {
 				var prices = {};
 				try { prices = JSON.parse(opt.getAttribute('data-prices') || '{}'); } catch (e) {}
 				var n = filled();
-				var head = '<strong>' + esc(opt.getAttribute('data-name')) + '</strong>';
-				if (n < 1) { line.innerHTML = head + '<br><?php echo esc_js( __( 'Add your child\'s name to see the price.', 'tangnest-robotics' ) ); ?>'; return; }
+				var name = esc(opt.getAttribute('data-name'));
+				var head = '<span class="tr-camp-reg__price-name">' + name + '</span>';
+				if (n < 1) { line.innerHTML = head + '<span class="tr-camp-reg__price-help"><?php echo esc_js( __( 'Add your child\'s name to see the price.', 'tangnest-robotics' ) ); ?></span>'; return; }
 				var label = n + ' ' + (n === 1 ? '<?php echo esc_js( __( 'child', 'tangnest-robotics' ) ); ?>' : '<?php echo esc_js( __( 'children', 'tangnest-robotics' ) ); ?>');
 				if (prices[n] === undefined) {
-					line.innerHTML = head + '<br><strong>' + label + ' &mdash; <?php echo esc_js( __( 'please contact Tangnest for a price', 'tangnest-robotics' ) ); ?></strong>';
+					line.innerHTML = head + '<span class="tr-camp-reg__price-help">' + label + ' &mdash; <?php echo esc_js( __( 'please contact Tangnest for a price', 'tangnest-robotics' ) ); ?></span>';
 					return;
 				}
-				line.innerHTML = head + '<br><strong>' + label + ' &mdash; ' + fmt(prices[n]) + ' RWF</strong>';
+				line.innerHTML = '<span class="tr-camp-reg__price-amount">' + fmt(prices[n]) + ' RWF</span>'
+					+ '<span class="tr-camp-reg__price-sub">' + label + ' &middot; ' + name + '</span>';
 			}
 
 			function renumber() {
@@ -921,6 +945,7 @@ class TR_Camp_Registration {
 					f[1].name = 'children[' + i + '][last_name]';
 				});
 				document.getElementById('tr-camp-add-child').style.display = rows().length >= max ? 'none' : '';
+				box.classList.toggle('is-single', rows().length < 2);
 			}
 
 			document.getElementById('tr-camp-add-child').addEventListener('click', function () {
@@ -939,6 +964,19 @@ class TR_Camp_Registration {
 			box.addEventListener('input', update);
 			select.addEventListener('change', update);
 			renumber(); update();
+
+			// Stop double submits. A validation failure re-renders the page
+			// with a fresh, enabled button; pageshow covers the Back button.
+			var submit = form.querySelector('.tr-camp-reg__submit');
+			var idle = submit.textContent;
+			form.addEventListener('submit', function () {
+				if (submit.disabled) { return; }
+				submit.disabled = true;
+				submit.textContent = submit.getAttribute('data-busy') || idle;
+			});
+			window.addEventListener('pageshow', function (e) {
+				if (e.persisted) { submit.disabled = false; submit.textContent = idle; }
+			});
 		})();
 		</script>
 		<?php

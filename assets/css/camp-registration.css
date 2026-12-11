@@ -1,24 +1,228 @@
-/* [tangnest_camp_registration] — v0.12.0 */
-.tr-camp-reg { max-width: 640px; margin: 0 auto; }
-.tr-camp-reg fieldset.tr-camp-reg__group { border: 1px solid #d8dde6; border-radius: 8px; padding: 16px 20px; margin: 0 0 20px; }
-.tr-camp-reg legend { font-weight: 700; padding: 0 8px; }
-.tr-camp-reg label { display: block; font-weight: 600; margin-bottom: 4px; }
+/*
+ * [tangnest_camp_registration] — v0.12.3
+ * Hand-written, mobile-first, every rule scoped under .tr-camp-reg.
+ * Colours are custom properties on .tr-camp-reg: retune them here only.
+ * The font is inherited from the theme.
+ */
+.tr-camp-reg {
+	--tr-navy: #16243d;
+	--tr-teal: #28d1d1;
+	--tr-teal-dark: #1aa9a9;
+	--tr-teal-tint: #e9fbfb;
+	--tr-grey: #5b6b80;
+	--tr-line: #d7dde5;
+	--tr-bg: #f6f8fa;
+	--tr-error: #c0392b;
+
+	box-sizing: border-box;
+	background: var(--tr-bg);
+	color: var(--tr-navy);
+	font-family: inherit;
+	line-height: 1.5;
+	padding: 16px 12px;
+}
+.tr-camp-reg *, .tr-camp-reg *::before, .tr-camp-reg *::after { box-sizing: border-box; }
+
+/* ------------------------------------------------------------------ card */
+.tr-camp-reg .tr-camp-reg__card {
+	position: relative;
+	max-width: 640px;
+	margin: 0 auto;
+	background: #fff;
+	border-radius: 16px;
+	box-shadow: 0 2px 16px rgba(22, 36, 61, .08);
+	padding: 20px;
+}
+.tr-camp-reg .tr-camp-reg__header { margin: 0 0 24px; }
+.tr-camp-reg .tr-camp-reg__title { margin: 0 0 6px; padding: 0; color: var(--tr-navy); font-size: 24px; line-height: 1.25; font-weight: 700; }
+.tr-camp-reg .tr-camp-reg__lead { margin: 0; color: var(--tr-grey); font-size: 15px; }
+
+/* -------------------------------------------------------------- sections */
+.tr-camp-reg fieldset.tr-camp-reg__group { border: 0; margin: 0 0 24px; padding: 0; min-width: 0; }
+.tr-camp-reg fieldset.tr-camp-reg__group > legend {
+	float: left;
+	width: 100%;
+	margin: 0 0 16px;
+	padding: 0 0 8px;
+	border-bottom: 1px solid var(--tr-line);
+	color: var(--tr-teal-dark);
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: .08em;
+	text-transform: uppercase;
+}
+.tr-camp-reg fieldset.tr-camp-reg__group > legend + * { clear: both; }
+.tr-camp-reg fieldset.tr-camp-reg__group p { margin: 0 0 16px; }
+.tr-camp-reg fieldset.tr-camp-reg__group p:last-child { margin-bottom: 0; }
+
+/* ---------------------------------------------------------------- fields */
+.tr-camp-reg label { display: block; margin: 0 0 6px; color: var(--tr-navy); font-size: 14px; font-weight: 600; }
 .tr-camp-reg input[type="text"],
 .tr-camp-reg input[type="email"],
 .tr-camp-reg input[type="tel"],
-.tr-camp-reg select { width: 100%; box-sizing: border-box; padding: 10px; }
-.tr-camp-reg__row { display: flex; gap: 12px; }
-.tr-camp-reg__row > p { flex: 1; margin: 0 0 12px; }
-.tr-camp-reg__child { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
-.tr-camp-reg__child input { flex: 1; }
-.tr-camp-reg__remove { background: none; border: 0; font-size: 22px; line-height: 1; cursor: pointer; color: #8a94a6; }
-.tr-camp-reg__price { background: #f4f7fb; border-radius: 6px; padding: 10px 14px; min-height: 1em; margin: 8px 0 0; }
-.tr-camp-reg__price:empty { display: none; }
-.tr-camp-reg__error { color: #b42318; margin: 4px 0 0; font-size: 0.9em; }
-.tr-camp-reg__notice { background: #f4f7fb; border-radius: 6px; padding: 14px 16px; }
-.tr-camp-reg__notice--ok { background: #ecfdf3; color: #067647; }
-.tr-camp-reg__notice--error { background: #fef3f2; color: #b42318; }
-.tr-camp-reg__submit { padding: 12px 28px; font-size: 1em; cursor: pointer; }
+.tr-camp-reg select {
+	display: block;
+	width: 100%;
+	min-height: 48px;
+	margin: 0;
+	padding: 0 12px;
+	background-color: #fff;
+	border: 1px solid var(--tr-line);
+	border-radius: 10px;
+	box-shadow: none;
+	color: var(--tr-navy);
+	font: inherit;
+	font-size: 16px; /* never below 16px: iOS zooms the page on focus */
+	line-height: 1.4;
+}
+.tr-camp-reg input::placeholder { color: var(--tr-grey); opacity: 1; }
+.tr-camp-reg input[type="text"]:focus,
+.tr-camp-reg input[type="email"]:focus,
+.tr-camp-reg input[type="tel"]:focus,
+.tr-camp-reg select:focus {
+	border-color: var(--tr-teal);
+	box-shadow: 0 0 0 3px rgba(40, 209, 209, .25);
+	outline: 2px solid transparent; /* keeps a ring in forced-colours mode */
+}
+.tr-camp-reg input[aria-invalid="true"],
+.tr-camp-reg select[aria-invalid="true"] { border-color: var(--tr-error); }
+.tr-camp-reg input[aria-invalid="true"]:focus,
+.tr-camp-reg select[aria-invalid="true"]:focus { border-color: var(--tr-error); box-shadow: 0 0 0 3px rgba(192, 57, 43, .2); }
+
+/* Name pairs: stacked on phones, side by side from 600px. */
+.tr-camp-reg .tr-camp-reg__row { display: block; }
+.tr-camp-reg .tr-camp-reg__row > p { margin: 0 0 16px; }
+
+.tr-camp-reg .tr-camp-reg__error { margin: 6px 0 0; color: var(--tr-error); font-size: 13px; }
+
+/* ----------------------------------------------------------- price panel */
+.tr-camp-reg .tr-camp-reg__price {
+	margin: 16px 0 0;
+	padding: 16px;
+	background: var(--tr-teal-tint);
+	border-left: 3px solid var(--tr-teal);
+	border-radius: 12px;
+	color: var(--tr-navy);
+}
+.tr-camp-reg .tr-camp-reg__price:empty { display: none; }
+.tr-camp-reg .tr-camp-reg__price > span { display: block; }
+.tr-camp-reg .tr-camp-reg__price-name { font-size: 15px; font-weight: 600; }
+.tr-camp-reg .tr-camp-reg__price-help { margin-top: 2px; color: var(--tr-grey); font-size: 14px; }
+.tr-camp-reg .tr-camp-reg__price-amount { font-size: 24px; font-weight: 700; line-height: 1.25; color: var(--tr-navy); }
+.tr-camp-reg .tr-camp-reg__price-sub { margin-top: 2px; color: var(--tr-grey); font-size: 14px; }
+
+/* -------------------------------------------------------------- children */
+.tr-camp-reg #tr-camp-children { margin: 0 0 12px; }
+.tr-camp-reg .tr-camp-reg__child {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 32px;
+	gap: 8px;
+	align-items: start;
+	margin: 0 0 12px;
+	padding: 12px;
+	background: var(--tr-bg);
+	border-radius: 12px;
+}
+.tr-camp-reg .tr-camp-reg__child input { grid-column: 1; }
+.tr-camp-reg .tr-camp-reg__remove { grid-column: 2; grid-row: 1; }
+.tr-camp-reg #tr-camp-children.is-single .tr-camp-reg__child { grid-template-columns: minmax(0, 1fr); }
+.tr-camp-reg #tr-camp-children.is-single .tr-camp-reg__remove { display: none; }
+
+.tr-camp-reg .tr-camp-reg__remove {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	min-height: 0;
+	margin: 8px 0 0;
+	padding: 0;
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: 50%;
+	box-shadow: none;
+	color: var(--tr-grey);
+	font-size: 20px;
+	line-height: 1;
+	cursor: pointer;
+}
+.tr-camp-reg .tr-camp-reg__remove:hover { color: var(--tr-error); border-color: var(--tr-error); background: #fff; }
+.tr-camp-reg .tr-camp-reg__remove:focus-visible { outline: 2px solid var(--tr-teal); outline-offset: 2px; }
+
+.tr-camp-reg .tr-camp-reg__add {
+	display: block;
+	width: 100%;
+	min-height: 44px;
+	margin: 0;
+	padding: 0 16px;
+	background: transparent;
+	border: 1px dashed var(--tr-teal);
+	border-radius: 10px;
+	box-shadow: none;
+	color: var(--tr-teal-dark);
+	font: inherit;
+	font-size: 16px;
+	font-weight: 600;
+	cursor: pointer;
+}
+.tr-camp-reg .tr-camp-reg__add:hover { background: var(--tr-teal-tint); }
+.tr-camp-reg .tr-camp-reg__add:focus-visible { outline: 2px solid var(--tr-teal); outline-offset: 2px; }
+
+/* ---------------------------------------------------------------- submit */
+.tr-camp-reg .tr-camp-reg__actions { margin: 24px 0 0; }
+.tr-camp-reg .tr-camp-reg__submit {
+	display: block;
+	width: 100%;
+	min-height: 52px;
+	margin: 0;
+	padding: 0 28px;
+	background: var(--tr-teal);
+	border: 0;
+	border-radius: 12px;
+	box-shadow: none;
+	color: #fff;
+	font: inherit;
+	font-size: 16px;
+	font-weight: 600;
+	text-shadow: none;
+	cursor: pointer;
+	transition: background-color .15s ease;
+}
+.tr-camp-reg .tr-camp-reg__submit:hover { background: var(--tr-teal-dark); }
+.tr-camp-reg .tr-camp-reg__submit:active { background: #168f8f; }
+.tr-camp-reg .tr-camp-reg__submit:focus-visible { outline: 3px solid var(--tr-navy); outline-offset: 2px; }
+.tr-camp-reg .tr-camp-reg__submit:disabled { background: var(--tr-teal-dark); opacity: .7; cursor: default; }
+
+/* --------------------------------------------------------------- notices */
+.tr-camp-reg .tr-camp-reg__notice {
+	max-width: 640px;
+	margin: 0 auto 16px;
+	padding: 14px 16px;
+	background: #fff;
+	border: 1px solid var(--tr-line);
+	border-radius: 10px;
+	color: var(--tr-navy);
+}
+.tr-camp-reg .tr-camp-reg__card .tr-camp-reg__notice { max-width: none; margin: 0 0 24px; }
+.tr-camp-reg .tr-camp-reg__notice--ok { border-color: var(--tr-teal); border-left: 4px solid var(--tr-teal); }
+.tr-camp-reg .tr-camp-reg__notice--error { border-color: var(--tr-error); border-left: 4px solid var(--tr-error); }
+.tr-camp-reg .tr-camp-reg__admin-note { max-width: 640px; margin: 0 auto; }
+
 /* Honeypot: off-screen rather than display:none, which simple bots skip. */
-.tr-camp-reg__hp { position: absolute; left: -9999px; top: auto; width: 1px; height: 1px; overflow: hidden; }
-@media (max-width: 520px) { .tr-camp-reg__row { flex-direction: column; gap: 0; } }
+.tr-camp-reg .tr-camp-reg__hp { position: absolute; left: -9999px; top: auto; width: 1px; height: 1px; overflow: hidden; }
+
+/* --------------------------------------------------------------- 600px + */
+@media (min-width: 600px) {
+	.tr-camp-reg { padding: 32px 16px; }
+	.tr-camp-reg .tr-camp-reg__card { padding: 32px; }
+	.tr-camp-reg .tr-camp-reg__row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+	.tr-camp-reg .tr-camp-reg__child { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; gap: 12px; }
+	.tr-camp-reg .tr-camp-reg__child input { grid-column: auto; }
+	.tr-camp-reg .tr-camp-reg__remove { grid-column: auto; grid-row: auto; margin-top: 8px; }
+	.tr-camp-reg #tr-camp-children.is-single .tr-camp-reg__child { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+	.tr-camp-reg .tr-camp-reg__submit { display: inline-block; width: auto; min-width: 280px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.tr-camp-reg .tr-camp-reg__submit { transition: none; }
+}

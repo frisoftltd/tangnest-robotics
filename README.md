@@ -295,6 +295,13 @@ Camps are a separate product: paid once, no billing day, never touched by the mo
 
 ## Changelog
 
+### v0.12.3
+
+- **Fix: the "Enable camp registration" checkbox now saves.** The Settings form sends an explicit `0` before the checkbox, so the field always reaches the server; the handler still reads only `camp_registration_enabled` (`1` = on, `0`/absent = off). The settings log line now also records `field_present`, which shows whether that field arrived at all. The option name, its shape and the other two keys are unchanged.
+- **Registration form redesign.** One centred card (max 640px) in the Tangnest navy/teal palette, defined as CSS custom properties on `.tr-camp-reg`. Mobile-first: 48px inputs at 16px (no iOS zoom), name pairs stack on phones, a weighted price panel (24px amount, then "2 children · Package"), child rows as panels with a circular remove button that is hidden when only one row exists, a dashed "+ Add another child" button, and a full-width "Register and see my invoice" button that disables and reads "Registering…" on submit. Invalid fields get `aria-invalid` and a red border. Hand-written CSS, theme font, no framework.
+- The stylesheet loads only on the configured registration page or any page whose content contains the shortcode (and as a fallback when the shortcode renders).
+- No field `name`, nonce, `tr_camp_ts`, honeypot or validation/submit logic changed. No DB change (`DB_VERSION` stays 0.12.0).
+
 ### v0.12.2
 - Changed: Camp registration now uses the existing packages — tick "Show on registration form" on any active, priced package with a product code. No separate camp packages, camp dates or camp prices
 - Changed: A self-registered family starts today and runs for the package's duration (one month if the package has none)

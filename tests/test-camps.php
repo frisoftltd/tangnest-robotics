@@ -25,7 +25,7 @@ define( 'DAY_IN_SECONDS', 86400 );
 define( 'HOUR_IN_SECONDS', 3600 );
 define( 'MINUTE_IN_SECONDS', 60 );
 define( 'TANGNEST_ROBOTICS_PLUGIN_URL', 'http://example.test/wp-content/plugins/tangnest-robotics/' );
-define( 'TANGNEST_ROBOTICS_VERSION', '0.12.0' );
+define( 'TANGNEST_ROBOTICS_VERSION', '0.12.3' );
 
 // ------------------------------------------------------------ WP stand-ins
 
@@ -72,7 +72,7 @@ function get_transient( $k ) { $t = $GLOBALS['TRANSIENTS'][ $k ] ?? null; return
 function set_transient( $k, $v, $ttl = 0 ) { $GLOBALS['TRANSIENTS'][ $k ] = [ $v, $ttl ]; return true; }
 function get_permalink( $id = 0 ) { return 'http://example.test/camps/'; }
 function home_url( $p = '' ) { return 'http://example.test' . $p; }
-function add_query_arg( $k, $v, $url = '' ) { return $url . ( false === strpos( $url, '?' ) ? '?' : '&' ) . $k . '=' . $v; }
+function add_query_arg( $k, $v = '', $url = '' ) { if ( is_array( $k ) ) { $url = (string) $v; $q = http_build_query( $k ); } else { $q = $k . '=' . $v; } return $url . ( false === strpos( $url, '?' ) ? '?' : '&' ) . $q; }
 function wp_safe_redirect( $url ) { throw new RedirectCalled( $url ); }
 function wp_die( $msg = '', $title = '', $args = [] ) { throw new DieCalled( (string) $msg ); }
 function wp_verify_nonce( $n, $a ) { return 'good-nonce' === $n ? 1 : false; }
@@ -614,6 +614,84 @@ reset_world();
 wpdb()->fail_on = 'INSERT INTO wp_tr_students';
 $r = post_submission( [ '__ip' => '192.0.2.53', 'email' => 'fail3@example.com' ] );
 check( 'returned' === $r['result'] && in_array( 'ROLLBACK', wpdb()->queries, true ) && 0 === count( wpdb()->sql_matching( 'INSERT INTO wp_tr_invoices' ) ), 'rollback: a failed child insert stops before any invoice and rolls back' );
+
+// ============================================================================
+// v0.12.3 — the Settings checkbox, and the redesigned form's markup contract
+// ============================================================================
+
+require_once __DIR__ . '/../includes/admin/class-tr-settings-page.php';
+if ( ! function_exists( 'check_admin_referer' ) ) { function check_admin_referer( $a, $n = '_wpnonce' ) { return true; } }
+if ( ! function_exists( 'wp_get_current_user' ) ) { function wp_get_current_user() { return (object) [ 'user_login' => 'tester' ]; } }
+
+$post_settings = static function ( array $post ): array {
+	$GLOBALS['IS_ADMIN'] = true;
+	$GLOBALS['LOG']      = [];
+	$_POST = array_merge( [ 'tr_camp_settings_nonce' => 'good-nonce', 'camp_registration_page_id' => '20509', 'camp_notify_email' => 'info.tangnest@gmail.com' ], $post );
+	try {
+		TR_Settings_Page::maybe_handle_submit();
+	} catch ( RedirectCalled $e ) {
+		// the handler redirects after saving
+	}
+	$_POST = [];
+	return $GLOBALS['OPTIONS'][ TR_Camp_Registration::OPTION ];
+};
+
+// What a browser sends: the hidden 0 first, then the checkbox's 1 only when ticked.
+$saved = $post_settings( [ 'camp_registration_enabled' => '1' ] );
+check( true === $saved['enabled'], 'settings: ticked box saves enabled => true' );
+check( 20509 === $saved['page_id'] && 'info.tangnest@gmail.com' === $saved['notify_email'], 'settings: page_id and notify_email survive alongside the checkbox' );
+check( [ 'enabled', 'page_id', 'notify_email' ] === array_keys( $saved ), 'settings: option shape unchanged (enabled, page_id, notify_email)' );
+
+$saved = $post_settings( [ 'camp_registration_enabled' => '0' ] );
+check( false === $saved['enabled'] && 20509 === $saved['page_id'], 'settings: unticked box (hidden 0) saves enabled => false' );
+$saved = $post_settings( [] );
+check( false === $saved['enabled'], 'settings: field absent saves enabled => false' );
+$saved = $post_settings( [ 'camp_registration_enabled' => '1' ] );
+check( true === $saved['enabled'], 'settings: ticking again turns it back on' );
+check( true === ( end( $GLOBALS['LOG'] )[2]['field_present'] ?? null ), 'settings: the log records that the checkbox field arrived' );
+$post_settings( [] );
+check( false === ( end( $GLOBALS['LOG'] )[2]['field_present'] ?? null ), 'settings: the log records when the checkbox field never arrived' );
+
+// The rendered checkbox posts under the exact key the handler reads.
+$settings_src = file_get_contents( __DIR__ . '/../includes/admin/class-tr-settings-page.php' );
+check( 1 === preg_match( '/<input type="hidden" name="camp_registration_enabled" value="0">\s*<input type="checkbox" name="camp_registration_enabled" value="1"/', $settings_src ), 'settings: rendered input name matches the key the handler reads, with a hidden 0 before the checkbox' );
+
+// Form markup: the redesign hooks exist and the submission contract did not move.
+$GLOBALS['OPTIONS'][ TR_Camp_Registration::OPTION ] = [ 'enabled' => true, 'page_id' => 12 ];
+$saved_results_fn = $GLOBALS['TEST_RESULTS_FN'];
+$saved_row_fn     = $GLOBALS['TEST_ROW_FN'];
+$GLOBALS['TEST_RESULTS_FN'] = static fn( $sql ) => [ pkg() ];
+$GLOBALS['TEST_ROW_FN']     = static fn( $sql ) => pkg();
+$GLOBALS['IS_ADMIN'] = false;
+$_GET = [];
+// earlier submissions leave per-request state behind; a fresh page load has none
+$prop = new ReflectionProperty( TR_Camp_Registration::class, 'state' );
+$prop->setAccessible( true );
+$prop->setValue( null, [] );
+$html = ( new TR_Camp_Registration() )->render_shortcode();
+check( false !== strpos( $html, 'tr-camp-reg__card' ) && false !== strpos( $html, 'Register for Tangnest Camp' ), 'form: card and heading present' );
+check( false !== strpos( $html, 'Register and see my invoice' ) && false !== strpos( $html, 'data-busy="Registering…"' ), 'form: submit says what happens next and has its busy label' );
+check( false !== strpos( $html, 'id="tr-camp-price" aria-live="polite"' ), 'form: price panel keeps aria-live="polite"' );
+check( false !== strpos( $html, 'id="tr-camp-children" class="is-single"' ), 'form: one child row renders as is-single (remove button hidden)' );
+check( 3 === substr_count( $html, '<fieldset' ) && 3 === substr_count( $html, '<legend>' ), 'form: fieldset/legend elements are kept' );
+foreach ( [ 'name="tr_camp_nonce"', 'name="tr_camp_register"', 'name="' . TR_Camp_Registration::TIME_FIELD . '"', 'name="' . TR_Camp_Registration::HONEYPOT_FIELD . '"', 'name="first_name"', 'name="last_name"', 'name="email"', 'name="phone"', 'name="camp_id"', 'name="children[0][first_name]"', 'name="children[0][last_name]"' ] as $needle ) {
+	check( false !== strpos( $html, $needle ), "form: {$needle} unchanged" );
+}
+check( false !== strpos( $html, 'class="tr-camp-reg__hp" aria-hidden="true"' ), 'form: honeypot wrapper unchanged' );
+$css = file_get_contents( __DIR__ . '/../assets/css/camp-registration.css' );
+check( 1 === preg_match( '/left:\s*-9999px/', $css ) && ! preg_match( '/__hp[^}]*display:\s*none/', $css ), 'css: honeypot stays off-screen, not display:none' );
+check( 1 === preg_match( '/font-size:\s*16px; \/\* never below 16px/', $css ) && 1 === preg_match( '/min-height:\s*48px/', $css ), 'css: inputs are 48px tall at 16px' );
+$unscoped = 0;
+foreach ( preg_split( '/}/', preg_replace( '#/\*.*?\*/#s', '', $css ) ) as $rule ) {
+	$sel = trim( explode( '{', $rule )[0] ?? '' );
+	if ( '' === $sel || 0 === strpos( $sel, '@' ) ) { continue; }
+	foreach ( explode( ',', $sel ) as $one ) {
+		if ( 0 !== strpos( trim( $one ), '.tr-camp-reg' ) ) { $unscoped++; }
+	}
+}
+check( 0 === $unscoped, 'css: every selector is scoped under .tr-camp-reg' );
+$GLOBALS['TEST_RESULTS_FN'] = $saved_results_fn;
+$GLOBALS['TEST_ROW_FN']     = $saved_row_fn;
 
 echo "\n";
 if ( $failures > 0 ) {
