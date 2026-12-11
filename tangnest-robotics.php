@@ -3,7 +3,7 @@
  * Plugin Name:       Tangnest Robotics — Class & Payment Manager
  * Plugin URI:        https://github.com/frisoftltd/tangnest-robotics
  * Description:       Manages robotics class enrollment, family billing, and IremboPay payments for Tangnest. Standalone — does not require WooCommerce or Tutor LMS.
- * Version:           0.12.0
+ * Version:           0.12.1
  * Author:            Fri Soft Ltd
  * Author URI:        https://frisoft.rw
  * License:           GPL-2.0-or-later
@@ -15,7 +15,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-define( 'TANGNEST_ROBOTICS_VERSION',     '0.12.0' );
+define( 'TANGNEST_ROBOTICS_VERSION',     '0.12.1' );
 define( 'TANGNEST_ROBOTICS_DB_VERSION',  '0.12.0' );
 define( 'TANGNEST_ROBOTICS_PLUGIN_FILE', __FILE__ );
 define( 'TANGNEST_ROBOTICS_PLUGIN_DIR',  plugin_dir_path( __FILE__ ) );
@@ -33,7 +33,7 @@ if ( ! defined( 'TR_ACCESS_MAX_DEVICES' ) )              { define( 'TR_ACCESS_MA
 // reminder — kept entirely separate from the device-bound access token
 // above so an automatic send can never invalidate the admin's explicit
 // "Send access link" links, or vice versa.
-if ( ! defined( 'TR_MESSAGE_TOKEN_EXPIRY_DAYS' ) ) { define( 'TR_MESSAGE_TOKEN_EXPIRY_DAYS', 14 ); }
+if ( ! defined( 'TR_MESSAGE_TOKEN_EXPIRY_DAYS' ) ) { define( 'TR_MESSAGE_TOKEN_EXPIRY_DAYS', 45 ); }
 
 final class Tangnest_Robotics {
 	private static ?Tangnest_Robotics $instance = null;

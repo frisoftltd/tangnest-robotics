@@ -103,8 +103,14 @@ class TR_Logger {
 }
 class TR_Message_Tokens { public static function get_or_generate( int $id ): string { return 'tok'; } }
 class TR_Notifications {
-	public static function maybe_send_welcome_email( int $u, int $f ): bool { $GLOBALS['CALLS']['welcome'][] = [ $u, $f ]; return true; }
-	public static function send( string $to, string $s, string $b ): bool { $GLOBALS['CALLS']['mail'][] = [ $to, $s, $b ]; return true; }
+	public static function maybe_send_welcome_email( int $u, int $f ): bool {
+		if ( ! empty( $GLOBALS['NOTIFY_THROWS'] ) ) { throw new RuntimeException( 'mail template exploded' ); }
+		$GLOBALS['CALLS']['welcome'][] = [ $u, $f ]; return true;
+	}
+	public static function send( string $to, string $s, string $b ): bool {
+		if ( ! empty( $GLOBALS['NOTIFY_THROWS'] ) ) { throw new RuntimeException( 'admin mail exploded' ); }
+		$GLOBALS['CALLS']['mail'][] = [ $to, $s, $b ]; return true;
+	}
 }
 class TR_Parent_Dashboard { public static function get_url(): string { return 'http://example.test/dashboard/'; } }
 

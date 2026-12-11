@@ -618,9 +618,22 @@ class TR_Camp_Registration {
 		wp_set_current_user( (int) $user_id );
 		wp_set_auth_cookie( (int) $user_id, true );
 
-		if ( $user ) {
-			TR_Notifications::maybe_send_welcome_email( (int) $user_id, $family_id );
-			self::notify_admin( $user, $camp, $clean, $amount, $family_id );
+		// The registration is committed and the parent is signed in above;
+		// nothing a notification does may stop the success return (and so
+		// the redirect to the dashboard). wp_mail() failing returns false
+		// and is already logged; this catches an exception thrown while
+		// building or sending either email.
+		try {
+			if ( $user ) {
+				TR_Notifications::maybe_send_welcome_email( (int) $user_id, $family_id );
+				self::notify_admin( $user, $camp, $clean, $amount, $family_id );
+			}
+		} catch ( Throwable $e ) {
+			TR_Logger::error( 'Camp registration: notification failed after commit', [
+				'family_id' => $family_id,
+				'user_id'   => (int) $user_id,
+				'reason'    => $e->getMessage(),
+			] );
 		}
 
 		return [ 'family_id' => $family_id, 'user_id' => (int) $user_id, 'invoice_id' => $invoice_id ];

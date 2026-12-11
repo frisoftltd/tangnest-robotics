@@ -294,6 +294,10 @@ Camps are a separate product: paid once, no billing day, never touched by the mo
 
 ## Changelog
 
+### v0.12.1
+- Fix: A failure while sending the camp registration emails can no longer stop the parent reaching their dashboard
+- Changed: Emailed dashboard links now last 45 days instead of 14, so a camp registered well before it starts still works through the camp
+
 ### v0.12.0
 - New: Holiday camps — one-off packages with their own dates and a single payment, kept out of monthly billing
 - New: Parents can register themselves for a camp from a public form, off by default
