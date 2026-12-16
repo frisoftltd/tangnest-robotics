@@ -13,7 +13,34 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 class TR_Online_Page {
 	const PAGE = TR_Online::ADMIN_PAGE;
 
+	/** POST: extend or end a family's free trial. Nonce, capability and the family type are all checked; both actions are logged by TR_Online_Trials. */
+	private static function maybe_handle_trial_post(): void {
+		if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) || ! isset( $_POST['tr_online_trial_action'], $_POST['family_id'] ) ) {
+			return;
+		}
+
+		$action    = sanitize_key( wp_unslash( $_POST['tr_online_trial_action'] ) );
+		$family_id = absint( $_POST['family_id'] );
+		if ( ! in_array( $action, [ 'extend', 'end' ], true ) || $family_id <= 0 ) {
+			return;
+		}
+
+		check_admin_referer( 'tr_online_trial_' . $action . '_' . $family_id, 'tr_online_trial_nonce' );
+		if ( ! current_user_can( TR_Admin_Menu::CAP ) ) {
+			wp_die( esc_html__( 'You do not have permission to do that.', 'tangnest-robotics' ) );
+		}
+
+		$by     = 'admin:' . wp_get_current_user()->user_login;
+		$result = 'extend' === $action
+			? TR_Online_Trials::extend( $family_id, isset( $_POST['days'] ) ? absint( $_POST['days'] ) : 0, $by )
+			: TR_Online_Trials::end_now( $family_id, $by );
+
+		self::redirect( [ 'tr_online_notice' => $result['ok'] ? 'trial_ok' : 'trial_failed', 'tr_online_msg' => rawurlencode( (string) $result['message'] ) ] );
+	}
+
 	public static function maybe_handle_actions(): void {
+		self::maybe_handle_trial_post();
+
 		if ( ! isset( $_GET['tr_row_action'], $_GET['id'], $_GET['page'] ) || self::PAGE !== $_GET['page'] ) {
 			return;
 		}
@@ -98,6 +125,8 @@ class TR_Online_Page {
 
 		$notices = [
 			'rerun_ok'       => [ 'success', __( 'Enrollment re-run:', 'tangnest-robotics' ) . ' ' . $msg ],
+			'trial_ok'       => [ 'success', $msg ],
+			'trial_failed'   => [ 'error', $msg ],
 			'rerun_failed'   => [ 'error', __( 'Enrollment could not be completed:', 'tangnest-robotics' ) . ' ' . $msg ],
 			'deleted'        => [ 'success', __( 'Online family and its children\'s accounts permanently deleted.', 'tangnest-robotics' ) ],
 			'delete_has_paid' => [ 'error', __( 'That family could not be deleted — it has a paid invoice, which is the financial record and must never be removed.', 'tangnest-robotics' ) ],
@@ -149,12 +178,15 @@ class TR_Online_Page {
 						<th><?php esc_html_e( 'Amount', 'tangnest-robotics' ); ?></th>
 						<th><?php esc_html_e( 'Invoice', 'tangnest-robotics' ); ?></th>
 						<th><?php esc_html_e( 'Enrollment', 'tangnest-robotics' ); ?></th>
+						<th><?php esc_html_e( 'Trial', 'tangnest-robotics' ); ?></th>
+						<th><?php esc_html_e( 'Trial ends', 'tangnest-robotics' ); ?></th>
+						<th><?php esc_html_e( 'Days left', 'tangnest-robotics' ); ?></th>
 						<th><?php esc_html_e( 'Registered', 'tangnest-robotics' ); ?></th>
 					</tr>
 				</thead>
 				<tbody>
 					<?php if ( empty( $rows ) ) : ?>
-						<tr><td colspan="8"><?php esc_html_e( 'No online-course registrations yet.', 'tangnest-robotics' ); ?></td></tr>
+						<tr><td colspan="11"><?php esc_html_e( 'No online-course registrations yet.', 'tangnest-robotics' ); ?></td></tr>
 					<?php else : ?>
 						<?php foreach ( $rows as $row ) { self::render_row( $row ); } ?>
 					<?php endif; ?>
@@ -220,6 +252,36 @@ class TR_Online_Page {
 					<?php esc_html_e( 'Waiting for payment', 'tangnest-robotics' ); ?>
 				<?php endif; ?>
 			</td>
+			<td>
+				<?php
+				$trial_status = TR_Online_Trials::status( $row );
+				echo esc_html( 'none' === $trial_status ? '—' : ucfirst( $trial_status ) );
+				if ( TR_Online_Trials::STATUS_ACTIVE === $trial_status && in_array( $status, [ 'cancelled', 'waived' ], true ) ) :
+					?>
+					<br><span class="tr-warning-flag"><?php
+					/* translators: %s: invoice status */
+					printf( esc_html__( '⚠ Invoice is %s during a trial — nothing happens automatically. Record payment, or end the trial.', 'tangnest-robotics' ), esc_html( $status ) ); ?></span>
+				<?php endif; ?>
+				<?php if ( in_array( $trial_status, [ TR_Online_Trials::STATUS_ACTIVE, TR_Online_Trials::STATUS_SUSPENDED ], true ) && $unpaid ) : ?>
+					<form method="post" style="margin-top:6px;">
+						<?php wp_nonce_field( 'tr_online_trial_extend_' . $family_id, 'tr_online_trial_nonce' ); ?>
+						<input type="hidden" name="tr_online_trial_action" value="extend">
+						<input type="hidden" name="family_id" value="<?php echo esc_attr( $family_id ); ?>">
+						<input type="number" name="days" min="1" max="<?php echo esc_attr( TR_Online_Trials::MAX_TRIAL_DAYS ); ?>" value="3" class="small-text" aria-label="<?php esc_attr_e( 'Days to extend by', 'tangnest-robotics' ); ?>">
+						<button type="submit" class="button button-small"><?php esc_html_e( 'Extend', 'tangnest-robotics' ); ?></button>
+					</form>
+					<?php if ( TR_Online_Trials::STATUS_ACTIVE === $trial_status ) : ?>
+						<form method="post" style="margin-top:4px;" onsubmit="return confirm('<?php echo esc_js( __( 'End this trial now? The children lose access immediately (nothing is deleted).', 'tangnest-robotics' ) ); ?>');">
+							<?php wp_nonce_field( 'tr_online_trial_end_' . $family_id, 'tr_online_trial_nonce' ); ?>
+							<input type="hidden" name="tr_online_trial_action" value="end">
+							<input type="hidden" name="family_id" value="<?php echo esc_attr( $family_id ); ?>">
+							<button type="submit" class="button button-small"><?php esc_html_e( 'End trial now', 'tangnest-robotics' ); ?></button>
+						</form>
+					<?php endif; ?>
+				<?php endif; ?>
+			</td>
+			<td><?php echo esc_html( '' !== TR_Online_Trials::end_date( $row ) ? TR_Online_Trials::end_date( $row ) : '—' ); ?></td>
+			<td><?php echo esc_html( TR_Online_Trials::STATUS_ACTIVE === TR_Online_Trials::status( $row ) ? (string) TR_Online_Trials::days_left( $row ) : '—' ); ?></td>
 			<td><?php echo esc_html( substr( (string) $row->created_at, 0, 10 ) ); ?></td>
 		</tr>
 		<?php

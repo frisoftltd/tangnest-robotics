@@ -41,6 +41,11 @@ class TR_Packages_Page {
 		// show_on_registration above belongs to the camp form and is untouched.
 		$show_on_online_form = ! empty( $_POST['show_on_online_form'] );
 		$tutor_course_id     = isset( $_POST['tutor_course_id'] ) ? absint( $_POST['tutor_course_id'] ) : 0;
+		$trial_days = isset( $_POST['trial_days'] ) ? absint( $_POST['trial_days'] ) : 0;
+		if ( $trial_days > TR_Online_Trials::MAX_TRIAL_DAYS ) {
+			/* translators: %d: maximum trial days */
+			$errors[] = sprintf( __( 'A free trial can be at most %d days.', 'tangnest-robotics' ), TR_Online_Trials::MAX_TRIAL_DAYS );
+		}
 		if ( $show_on_online_form && $tutor_course_id > 0 && function_exists( 'get_post_type' ) && 'courses' !== get_post_type( $tutor_course_id ) ) {
 			$errors[] = __( 'Tutor course ID does not match a Tutor course. Open the course in Tutor and use the number in its edit-page address (post=...).', 'tangnest-robotics' );
 		}
@@ -133,7 +138,7 @@ class TR_Packages_Page {
 		}
 
 		if ( $id > 0 ) {
-			TR_Programs::set_online_settings( $id, $show_on_online_form, $tutor_course_id );
+			TR_Programs::set_online_settings( $id, $show_on_online_form, $tutor_course_id, $trial_days );
 		}
 
 		wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE, 'updated' => 1 ], admin_url( 'admin.php' ) ) );
@@ -301,7 +306,12 @@ class TR_Packages_Page {
 								<label for="tr-tutor-course"><?php esc_html_e( 'Tutor course ID', 'tangnest-robotics' ); ?></label><br>
 								<input type="number" id="tr-tutor-course" name="tutor_course_id" min="0" step="1" class="small-text" value="<?php echo esc_attr( ! empty( $program->tutor_course_id ) ? $program->tutor_course_id : '' ); ?>">
 							</p>
-							<p class="description"><?php esc_html_e( 'Children are enrolled in this Tutor course once the invoice is paid. It appears on the online form only when it is active, priced for 1–4 children (including the additional-child price), has a product code and a Tutor course. Separate from the camp form tickbox above.', 'tangnest-robotics' ); ?></p>
+							<p style="margin-top:8px;">
+								<label for="tr-trial-days"><?php esc_html_e( 'Free trial (days)', 'tangnest-robotics' ); ?></label><br>
+								<input type="number" id="tr-trial-days" name="trial_days" min="0" max="<?php echo esc_attr( TR_Online_Trials::MAX_TRIAL_DAYS ); ?>" step="1" class="small-text" value="<?php echo esc_attr( ! empty( $program->trial_days ) ? $program->trial_days : '' ); ?>">
+								<span class="description"><?php echo esc_html( sprintf( /* translators: %d: maximum */ __( 'Blank or 0 = no trial (children are enrolled only after payment). Otherwise children are enrolled at once and the invoice is due on the last trial day. Maximum %d. Changing it never changes a trial that is already running.', 'tangnest-robotics' ), TR_Online_Trials::MAX_TRIAL_DAYS ) ); ?></span>
+							</p>
+							<p class="description"><?php esc_html_e( 'Children are enrolled in this Tutor course once the invoice is paid (immediately, if a free trial is set). It appears on the online form only when it is active, priced for 1–4 children (including the additional-child price), has a product code and a Tutor course. Separate from the camp form tickbox above.', 'tangnest-robotics' ); ?></p>
 						</td>
 					</tr>
 					<tr>

@@ -129,6 +129,7 @@ class TR_Online {
 			'families' => count( $rows ),
 			'children' => array_sum( array_map( static fn( $r ) => (int) $r->active_students, $rows ) ),
 			'revenue'  => self::totals_for_rows( $rows ),
+			'trials'   => TR_Online_Trials::counts(),
 		];
 	}
 
@@ -145,12 +146,18 @@ class TR_Online {
 		$saved = is_array( $saved ) ? $saved : [];
 
 		$consent = isset( $saved['consent_text'] ) ? trim( (string) $saved['consent_text'] ) : '';
+		$trial_terms = isset( $saved['trial_terms_text'] ) ? trim( (string) $saved['trial_terms_text'] ) : '';
 
 		return [
 			'enabled'      => ! empty( $saved['enabled'] ),
 			'page_id'      => absint( $saved['page_id'] ?? 0 ),
 			'notify_email' => isset( $saved['notify_email'] ) && is_email( $saved['notify_email'] ) ? $saved['notify_email'] : '',
 			'consent_text' => '' !== $consent ? $consent : self::default_consent_text(),
+			// v0.14.0 trial settings. Defaults are ASSUMPTIONS awaiting the owner's confirmation.
+			'trial_grace_days'    => isset( $saved['trial_grace_days'] ) ? max( 0, min( 30, (int) $saved['trial_grace_days'] ) ) : 2,
+			'trial_reminder_days' => isset( $saved['trial_reminder_days'] ) ? max( 0, min( 30, (int) $saved['trial_reminder_days'] ) ) : 3,
+			'max_active_trials'   => isset( $saved['max_active_trials'] ) ? max( 0, (int) $saved['max_active_trials'] ) : 20,
+			'trial_terms_text'    => '' !== $trial_terms ? $trial_terms : TR_Online_Trials::default_terms_text(),
 		];
 	}
 
@@ -354,6 +361,14 @@ class TR_Online {
 				return;
 			}
 
+			// A trial family (running or suspended) is converted by this payment;
+			// convert() restores access through the same enrollment path.
+			$family = TR_Families::get( (int) $invoice->family_id );
+			if ( $family && in_array( TR_Online_Trials::status( $family ), [ TR_Online_Trials::STATUS_ACTIVE, TR_Online_Trials::STATUS_SUSPENDED ], true ) ) {
+				TR_Online_Trials::convert( $family, (int) $invoice_id, 'payment' );
+				return;
+			}
+
 			self::enroll_for_invoice( (int) $invoice_id, 'payment' );
 		} catch ( \Throwable $e ) {
 			TR_Logger::error( 'Online enrollment: unexpected error', [ 'invoice_id' => (int) $invoice_id, 'reason' => $e->getMessage() ] );
@@ -402,6 +417,61 @@ class TR_Online {
 			return $fail( 'Tutor LMS is not active.' );
 		}
 
+		return self::enroll_family( $family, $course_id, $invoice_id, $source );
+	}
+
+	/**
+	 * Free-trial enrollment at registration: the family's invoice is still
+	 * UNPAID, so enroll_for_invoice() would (rightly) refuse. Only for a family
+	 * whose trial is running.
+	 */
+	public static function enroll_trial( int $family_id ): array {
+		$family  = TR_Families::get( $family_id );
+		$invoice = $family ? TR_Camps::invoice_for_family( $family_id ) : null;
+		if ( null === $family || null === $invoice || ! TR_Families::is_online( $family ) || TR_Online_Trials::STATUS_ACTIVE !== TR_Online_Trials::status( $family ) ) {
+			TR_Logger::error( 'Online trial enrollment refused: not a running trial', [ 'family_id' => $family_id ] );
+			return [ 'ok' => false, 'enrolled' => 0, 'already' => 0, 'failed' => 0, 'message' => 'Not a running trial.' ];
+		}
+
+		$package   = ! empty( $family->package_id ) ? TR_Programs::get( (int) $family->package_id ) : null;
+		$course_id = $package ? (int) ( $package->tutor_course_id ?? 0 ) : 0;
+		if ( $course_id <= 0 || ! self::tutor_available() ) {
+			$msg = $course_id <= 0 ? 'The package has no Tutor course set.' : 'Tutor LMS is not active — children could not be enrolled. Activate it, then use "Re-run enrollment".';
+			self::record_failure( (int) $invoice->id, $msg );
+			TR_Logger::error( 'Online trial enrollment not done', [ 'family_id' => $family_id, 'reason' => $msg ] );
+			return [ 'ok' => false, 'enrolled' => 0, 'already' => 0, 'failed' => 0, 'message' => $msg ];
+		}
+
+		return self::enroll_family( $family, $course_id, (int) $invoice->id, 'trial' );
+	}
+
+	/**
+	 * Makes sure one child can open the course. A cancelled (suspended)
+	 * enrollment is RE-APPROVED in place — Tutor's do_enroll() only looks for a
+	 * completed enrollment, so on a cancelled one it would insert a second.
+	 *
+	 * @return string 'already' | 'restored' | 'enrolled' | 'failed'
+	 */
+	public static function ensure_course_access( int $course_id, int $user_id, int $anchor_invoice_id ): string {
+		$tutor = tutor_utils();
+
+		if ( $tutor->is_enrolled( $course_id, $user_id ) ) {
+			return 'already';
+		}
+
+		$existing = $tutor->is_enrolled( $course_id, $user_id, false );
+		if ( is_object( $existing ) && ! empty( $existing->ID ) ) {
+			$tutor->update_enrollments( 'completed', [ (int) $existing->ID ] );
+			return 'restored';
+		}
+
+		// $fire_hook stays true: Tutor Pro's bookkeeping (e.g. enrollment
+		// expiry) hangs off tutor_after_enrolled. Its emails to a
+		// placeholder address are dropped by filter_pre_wp_mail().
+		return $tutor->do_enroll( $course_id, $anchor_invoice_id, $user_id ) ? 'enrolled' : 'failed';
+	}
+
+	private static function enroll_family( object $family, int $course_id, int $invoice_id, string $source ): array {
 		$enrolled = 0;
 		$already  = 0;
 		$failed   = 0;
@@ -414,21 +484,18 @@ class TR_Online {
 				continue;
 			}
 
-			if ( tutor_utils()->is_enrolled( $course_id, $user_id ) ) {
+			$result = self::ensure_course_access( $course_id, $user_id, $invoice_id );
+
+			if ( 'already' === $result ) {
 				$already++;
 				TR_Logger::info( 'Online enrollment: already enrolled, skipped', [ 'invoice_id' => $invoice_id, 'student_id' => (int) $student->id, 'user_id' => $user_id, 'course_id' => $course_id, 'source' => $source ] );
 				continue;
 			}
 
-			// $fire_hook stays true: Tutor Pro's bookkeeping (e.g. enrollment
-			// expiry) hangs off tutor_after_enrolled. Its emails to a
-			// placeholder address are dropped by filter_pre_wp_mail().
-			$enrollment_id = tutor_utils()->do_enroll( $course_id, $invoice_id, $user_id );
-
-			if ( $enrollment_id ) {
+			if ( 'enrolled' === $result || 'restored' === $result ) {
 				$enrolled++;
 				update_user_meta( $user_id, self::META_ENROLLED_VIA, $invoice_id );
-				TR_Logger::info( 'Online enrollment: enrolled', [ 'invoice_id' => $invoice_id, 'student_id' => (int) $student->id, 'user_id' => $user_id, 'course_id' => $course_id, 'enrollment_id' => (int) $enrollment_id, 'source' => $source ] );
+				TR_Logger::info( 'Online enrollment: ' . $result, [ 'invoice_id' => $invoice_id, 'student_id' => (int) $student->id, 'user_id' => $user_id, 'course_id' => $course_id, 'source' => $source ] );
 			} else {
 				$failed++;
 				TR_Logger::error( 'Online enrollment: do_enroll failed', [ 'invoice_id' => $invoice_id, 'student_id' => (int) $student->id, 'user_id' => $user_id, 'course_id' => $course_id, 'source' => $source ] );
@@ -583,6 +650,10 @@ class TR_Online {
 		$course_id = $package ? (int) ( $package->tutor_course_id ?? 0 ) : 0;
 		$paid      = null !== TR_Invoices::last_payment_for_family( (int) $family->id );
 		$any       = false;
+
+		TR_Online_Trials::render_banner( $family );
+		// A running trial is open too — the pay-first wording below would be wrong for it.
+		$paid = $paid || TR_Online_Trials::STATUS_ACTIVE === TR_Online_Trials::status( $family );
 
 		foreach ( $students as $student ) {
 			if ( ! empty( $student->wp_user_id ) ) {

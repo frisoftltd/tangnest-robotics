@@ -244,6 +244,7 @@ class TR_Online_Registration {
 			'phone'      => isset( $_POST['phone'] ) ? sanitize_text_field( wp_unslash( $_POST['phone'] ) ) : '',
 			'package_id' => isset( $_POST['package_id'] ) ? absint( $_POST['package_id'] ) : 0,
 			'consent'    => isset( $_POST['consent'] ) && '1' === (string) wp_unslash( $_POST['consent'] ),
+			'trial_terms' => isset( $_POST['trial_terms'] ) && '1' === (string) wp_unslash( $_POST['trial_terms'] ),
 			'children'   => $children,
 		];
 	}
@@ -337,6 +338,24 @@ class TR_Online_Registration {
 		}
 		if ( null === $clean['package'] ) {
 			$errors['package_id'] = __( 'Please choose one of the courses listed.', 'tangnest-robotics' );
+		}
+
+		// v0.14.0: free trial. The package decides whether one is PROMISED; this
+		// registration may still be refused one (same phone before, trials full,
+		// no free seats) — then it simply registers pay-first.
+		$clean['trial']          = null;
+		$clean['trial_declined'] = '';
+		if ( null !== $clean['package'] && TR_Online_Trials::package_trial_days( $clean['package'] ) > 0 ) {
+			$decision = TR_Online_Trials::decide( $clean['package'], (string) $clean['phone'], count( $clean['children'] ) );
+			if ( $decision['grant'] ) {
+				$clean['trial'] = $decision;
+			} else {
+				$clean['trial_declined'] = $decision['reason'];
+			}
+			// The form only shows (and requires) the trial tickbox while a trial is on offer.
+			if ( ! in_array( $decision['reason'], [ 'cap', 'tutor' ], true ) && empty( $values['trial_terms'] ) ) {
+				$errors['trial_terms'] = __( 'Please tick the box to confirm you understand the free trial terms.', 'tangnest-robotics' );
+			}
 		}
 
 		if ( empty( $values['consent'] ) ) {
@@ -440,6 +459,10 @@ class TR_Online_Registration {
 				throw new RuntimeException( 'family not created as an online family' );
 			}
 
+			if ( ! empty( $clean['trial'] ) && ! TR_Online_Trials::start_trial( $family_id, (int) $clean['trial']['days'], (string) $clean['trial']['end_date'], TR_Online_Trials::phone_digits( (string) $clean['phone'] ) ) ) {
+				throw new RuntimeException( 'trial not recorded' );
+			}
+
 			$snapshot = [];
 			foreach ( $clean['children'] as $child ) {
 				$student_id = TR_Students::insert( [
@@ -482,7 +505,8 @@ class TR_Online_Registration {
 				'amount'           => $amount,
 				'currency'         => 'RWF',
 				'status'           => 'pending',
-				'due_date'         => $today,
+				// A trial family's invoice is due on the last trial day; otherwise due now, as before.
+				'due_date'         => ! empty( $clean['trial'] ) ? (string) $clean['trial']['end_date'] : $today,
 				'issued_at'        => current_time( 'mysql' ),
 				'student_snapshot' => $snapshot,
 			] );
@@ -545,10 +569,28 @@ class TR_Online_Registration {
 		wp_set_current_user( (int) $user_id );
 		wp_set_auth_cookie( (int) $user_id, true );
 
+		$trial_family = null;
+		if ( ! empty( $clean['trial'] ) ) {
+			try {
+				TR_Family_Events::record( $family_id, 'online_trial_started', sprintf( /* translators: 1: days, 2: end date */ __( 'Free trial started — %1$d days, ends %2$s', 'tangnest-robotics' ), (int) $clean['trial']['days'], $clean['trial']['end_date'] ) );
+				// Enrolled now, unpaid — the one deliberate exception to "enroll only when paid".
+				TR_Online::enroll_trial( $family_id );
+				$trial_family = TR_Families::get( $family_id );
+			} catch ( Throwable $e ) {
+				TR_Logger::error( 'Online trial: enrollment at registration failed', [ 'family_id' => $family_id, 'reason' => $e->getMessage() ] );
+			}
+		} elseif ( '' !== (string) $clean['trial_declined'] && 'none' !== $clean['trial_declined'] ) {
+			update_user_meta( (int) $user_id, TR_Online_Trials::META_DECLINED, (string) $clean['trial_declined'] );
+			TR_Logger::info( 'Online trial declined for this registration', [ 'family_id' => $family_id, 'reason' => $clean['trial_declined'] ] );
+		}
+
 		try {
 			if ( $user ) {
 				TR_Notifications::maybe_send_welcome_email( (int) $user_id, $family_id );
-				self::send_credentials_email( $user, $package, $credentials );
+				self::send_credentials_email( $user, $package, $credentials, ! empty( $clean['trial'] ) ? (string) $clean['trial']['end_date'] : '' );
+				if ( $trial_family ) {
+					TR_Online_Trials::send_started_email( $trial_family, TR_Invoices::get( $invoice_id ), (string) $package->name );
+				}
 				self::notify_admin( $user, $package, $clean, $amount );
 			}
 		} catch ( Throwable $e ) {
@@ -585,7 +627,7 @@ class TR_Online_Registration {
 	 * email to the PARENT. Every value is escaped; nothing here is logged
 	 * (TR_Notifications::send() logs recipient and subject only).
 	 */
-	private static function send_credentials_email( WP_User $parent, object $package, array $credentials ): void {
+	private static function send_credentials_email( WP_User $parent, object $package, array $credentials, string $trial_end = '' ): void {
 		$course_id = (int) ( $package->tutor_course_id ?? 0 );
 		$link      = $course_id > 0 && get_permalink( $course_id ) ? wp_login_url( get_permalink( $course_id ) ) : wp_login_url();
 
@@ -599,7 +641,10 @@ class TR_Online_Registration {
 		$body  = '<p>' . sprintf( /* translators: %s: parent name */ esc_html__( 'Hello %s,', 'tangnest-robotics' ), esc_html( $parent->display_name ) ) . '</p>';
 		$body .= '<p>' . sprintf( /* translators: %s: course name */ esc_html__( 'Your children\'s learning accounts for %s are ready.', 'tangnest-robotics' ), '<strong>' . esc_html( $package->name ) . '</strong>' ) . '</p>';
 		$body .= '<table role="presentation" cellspacing="0" cellpadding="0" style="margin:12px 0;"><tr><th align="left" style="padding:6px 12px 6px 0;">' . esc_html__( 'Child', 'tangnest-robotics' ) . '</th><th align="left" style="padding:6px 12px 6px 0;">' . esc_html__( 'Username', 'tangnest-robotics' ) . '</th><th align="left" style="padding:6px 0;">' . esc_html__( 'Password', 'tangnest-robotics' ) . '</th></tr>' . $rows . '</table>';
-		$body .= '<p>' . esc_html__( 'The course opens as soon as your payment is confirmed — pay from your parent dashboard. Then each child signs in here:', 'tangnest-robotics' ) . ' <a href="' . esc_url( $link ) . '">' . esc_html__( 'Open the course', 'tangnest-robotics' ) . '</a></p>';
+		$open_line = '' !== $trial_end
+			? sprintf( /* translators: %s: trial end date */ esc_html__( 'The course is open now — the free trial runs until %s. Each child signs in here:', 'tangnest-robotics' ), esc_html( TR_Online_Trials::format_date( $trial_end ) ) )
+			: esc_html__( 'The course opens as soon as your payment is confirmed — pay from your parent dashboard. Then each child signs in here:', 'tangnest-robotics' );
+		$body .= '<p>' . $open_line . ' <a href="' . esc_url( $link ) . '">' . esc_html__( 'Open the course', 'tangnest-robotics' ) . '</a></p>';
 		$body .= '<p>' . esc_html__( 'Please keep this email safe — we do not store the passwords and will not send them again. If one is lost, you can get a new password for each child from your parent dashboard.', 'tangnest-robotics' ) . '</p>';
 
 		TR_Notifications::send( $parent->user_email, __( 'Your children\'s learning accounts — Tangnest', 'tangnest-robotics' ), $body );
@@ -713,6 +758,9 @@ class TR_Online_Registration {
 			$selected = (int) $packages[0]->id;
 		}
 
+		// A trial is only promised while it can be granted: Tutor present and the trial limit not reached.
+		$trial_on_offer = TR_Online::tutor_available() && ! TR_Online_Trials::cap_reached();
+
 		$field_error = static function ( string $key ) use ( $errors ): void {
 			if ( isset( $errors[ $key ] ) ) {
 				echo '<p class="tr-camp-reg__error" role="alert">' . esc_html( $errors[ $key ] ) . '</p>';
@@ -785,6 +833,13 @@ class TR_Online_Registration {
 									value="<?php echo esc_attr( $package->id ); ?>"
 									data-name="<?php echo esc_attr( $package->name ); ?>"
 									data-prices="<?php echo esc_attr( wp_json_encode( $prices ) ); ?>"
+									<?php
+									$trial_days = TR_Online_Trials::package_trial_days( $package );
+									if ( $trial_days > 0 && $trial_on_offer ) {
+										$trial_end = TR_Online_Trials::end_date_for( $trial_days );
+										echo 'data-trial-days="' . esc_attr( $trial_days ) . '" data-trial-date="' . esc_attr( TR_Online_Trials::format_date( $trial_end ) ) . '" data-trial-terms="' . esc_attr( TR_Online_Trials::terms_text( $trial_days, $trial_end ) ) . '"';
+									}
+									?>
 									<?php selected( $selected, (int) $package->id ); ?>>
 									<?php
 									echo esc_html( $package->name );
@@ -807,6 +862,16 @@ class TR_Online_Registration {
 					</div>
 					<?php $field_error( 'children' ); ?>
 					<p><button type="button" id="tr-online-add-child" class="tr-camp-reg__add"><?php esc_html_e( '+ Add another child', 'tangnest-robotics' ); ?></button></p>
+				</fieldset>
+
+				<fieldset class="tr-camp-reg__group" id="tr-online-trial" hidden>
+					<legend><?php esc_html_e( 'Free trial', 'tangnest-robotics' ); ?></legend>
+					<p class="tr-camp-reg__notice" data-trial-line></p>
+					<p class="tr-online-reg__consent">
+						<input type="checkbox" id="tr-online-trial-terms" name="trial_terms" value="1"<?php echo $invalid( 'trial_terms' ); ?> <?php checked( ! empty( $values['trial_terms'] ) ); ?>>
+						<label for="tr-online-trial-terms"></label>
+					</p>
+					<?php $field_error( 'trial_terms' ); ?>
 				</fieldset>
 
 				<fieldset class="tr-camp-reg__group">
@@ -845,7 +910,24 @@ class TR_Online_Registration {
 			function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
 			// Reads the server-computed price map — no pricing rules here.
+			function trialUi() {
+				var box = document.getElementById('tr-online-trial');
+				if (!box) { return; }
+				var cb = document.getElementById('tr-online-trial-terms');
+				var opt = select.options[select.selectedIndex];
+				var days = opt ? parseInt(opt.getAttribute('data-trial-days') || '0', 10) : 0;
+				if (!days) { box.hidden = true; cb.required = false; return; }
+				var prices = {};
+				try { prices = JSON.parse(opt.getAttribute('data-prices') || '{}'); } catch (e) {}
+				var n = Math.max(1, filled());
+				var then = prices[n] !== undefined ? ', <?php echo esc_js( __( 'then', 'tangnest-robotics' ) ); ?> ' + fmt(prices[n]) + ' RWF' : '';
+				box.querySelector('[data-trial-line]').textContent = '<?php echo esc_js( __( 'Free for', 'tangnest-robotics' ) ); ?> ' + days + ' <?php echo esc_js( __( 'days', 'tangnest-robotics' ) ); ?>' + then + '. <?php echo esc_js( __( 'Access stops if the invoice is not paid by', 'tangnest-robotics' ) ); ?> ' + opt.getAttribute('data-trial-date') + '.';
+				box.querySelector('label').textContent = opt.getAttribute('data-trial-terms');
+				box.hidden = false; cb.required = true;
+			}
+
 			function update() {
+				trialUi();
 				var opt = select.options[select.selectedIndex];
 				if (!opt || !opt.value) { line.innerHTML = ''; return; }
 				var prices = {};

@@ -26,6 +26,7 @@ jobs:
             --exclude='*.md' \
             --exclude='node_modules' \
             --exclude='*.zip' \
+            --exclude='tests' \
             ./ /tmp/build/tangnest-robotics/
           cd /tmp/build
           zip -r tangnest-robotics.zip tangnest-robotics

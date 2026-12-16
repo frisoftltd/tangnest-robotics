@@ -210,6 +210,9 @@ class TR_CLI_Command {
 			'online_invoiced'             => round( $online['revenue']['invoiced'], 2 ),
 			'online_collected'            => round( $online['revenue']['collected'], 2 ),
 			'online_outstanding'          => round( $online['revenue']['outstanding'], 2 ),
+			'online_trials_active'        => (int) ( $online['trials']['active'] ?? 0 ),
+			'online_trials_suspended'     => (int) ( $online['trials']['suspended'] ?? 0 ),
+			'online_trials_converted'     => (int) ( $online['trials']['converted'] ?? 0 ),
 			'currency'                    => 'RWF',
 			'next_billing_date'           => $next_billing_date,
 			'next_billing_family_count'   => $next_billing_count,
@@ -301,6 +304,38 @@ class TR_CLI_Command {
 		}
 
 		WP_CLI::success( $result['message'] );
+	}
+
+	/**
+	 * Run the online free-trial job: reminders and suspensions (v0.14.0). The
+	 * same job the daily cron runs, as of a chosen day — so it can be tested
+	 * without waiting, and a real server cron can call it daily. Safe to run
+	 * repeatedly: reminders go out once, a trial is suspended once.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--now=<date>]
+	 * : Run as if today were this date (YYYY-MM-DD, site timezone).
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp tangnest online-trials-run
+	 *     wp tangnest online-trials-run --now=2026-12-25
+	 *
+	 * @when after_wp_load
+	 */
+	public function online_trials_run( $args, $assoc_args ): void {
+		$now = isset( $assoc_args['now'] ) ? (string) $assoc_args['now'] : null;
+		if ( null !== $now && ( 1 !== preg_match( '/^\d{4}-\d{2}-\d{2}$/', $now ) || false === strtotime( $now ) ) ) {
+			WP_CLI::error( '--now must be a date like 2026-12-25.' );
+		}
+
+		$r = TR_Online_Trials::run( $now );
+		WP_CLI::success( sprintf(
+			'As of %s: %d checked, %d early reminder(s), %d last-day reminder(s), %d suspended, %d converted, %d skipped.',
+			TR_Online_Trials::today( $now ),
+			$r['checked'], $r['reminded_early'], $r['reminded_last'], $r['suspended'], $r['converted'], $r['skipped']
+		) );
 	}
 
 	/**
@@ -2003,6 +2038,7 @@ class TR_CLI_Command {
 			number_format( $data['online_collected'], 0 ),
 			number_format( $data['online_outstanding'], 0 )
 		) );
+		WP_CLI::line( sprintf( 'Online trials %d active, %d suspended, %d converted', $data['online_trials_active'], $data['online_trials_suspended'], $data['online_trials_converted'] ) );
 		WP_CLI::line( '' );
 
 		if ( $data['next_billing_date'] ) {

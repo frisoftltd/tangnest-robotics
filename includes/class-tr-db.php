@@ -676,6 +676,12 @@ class TR_DB {
 			message_token_expires    DATETIME     DEFAULT NULL,
 			message_token_last_used  DATETIME     DEFAULT NULL,
 			message_token_use_count  SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+			trial_status             VARCHAR(12)  NOT NULL DEFAULT 'none',
+			trial_days               SMALLINT(5)  UNSIGNED DEFAULT NULL,
+			trial_ends_at            DATETIME     DEFAULT NULL,
+			trial_phone              VARCHAR(20)  DEFAULT NULL,
+			trial_reminded_early     TINYINT(1)   NOT NULL DEFAULT 0,
+			trial_reminded_last      TINYINT(1)   NOT NULL DEFAULT 0,
 			created_at               DATETIME     NOT NULL,
 			updated_at               DATETIME     NOT NULL,
 			PRIMARY KEY  (id),
@@ -684,7 +690,9 @@ class TR_DB {
 			UNIQUE KEY message_token_hash (message_token_hash),
 			KEY status (status),
 			KEY package_id (package_id),
-			KEY family_type (family_type)
+			KEY family_type (family_type),
+			KEY trial_status (trial_status),
+			KEY trial_phone (trial_phone)
 		) {$charset};" );
 
 		$students = self::table_students();
@@ -728,6 +736,7 @@ class TR_DB {
 			camp_end_date          DATE         DEFAULT NULL,
 			tutor_course_id        BIGINT(20) UNSIGNED DEFAULT NULL,
 			show_on_online_form    TINYINT(1)   NOT NULL DEFAULT 0,
+			trial_days             SMALLINT(5)  UNSIGNED DEFAULT NULL,
 			created_at             DATETIME     NOT NULL,
 			updated_at             DATETIME     NOT NULL,
 			PRIMARY KEY  (id)

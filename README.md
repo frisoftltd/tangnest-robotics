@@ -306,7 +306,26 @@ A parent fills one public form and, in one submission, gets a parent account (si
 - **Enrollment:** `TR_Invoices::mark_paid()` fires `tr_invoice_paid` once per real unpaid→paid change, whichever path got there (IremboPay webhook, admin "Record payment"). For an online family's invoice each active child is enrolled with `tutor_utils()->do_enroll( $course_id, $invoice_id, $child_user_id )` unless `is_enrolled()` says they already are, so webhook retries never double-enroll. An invoice that was **waived or cancelled** before it was paid is never auto-enrolled. If Tutor is inactive or an enrollment fails it is logged and shown as an admin notice on every plugin screen, with a **Re-run enrollment** action (Online screen) and `wp tangnest online-enroll <invoice_id>`; both refuse anything that is not a paid online invoice. Cancelled or waived **after** enrollment keeps access and shows a warning on the Online screen; revoking is a manual action in Tutor.
 - **Atomic:** parent, family, children, child users and invoice are written in one transaction; any failure rolls back all of it, WordPress users included. Emails go out after the commit.
 
+### Free trial (v0.14.0)
+
+Set **Free trial (days)** on a package (Robotics → Packages → edit; blank or 0 = none, maximum 60). A family that registers for such a package gets its children enrolled in Tutor **immediately**; the single invoice is due on the **last trial day**. The amount is unchanged — only when it is due moves. A package with no trial behaves exactly as in v0.13.0 (enrolled only after payment).
+
+- **Money states:** `wp_tr_families.trial_status` is `none` / `active` / `suspended` / `converted`; `trial_days` is copied onto the family at registration, so editing the package later never moves a running trial.
+- **The daily job** (`TR_Online_Trials::run`, called from the existing `tangnest_robotics_daily` event — no new schedule): one reminder `N` days before the end (default 3; skipped when the trial is no longer than `N`), one on the last day, and — once the end date plus the grace period (default 2 days) has passed with the invoice still unpaid — suspension. Every step is a compare-and-set, so running it twice does nothing twice. WP-Cron only fires on traffic: call `wp tangnest online-trials-run [--now=YYYY-MM-DD]` from a real server cron (also the way to test without waiting).
+- **Suspension** cancels each child's Tutor enrollment with Tutor's own `cancel_course_enrol( …, 'cancelled' )`; nothing is deleted. **Payment** (any path through `TR_Invoices::mark_paid()`) converts the trial and re-approves the *same* enrollment — Tutor's `do_enroll()` only looks for a *completed* enrollment, so calling it on a cancelled one would create a second.
+- **Waived or cancelled invoice during a trial:** nothing happens automatically; the Online screen shows a warning and the admin decides.
+- **One trial per parent phone number** (digits, country code kept). A repeat registration, a full trial limit (`Most trials running at once`, default 20, 0 = no limit) or a course without enough free places registers pay-first, and the dashboard says so. There is no email or SMS check on the form, so a fake registration can still take a trial seat until the limit stops it.
+- **Online screen:** trial status, end date, days left; **Extend** (re-arms both reminders; reactivates a suspended trial from today) and **End trial now** (no grace). **`wp tangnest status`** gains an "Online trials" line.
+- Settings (Robotics → Settings → Online course registration): grace days, reminder days, trial limit and the wording of the separate trial tickbox (`{days}` and `{date}` are filled in). Have the wording confirmed by your adviser.
+
 ## Changelog
+
+### v0.14.0
+
+- New: **free trial for online courses.** Set the trial length per package; children are enrolled at registration, the invoice is due on the last trial day, parents are reminded, and access is paused (never deleted) if it is not paid by the end of the trial plus grace. Paying at any time converts the trial and restores access. The form stays **disabled until enabled in Settings**, and a package with no trial works exactly as before.
+- New: `wp tangnest online-trials-run [--now=…]`; Extend / End trial now on the Online screen; trial counts in `wp tangnest status`.
+- DB 0.14.0 (via `maybe_upgrade()`): `wp_tr_programs.trial_days`; `wp_tr_families.trial_status`, `trial_days`, `trial_ends_at`, `trial_phone` and two reminder flags.
+- Changed: the release zip no longer contains `tests/`.
 
 ### v0.13.0
 

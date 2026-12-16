@@ -68,6 +68,10 @@ class TR_Settings_Page {
 			'page_id'      => isset( $_POST['online_registration_page_id'] ) ? absint( $_POST['online_registration_page_id'] ) : 0,
 			'notify_email' => is_email( $notify ) ? $notify : '',
 			'consent_text' => $consent,
+			'trial_grace_days'    => isset( $_POST['online_trial_grace_days'] ) ? max( 0, min( 30, absint( $_POST['online_trial_grace_days'] ) ) ) : 2,
+			'trial_reminder_days' => isset( $_POST['online_trial_reminder_days'] ) ? max( 0, min( 30, absint( $_POST['online_trial_reminder_days'] ) ) ) : 3,
+			'max_active_trials'   => isset( $_POST['online_max_active_trials'] ) ? absint( $_POST['online_max_active_trials'] ) : 20,
+			'trial_terms_text'    => isset( $_POST['online_trial_terms_text'] ) ? sanitize_textarea_field( wp_unslash( $_POST['online_trial_terms_text'] ) ) : '',
 		], false );
 
 		TR_Logger::info( 'Online registration settings saved', [
@@ -467,6 +471,25 @@ class TR_Settings_Page {
 						<td>
 							<textarea id="tr-online-consent" name="online_consent_text" rows="4" class="large-text"><?php echo esc_textarea( $online_settings['consent_text'] ); ?></textarea>
 							<p class="description"><?php esc_html_e( 'Shown beside the consent tickbox on the form. Have the final wording confirmed by whoever advises Tangnest on data protection (children\'s data). Clear the box to go back to the default text.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th><label for="tr-online-grace"><?php esc_html_e( 'Free trials', 'tangnest-robotics' ); ?></label></th>
+						<td>
+							<p><label for="tr-online-grace"><?php esc_html_e( 'Grace days after the trial ends', 'tangnest-robotics' ); ?></label>
+							<input type="number" id="tr-online-grace" name="online_trial_grace_days" min="0" max="30" class="small-text" value="<?php echo esc_attr( $online_settings['trial_grace_days'] ); ?>"></p>
+							<p><label for="tr-online-remind"><?php esc_html_e( 'First reminder, days before the trial ends (0 = last-day reminder only)', 'tangnest-robotics' ); ?></label>
+							<input type="number" id="tr-online-remind" name="online_trial_reminder_days" min="0" max="30" class="small-text" value="<?php echo esc_attr( $online_settings['trial_reminder_days'] ); ?>"></p>
+							<p><label for="tr-online-maxtrials"><?php esc_html_e( 'Most trials running at once (0 = no limit)', 'tangnest-robotics' ); ?></label>
+							<input type="number" id="tr-online-maxtrials" name="online_max_active_trials" min="0" class="small-text" value="<?php echo esc_attr( $online_settings['max_active_trials'] ); ?>"></p>
+							<p class="description"><?php esc_html_e( 'The trial length itself is set per package. One trial per parent phone number; a repeat registration, or one made when the limit is reached, simply registers as pay-first. There is no email or SMS check on this form, so the limit is what stops fake registrations filling the course.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th><label for="tr-online-trial-terms"><?php esc_html_e( 'Trial terms wording', 'tangnest-robotics' ); ?></label></th>
+						<td>
+							<textarea id="tr-online-trial-terms" name="online_trial_terms_text" rows="3" class="large-text"><?php echo esc_textarea( $online_settings['trial_terms_text'] ); ?></textarea>
+							<p class="description"><?php esc_html_e( 'Beside the separate required tickbox shown for a package with a trial. {days} and {date} are filled in. Have the final wording confirmed by your adviser. Clear the box to go back to the default.', 'tangnest-robotics' ); ?></p>
 						</td>
 					</tr>
 				</table>

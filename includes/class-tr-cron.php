@@ -32,6 +32,13 @@ class TR_Cron {
 	public static function run(): void {
 		TR_Invoice_Generator::run();
 		TR_Reminder_Scheduler::run();
+		// v0.14.0: online free trials — reminders and suspensions. Its own
+		// guard: a failure here must not stop the log rotation below.
+		try {
+			TR_Online_Trials::run();
+		} catch ( \Throwable $e ) {
+			TR_Logger::error( 'Online trials job failed', [ 'reason' => $e->getMessage() ] );
+		}
 		TR_Logger::rotate();
 	}
 }

@@ -29,6 +29,11 @@ class TR_Family_Events {
 		'camp_registered',
 		'online_registered',
 		'online_enrolled',
+		'online_trial_started',
+		'online_trial_reminder',
+		'online_trial_suspended',
+		'online_trial_converted',
+		'online_trial_extended',
 		'moved_to_programme',
 	];
 

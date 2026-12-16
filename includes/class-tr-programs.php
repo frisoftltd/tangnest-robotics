@@ -275,7 +275,7 @@ class TR_Programs {
 	 * (the archive row action, the CLI) keeps whatever is stored. The flag is
 	 * its OWN column — show_on_registration belongs to the camp form.
 	 */
-	public static function set_online_settings( int $id, bool $show_on_online_form, int $tutor_course_id ): bool {
+	public static function set_online_settings( int $id, bool $show_on_online_form, int $tutor_course_id, int $trial_days = 0 ): bool {
 		global $wpdb;
 
 		$args = [ $show_on_online_form ? 1 : 0 ];
@@ -284,11 +284,17 @@ class TR_Programs {
 			$course_sql = '%d';
 			$args[]     = $tutor_course_id;
 		}
+		// v0.14.0: NULL (not 0) means "no trial"; anything over the ceiling is clamped, never stored.
+		$trial_sql = 'NULL';
+		if ( $trial_days > 0 ) {
+			$trial_sql = '%d';
+			$args[]    = min( $trial_days, TR_Online_Trials::MAX_TRIAL_DAYS );
+		}
 		$args[] = current_time( 'mysql' );
 		$args[] = $id;
 
 		return false !== $wpdb->query( $wpdb->prepare(
-			"UPDATE " . self::table() . " SET show_on_online_form = %d, tutor_course_id = {$course_sql}, updated_at = %s WHERE id = %d",
+			"UPDATE " . self::table() . " SET show_on_online_form = %d, tutor_course_id = {$course_sql}, trial_days = {$trial_sql}, updated_at = %s WHERE id = %d",
 			$args
 		) );
 	}

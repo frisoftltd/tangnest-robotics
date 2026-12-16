@@ -249,6 +249,7 @@ class TR_Online {
 			'families' => 2,
 			'children' => 3,
 			'revenue'  => [ 'invoiced' => 150.0, 'collected' => 100.0, 'outstanding' => 50.0, 'collection_rate' => 66.7 ],
+			'trials'   => [ 'active' => 1, 'suspended' => 1, 'converted' => 2 ],
 		];
 	}
 }
@@ -461,6 +462,7 @@ check( none_contain( $lines, 'raw' ) && none_contain( $lines, 'http' ), 'status:
 // v0.12.0: the Camps block, clearly apart from the programme figures.
 check( has_line( $lines, 'Camps         3 active, 1 past' ), 'status: Camps block shows active/past camp counts' );
 check( has_line( $lines, 'Camp revenue  270,000 RWF invoiced, 180,000 collected, 90,000 outstanding' ), 'status: Camps block shows camp revenue' );
+check( has_line( $lines, 'Online trials 1 active, 1 suspended, 2 converted' ), 'status: Online block shows trial counts, apart from programme and camp' );
 check( ! has_substring( $lines, 'Outstanding   270' ) && ! has_substring( $lines, 'Outstanding   90,000' ), 'status: camp revenue never appears in the programme Outstanding figure' );
 
 // Family 2 is active with billing_day=24 but no package — it can never
