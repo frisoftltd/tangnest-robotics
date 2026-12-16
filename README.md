@@ -310,7 +310,8 @@ A parent fills one public form and, in one submission, gets a parent account (si
 
 ### v0.13.0
 
-- New: online course registration — `[tangnest_course_registration]`, family type `online`, up to 4 child learning accounts per family, Tutor enrollment on payment (see above).
+- New: **online course registration** — a public form (`[tangnest_course_registration]`) where a parent registers up to 4 children for a course in one go: a parent account, a learning account per child, one invoice, and Tutor enrollment **when the invoice is paid**. Adds a Robotics → Online screen with its own revenue report, tools to re-run enrollment (admin and `wp tangnest online-enroll`), and password reset for the children's accounts from the parent dashboard.
+- **The form is disabled until you enable it** under Robotics → Settings → Online course registration. Installing or upgrading does not turn it on and does not create a page; the shortcode shows "Registration is not open at the moment." until it is enabled.
 - DB 0.13.0 (via `maybe_upgrade()`): `wp_tr_programs.tutor_course_id` and `show_on_online_form`; `wp_tr_students.wp_user_id`.
 - New: `tr_invoice_paid` action from `TR_Invoices::mark_paid()`. Nothing else listens; programme and camp behaviour is unchanged.
 - New: Robotics → Online screen (revenue cards, record payment / waive, re-run enrollment, delete) and an Online block in `wp tangnest status`; `wp tangnest online-enroll`.

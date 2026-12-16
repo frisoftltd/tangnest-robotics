@@ -529,6 +529,9 @@ $GLOBALS['TEST_ROW_FN']     = static function ( $sql ) {
 $GLOBALS['TEST_RESULTS_FN'] = static fn( $sql ) => [ online_pkg() ];
 
 reset_world();
+unset( $GLOBALS['OPTIONS'][ TR_Online::OPTION ] );
+check( false === TR_Online::settings()['enabled'] && 0 === TR_Online::settings()['page_id'], 'default: a fresh install / upgrade has online registration OFF and no page' );
+check( false !== strpos( ( new TR_Online_Registration() )->render_shortcode(), 'Registration is not open' ) && 'die' === post_online()['result'], 'default: with no setting saved the shortcode is closed and a POST is refused' );
 $GLOBALS['OPTIONS'][ TR_Online::OPTION ] = [ 'enabled' => false ];
 $r = post_online();
 check( 'die' === $r['result'] && empty( $GLOBALS['CALLS']['wp_insert_user'] ), 'handler: disabled => refused, nothing written' );
