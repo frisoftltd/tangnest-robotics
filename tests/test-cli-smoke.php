@@ -241,6 +241,18 @@ class TR_Programs {
 	public static function missing_price_labels( object $package ): array { return []; }
 }
 
+// v0.13.0 — the online-course data source `wp tangnest status` reads. Its
+// revenue must show up ONLY in the Online block.
+class TR_Online {
+	public static function summary(): array {
+		return [
+			'families' => 2,
+			'children' => 3,
+			'revenue'  => [ 'invoiced' => 150.0, 'collected' => 100.0, 'outstanding' => 50.0, 'collection_rate' => 66.7 ],
+		];
+	}
+}
+
 // v0.12.0 — the camp data source `wp tangnest status` / `camps` read. A
 // fixed fixture: 3 current camp families, 1 past, with revenue that must
 // show up ONLY in the Camps block, never in Outstanding/Collected.

@@ -37,6 +37,7 @@ class TR_Families {
 	 */
 	const TYPE_PROGRAMME = 'programme';
 	const TYPE_CAMP      = 'camp';
+	const TYPE_ONLINE    = 'online'; // v0.13.0 — an online-course registration: paid once, billing_day NULL, reported separately from programme and camp.
 	const TYPE_ANY       = 'any';
 
 	/**
@@ -56,6 +57,15 @@ class TR_Families {
 	 */
 	public static function camp_type(): string {
 		return self::TYPE_CAMP;
+	}
+
+	/** v0.13.0 — only for code deliberately listing/reporting on online-course families. */
+	public static function online_type(): string {
+		return self::TYPE_ONLINE;
+	}
+
+	public static function is_online( object $family ): bool {
+		return ( $family->family_type ?? self::TYPE_PROGRAMME ) === self::online_type();
 	}
 
 	public static function is_camp( object $family ): bool {
@@ -151,7 +161,7 @@ class TR_Families {
 	 * the integer it always was (0 meaning "not yet anchored").
 	 */
 	private static function billing_day_fragment( string $family_type, $value, array &$args ): string {
-		if ( self::camp_type() === $family_type ) {
+		if ( self::camp_type() === $family_type || self::online_type() === $family_type ) {
 			return 'NULL';
 		}
 		$args[] = absint( $value );
@@ -166,7 +176,7 @@ class TR_Families {
 		$program_end_date   = self::normalize_date( $data['program_end_date'] ?? null );
 
 		$requested_type = $data['family_type'] ?? self::billing_type();
-		$family_type    = in_array( $requested_type, [ self::billing_type(), self::camp_type() ], true ) ? $requested_type : self::billing_type();
+		$family_type    = in_array( $requested_type, [ self::billing_type(), self::camp_type(), self::online_type() ], true ) ? $requested_type : self::billing_type();
 
 		$args = [
 			absint( $data['parent_user_id'] ),
@@ -223,6 +233,7 @@ class TR_Families {
 			absint( $data['months_paid'] ?? 0 ),
 			$data['currency'] ?? 'RWF',
 			self::camp_type(),
+			self::online_type(),
 			absint( $data['billing_day'] ?? 0 ),
 		];
 
@@ -239,7 +250,7 @@ class TR_Families {
 		$args[] = $id;
 
 		$sql = $wpdb->prepare(
-			"UPDATE " . self::table() . " SET monthly_amount = %s, package_id = %d, months_paid = %d, currency = %s, billing_day = CASE WHEN family_type = %s THEN NULL ELSE %d END, program_start_date = {$start_sql}, program_end_date = {$end_sql},
+			"UPDATE " . self::table() . " SET monthly_amount = %s, package_id = %d, months_paid = %d, currency = %s, billing_day = CASE WHEN family_type IN (%s, %s) THEN NULL ELSE %d END, program_start_date = {$start_sql}, program_end_date = {$end_sql},
 			 negotiated_amount = {$negotiated_sql}, negotiated_for_child_count = %d, negotiated_note = %s, status = %s, notes = %s, updated_at = %s WHERE id = %d",
 			$args
 		);
@@ -718,7 +729,7 @@ class TR_Families {
 		$type = $args['family_type'] ?? self::billing_type();
 		if ( self::TYPE_ANY !== $type ) {
 			$where[]  = 'family_type = %s';
-			$params[] = in_array( $type, [ self::billing_type(), self::camp_type() ], true ) ? $type : self::billing_type();
+			$params[] = in_array( $type, [ self::billing_type(), self::camp_type(), self::online_type() ], true ) ? $type : self::billing_type();
 		}
 
 		if ( ! empty( $args['status'] ) ) {
@@ -768,8 +779,8 @@ class TR_Families {
 			return;
 		}
 
-		// A camp family never gets a billing day — NULL stays NULL.
-		if ( self::is_camp( $family ) ) {
+		// A camp or online family never gets a billing day — NULL stays NULL.
+		if ( self::is_camp( $family ) || self::is_online( $family ) ) {
 			return;
 		}
 

@@ -134,6 +134,9 @@ class TR_CLI_Command {
 		// TR_Invoices scope to billing_type() by default).
 		$camps = TR_Camps::summary();
 
+		// v0.13.0: online-course families likewise get their own block.
+		$online = TR_Online::summary();
+
 		$cron_next_ts = wp_next_scheduled( TR_Cron::HOOK );
 
 		$irembopay          = TR_IremboPay_Settings::get();
@@ -202,6 +205,11 @@ class TR_CLI_Command {
 			'camp_invoiced'               => round( $camps['revenue']['invoiced'], 2 ),
 			'camp_collected'              => round( $camps['revenue']['collected'], 2 ),
 			'camp_outstanding'            => round( $camps['revenue']['outstanding'], 2 ),
+			'online_families'             => $online['families'],
+			'online_children'             => $online['children'],
+			'online_invoiced'             => round( $online['revenue']['invoiced'], 2 ),
+			'online_collected'            => round( $online['revenue']['collected'], 2 ),
+			'online_outstanding'          => round( $online['revenue']['outstanding'], 2 ),
 			'currency'                    => 'RWF',
 			'next_billing_date'           => $next_billing_date,
 			'next_billing_family_count'   => $next_billing_count,
@@ -260,6 +268,39 @@ class TR_CLI_Command {
 		}
 
 		self::print_status_text( $data );
+	}
+
+	/**
+	 * Enroll an online-course invoice's children in the Tutor course
+	 * (v0.13.0). The same idempotent routine the payment hook runs: children
+	 * already enrolled are skipped, so it is safe to repeat. Refuses unless
+	 * the invoice is PAID and belongs to an online family — a waived or
+	 * unpaid invoice is refused. Every attempt is logged.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <invoice_id>
+	 * : The paid invoice's ID.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp tangnest online-enroll 123
+	 *
+	 * @when after_wp_load
+	 */
+	public function online_enroll( $args, $assoc_args ): void {
+		$invoice_id = isset( $args[0] ) ? absint( $args[0] ) : 0;
+		if ( $invoice_id <= 0 ) {
+			WP_CLI::error( 'Give an invoice ID.' );
+		}
+
+		$result = TR_Online::enroll_for_invoice( $invoice_id, 'cli' );
+
+		if ( ! $result['ok'] ) {
+			WP_CLI::error( $result['message'] );
+		}
+
+		WP_CLI::success( $result['message'] );
 	}
 
 	/**
@@ -1953,6 +1994,14 @@ class TR_CLI_Command {
 			$data['currency'],
 			number_format( $data['camp_collected'], 0 ),
 			number_format( $data['camp_outstanding'], 0 )
+		) );
+		WP_CLI::line( sprintf( 'Online        %d families, %d children', $data['online_families'], $data['online_children'] ) );
+		WP_CLI::line( sprintf(
+			'Online rev.   %s %s invoiced, %s collected, %s outstanding',
+			number_format( $data['online_invoiced'], 0 ),
+			$data['currency'],
+			number_format( $data['online_collected'], 0 ),
+			number_format( $data['online_outstanding'], 0 )
 		) );
 		WP_CLI::line( '' );
 

@@ -1,0 +1,227 @@
+<?php
+if ( ! defined( 'ABSPATH' ) ) { exit; }
+
+/**
+ * Robotics → Online (v0.13.0). Lists online-course families only
+ * (TR_Online::get_rows() always names online_type()), shows their money as
+ * its own four cards — kept apart from the programme's monthly figures and
+ * from camp revenue — and hosts "Re-run enrollment" and Delete.
+ *
+ * Record payment / Waive reuse the existing Invoices-screen forms rather
+ * than carrying a second copy.
+ */
+class TR_Online_Page {
+	const PAGE = TR_Online::ADMIN_PAGE;
+
+	public static function maybe_handle_actions(): void {
+		if ( ! isset( $_GET['tr_row_action'], $_GET['id'], $_GET['page'] ) || self::PAGE !== $_GET['page'] ) {
+			return;
+		}
+
+		$row_action = sanitize_key( wp_unslash( $_GET['tr_row_action'] ) );
+		$id         = absint( $_GET['id'] );
+
+		if ( ! in_array( $row_action, [ 'rerun', 'delete' ], true ) || $id <= 0 ) {
+			return;
+		}
+
+		check_admin_referer( 'tr_online_row_action_' . $row_action . '_' . $id );
+
+		if ( ! current_user_can( TR_Admin_Menu::CAP ) ) {
+			wp_die( esc_html__( 'You do not have permission to do that.', 'tangnest-robotics' ) );
+		}
+
+		if ( 'rerun' === $row_action ) {
+			// $id is an INVOICE id. enroll_for_invoice() itself refuses anything not paid / not online.
+			$result = TR_Online::enroll_for_invoice( $id, 'admin' );
+			self::redirect( [ 'tr_online_notice' => $result['ok'] ? 'rerun_ok' : 'rerun_failed', 'tr_online_msg' => rawurlencode( $result['message'] ) ] );
+		}
+
+		// delete — $id is a FAMILY id.
+		$family = TR_Families::get( $id );
+		if ( null === $family || ! TR_Families::is_online( $family ) ) {
+			self::redirect( [ 'tr_online_notice' => 'not_found' ] );
+		}
+		if ( TR_Invoices::count( [ 'family_id' => $id, 'status' => 'paid' ] ) > 0 ) {
+			self::redirect( [ 'tr_online_notice' => 'delete_has_paid' ] );
+		}
+
+		// The children's WordPress accounts go with an unpaid registration — otherwise they are orphans.
+		// Only accounts this module made for THIS family, and never one with real capabilities.
+		require_once ABSPATH . 'wp-admin/includes/user.php';
+		$deleted_users = 0;
+		foreach ( TR_Students::get_list( [ 'family_id' => $id, 'per_page' => 50 ] ) as $student ) {
+			$user_id = (int) ( $student->wp_user_id ?? 0 );
+			if ( $user_id <= 0 || (int) get_user_meta( $user_id, TR_Online::META_CHILD_FAMILY, true ) !== $id || user_can( $user_id, 'edit_posts' ) ) {
+				continue;
+			}
+			if ( wp_delete_user( $user_id ) ) {
+				$deleted_users++;
+			}
+		}
+
+		$parent      = get_userdata( (int) $family->parent_user_id );
+		$child_count = TR_Families::delete_with_dependents( $id );
+
+		TR_Logger::info( 'Online family permanently deleted', [
+			'family_id'     => $id,
+			'parent_name'   => $parent ? $parent->display_name : '(unknown)',
+			'child_count'   => $child_count,
+			'child_users'   => $deleted_users,
+			'deleted_by'    => wp_get_current_user()->user_login,
+		] );
+
+		self::redirect( [ 'tr_online_notice' => 'deleted' ] );
+	}
+
+	private static function redirect( array $args ): void {
+		wp_safe_redirect( add_query_arg( array_merge( [ 'page' => self::PAGE ], $args ), admin_url( 'admin.php' ) ) );
+		exit;
+	}
+
+	private static function row_action_url( string $action, int $id ): string {
+		return wp_nonce_url(
+			add_query_arg( [ 'page' => self::PAGE, 'tr_row_action' => $action, 'id' => $id ], admin_url( 'admin.php' ) ),
+			'tr_online_row_action_' . $action . '_' . $id
+		);
+	}
+
+	public static function render(): void {
+		if ( ! current_user_can( TR_Admin_Menu::CAP ) ) {
+			wp_die( esc_html__( 'You do not have permission to access this page.', 'tangnest-robotics' ) );
+		}
+
+		$rows   = TR_Online::get_rows();
+		$totals = TR_Online::totals_for_rows( $rows );
+		$notice = isset( $_GET['tr_online_notice'] ) ? sanitize_key( wp_unslash( $_GET['tr_online_notice'] ) ) : '';
+		$msg    = isset( $_GET['tr_online_msg'] ) ? sanitize_text_field( rawurldecode( wp_unslash( $_GET['tr_online_msg'] ) ) ) : '';
+
+		$notices = [
+			'rerun_ok'       => [ 'success', __( 'Enrollment re-run:', 'tangnest-robotics' ) . ' ' . $msg ],
+			'rerun_failed'   => [ 'error', __( 'Enrollment could not be completed:', 'tangnest-robotics' ) . ' ' . $msg ],
+			'deleted'        => [ 'success', __( 'Online family and its children\'s accounts permanently deleted.', 'tangnest-robotics' ) ],
+			'delete_has_paid' => [ 'error', __( 'That family could not be deleted — it has a paid invoice, which is the financial record and must never be removed.', 'tangnest-robotics' ) ],
+			'not_found'      => [ 'error', __( 'That online family could not be found.', 'tangnest-robotics' ) ],
+		];
+		?>
+		<div class="wrap tr-admin-wrap">
+			<h1 class="wp-heading-inline"><?php esc_html_e( 'Online', 'tangnest-robotics' ); ?></h1>
+			<hr class="wp-header-end">
+
+			<?php if ( isset( $notices[ $notice ] ) ) : ?>
+				<div class="notice notice-<?php echo esc_attr( $notices[ $notice ][0] ); ?> is-dismissible"><p><?php echo esc_html( $notices[ $notice ][1] ); ?></p></div>
+			<?php endif; ?>
+
+			<?php if ( ! TR_Online::tutor_available() ) : ?>
+				<div class="notice notice-error"><p><?php esc_html_e( 'Tutor LMS is not active on this site. Registration still works, but paid children cannot be enrolled until it is (then use "Re-run enrollment").', 'tangnest-robotics' ); ?></p></div>
+			<?php endif; ?>
+
+			<p class="description">
+				<?php esc_html_e( 'Online-course revenue is reported here, separately from the programme\'s monthly figures on the Invoices screen and from camps. Children are enrolled in Tutor only when the invoice is paid.', 'tangnest-robotics' ); ?>
+			</p>
+
+			<div class="tr-invoice-summary">
+				<div class="tr-invoice-summary__item">
+					<span class="tr-invoice-summary__label"><?php esc_html_e( 'Invoiced', 'tangnest-robotics' ); ?></span>
+					<span class="tr-invoice-summary__value"><?php echo esc_html( number_format( $totals['invoiced'], 0 ) ); ?> RWF</span>
+				</div>
+				<div class="tr-invoice-summary__item">
+					<span class="tr-invoice-summary__label"><?php esc_html_e( 'Collected', 'tangnest-robotics' ); ?></span>
+					<span class="tr-invoice-summary__value tr-invoice-summary__value--good"><?php echo esc_html( number_format( $totals['collected'], 0 ) ); ?> RWF</span>
+				</div>
+				<div class="tr-invoice-summary__item">
+					<span class="tr-invoice-summary__label"><?php esc_html_e( 'Outstanding', 'tangnest-robotics' ); ?></span>
+					<span class="tr-invoice-summary__value tr-invoice-summary__value--bad"><?php echo esc_html( number_format( $totals['outstanding'], 0 ) ); ?> RWF</span>
+				</div>
+				<div class="tr-invoice-summary__item">
+					<span class="tr-invoice-summary__label"><?php esc_html_e( 'Paid rate', 'tangnest-robotics' ); ?></span>
+					<span class="tr-invoice-summary__value"><?php echo esc_html( number_format( $totals['collection_rate'], 1 ) ); ?>%</span>
+				</div>
+			</div>
+
+			<table class="wp-list-table widefat fixed striped" style="clear:both;">
+				<thead>
+					<tr>
+						<th><?php esc_html_e( 'Parent', 'tangnest-robotics' ); ?></th>
+						<th><?php esc_html_e( 'Email', 'tangnest-robotics' ); ?></th>
+						<th><?php esc_html_e( 'Children', 'tangnest-robotics' ); ?></th>
+						<th><?php esc_html_e( 'Course', 'tangnest-robotics' ); ?></th>
+						<th><?php esc_html_e( 'Amount', 'tangnest-robotics' ); ?></th>
+						<th><?php esc_html_e( 'Invoice', 'tangnest-robotics' ); ?></th>
+						<th><?php esc_html_e( 'Enrollment', 'tangnest-robotics' ); ?></th>
+						<th><?php esc_html_e( 'Registered', 'tangnest-robotics' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+					<?php if ( empty( $rows ) ) : ?>
+						<tr><td colspan="8"><?php esc_html_e( 'No online-course registrations yet.', 'tangnest-robotics' ); ?></td></tr>
+					<?php else : ?>
+						<?php foreach ( $rows as $row ) { self::render_row( $row ); } ?>
+					<?php endif; ?>
+				</tbody>
+			</table>
+		</div>
+		<?php
+	}
+
+	private static function render_row( object $row ): void {
+		$family_id = (int) $row->id;
+		$invoice   = $row->invoice;
+		$status    = $invoice ? TR_Invoices::effective_status( $invoice ) : '';
+		$unpaid    = in_array( $status, [ 'pending', 'overdue' ], true );
+		$enrolled  = TR_Online::has_enrolled_children( $family_id );
+		$failures  = TR_Online::failures();
+
+		$edit_url = add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'action' => 'edit', 'id' => $family_id ], admin_url( 'admin.php' ) );
+
+		$actions = [ '<a href="' . esc_url( $edit_url ) . '">' . esc_html__( 'Edit', 'tangnest-robotics' ) . '</a>' ];
+
+		if ( $unpaid ) {
+			$pay_url   = add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'action' => 'record_payment', 'id' => (int) $invoice->id ], admin_url( 'admin.php' ) );
+			$waive_url = add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'action' => 'waive', 'id' => (int) $invoice->id ], admin_url( 'admin.php' ) );
+			$actions[] = '<a href="' . esc_url( $pay_url ) . '">' . esc_html__( 'Record payment', 'tangnest-robotics' ) . '</a>';
+			$actions[] = '<a href="' . esc_url( $waive_url ) . '">' . esc_html__( 'Waive', 'tangnest-robotics' ) . '</a>';
+		}
+		if ( $invoice && 'paid' === $invoice->status ) {
+			$actions[] = '<a href="' . esc_url( self::row_action_url( 'rerun', (int) $invoice->id ) ) . '">' . esc_html__( 'Re-run enrollment', 'tangnest-robotics' ) . '</a>';
+		}
+		$actions[] = '<a href="' . esc_url( self::row_action_url( 'delete', $family_id ) ) . '" class="submitdelete" onclick="return confirm(\'' . esc_js( __( 'Permanently delete this online family, its children, their learning accounts and the unpaid invoice? This cannot be undone.', 'tangnest-robotics' ) ) . '\');">' . esc_html__( 'Delete', 'tangnest-robotics' ) . '</a>';
+		?>
+		<tr>
+			<td>
+				<strong><a href="<?php echo esc_url( $edit_url ); ?>"><?php echo esc_html( $row->display_name ?? __( '(no user)', 'tangnest-robotics' ) ); ?></a></strong>
+				<div class="row-actions" style="position:static;"><?php echo implode( ' | ', $actions ); // Every fragment is escaped where it is built; wp_kses would strip the delete confirm. ?></div>
+			</td>
+			<td><?php echo esc_html( $row->user_email ?? '' ); ?></td>
+			<td><?php echo esc_html( (string) $row->active_students ); ?></td>
+			<td><?php echo esc_html( $row->package_name ?? __( '(deleted package)', 'tangnest-robotics' ) ); ?></td>
+			<td><?php echo esc_html( number_format( (float) $row->monthly_amount, 0 ) ); ?> RWF</td>
+			<td>
+				<?php if ( $invoice ) : ?>
+					<span class="tr-badge tr-badge--<?php echo esc_attr( $status ); ?>"><?php echo esc_html( ucfirst( $status ) ); ?></span>
+				<?php else : ?>
+					&#8212;
+				<?php endif; ?>
+			</td>
+			<td>
+				<?php if ( $enrolled ) : ?>
+					<strong><?php esc_html_e( 'Enrolled', 'tangnest-robotics' ); ?></strong>
+					<?php if ( in_array( $status, [ 'cancelled', 'waived' ], true ) ) : ?>
+						<br><span class="tr-warning-flag"><?php
+						/* translators: %s: invoice status */
+						printf( esc_html__( '⚠ Invoice is %s but the children are still enrolled — access is kept; revoke it in Tutor yourself if you want to.', 'tangnest-robotics' ), esc_html( $status ) ); ?></span>
+					<?php endif; ?>
+				<?php elseif ( $invoice && 'paid' === $invoice->status ) : ?>
+					<span class="tr-warning-flag"><?php esc_html_e( '⚠ Paid, not enrolled', 'tangnest-robotics' ); ?></span>
+					<?php if ( isset( $failures[ (int) $invoice->id ] ) ) : ?>
+						<br><span class="tr-invoice-meta"><?php echo esc_html( (string) ( $failures[ (int) $invoice->id ]['message'] ?? '' ) ); ?></span>
+					<?php endif; ?>
+				<?php else : ?>
+					<?php esc_html_e( 'Waiting for payment', 'tangnest-robotics' ); ?>
+				<?php endif; ?>
+			</td>
+			<td><?php echo esc_html( substr( (string) $row->created_at, 0, 10 ) ); ?></td>
+		</tr>
+		<?php
+	}
+}

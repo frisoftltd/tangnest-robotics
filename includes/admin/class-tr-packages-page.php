@@ -37,6 +37,14 @@ class TR_Packages_Page {
 		// be ticked for the public registration form.
 		$show_on_registration = ! empty( $_POST['show_on_registration'] );
 
+		// v0.13.0: the online course form has its OWN flag and Tutor course —
+		// show_on_registration above belongs to the camp form and is untouched.
+		$show_on_online_form = ! empty( $_POST['show_on_online_form'] );
+		$tutor_course_id     = isset( $_POST['tutor_course_id'] ) ? absint( $_POST['tutor_course_id'] ) : 0;
+		if ( $show_on_online_form && $tutor_course_id > 0 && function_exists( 'get_post_type' ) && 'courses' !== get_post_type( $tutor_course_id ) ) {
+			$errors[] = __( 'Tutor course ID does not match a Tutor course. Open the course in Tutor and use the number in its edit-page address (post=...).', 'tangnest-robotics' );
+		}
+
 		// v0.10.0: duration moves to the family and is now only a default
 		// for a new one — an active package no longer requires it. Blank
 		// means "no default", not zero months.
@@ -122,6 +130,10 @@ class TR_Packages_Page {
 			TR_Programs::update( $id, $data );
 		} else {
 			$id = TR_Programs::insert( $data );
+		}
+
+		if ( $id > 0 ) {
+			TR_Programs::set_online_settings( $id, $show_on_online_form, $tutor_course_id );
 		}
 
 		wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE, 'updated' => 1 ], admin_url( 'admin.php' ) ) );
@@ -279,6 +291,20 @@ class TR_Packages_Page {
 						</td>
 					</tr>
 					<tr>
+						<th><?php esc_html_e( 'Online course form', 'tangnest-robotics' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="show_on_online_form" value="1" <?php checked( ! empty( $program->show_on_online_form ) ); ?>>
+								<?php esc_html_e( 'Show on the online course registration form', 'tangnest-robotics' ); ?>
+							</label>
+							<p style="margin-top:8px;">
+								<label for="tr-tutor-course"><?php esc_html_e( 'Tutor course ID', 'tangnest-robotics' ); ?></label><br>
+								<input type="number" id="tr-tutor-course" name="tutor_course_id" min="0" step="1" class="small-text" value="<?php echo esc_attr( ! empty( $program->tutor_course_id ) ? $program->tutor_course_id : '' ); ?>">
+							</p>
+							<p class="description"><?php esc_html_e( 'Children are enrolled in this Tutor course once the invoice is paid. It appears on the online form only when it is active, priced for 1–4 children (including the additional-child price), has a product code and a Tutor course. Separate from the camp form tickbox above.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+					<tr>
 						<th><label for="tr-course"><?php esc_html_e( 'Course', 'tangnest-robotics' ); ?></label></th>
 						<td>
 							<input type="text" id="tr-course" name="course" class="regular-text" value="<?php echo esc_attr( $program->course ?? '' ); ?>">
@@ -433,6 +459,7 @@ class TR_Packages_Page {
 				<tr>
 					<th><?php esc_html_e( 'Name', 'tangnest-robotics' ); ?></th>
 					<th><?php esc_html_e( 'On registration form', 'tangnest-robotics' ); ?></th>
+					<th><?php esc_html_e( 'On online form', 'tangnest-robotics' ); ?></th>
 					<th><?php esc_html_e( 'Course', 'tangnest-robotics' ); ?></th>
 					<th><?php esc_html_e( 'Product Code', 'tangnest-robotics' ); ?></th>
 					<th><?php esc_html_e( 'Price (1 / 2 / 3 / +each)', 'tangnest-robotics' ); ?></th>
@@ -445,7 +472,7 @@ class TR_Packages_Page {
 			</thead>
 			<tbody>
 				<?php if ( empty( $programs ) ) : ?>
-					<tr><td colspan="10"><?php esc_html_e( 'No packages yet.', 'tangnest-robotics' ); ?></td></tr>
+					<tr><td colspan="11"><?php esc_html_e( 'No packages yet.', 'tangnest-robotics' ); ?></td></tr>
 				<?php else : ?>
 					<?php foreach ( $programs as $program ) : ?>
 						<?php
@@ -463,6 +490,16 @@ class TR_Packages_Page {
 								<?php else : ?>
 									<?php esc_html_e( 'Ticked, but not showing', 'tangnest-robotics' ); ?>
 									<br><span class="tr-warning-flag"><?php echo esc_html( ucfirst( implode( '; ', TR_Programs::registration_blockers( $program ) ) ) ); ?></span>
+								<?php endif; ?>
+							</td>
+							<td>
+								<?php if ( empty( $program->show_on_online_form ) ) : ?>
+									—
+								<?php elseif ( TR_Programs::qualifies_for_online( $program ) ) : ?>
+									<strong><?php esc_html_e( 'Yes — on the form', 'tangnest-robotics' ); ?></strong>
+								<?php else : ?>
+									<?php esc_html_e( 'Ticked, but not showing', 'tangnest-robotics' ); ?>
+									<br><span class="tr-warning-flag"><?php echo esc_html( ucfirst( implode( '; ', TR_Programs::online_blockers( $program ) ) ) ); ?></span>
 								<?php endif; ?>
 							</td>
 							<td><?php echo esc_html( $program->course ?? '' ); ?></td>

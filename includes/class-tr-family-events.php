@@ -27,6 +27,8 @@ class TR_Family_Events {
 		'invoice_created',
 		'invoice_paid',
 		'camp_registered',
+		'online_registered',
+		'online_enrolled',
 		'moved_to_programme',
 	];
 

@@ -45,7 +45,11 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 			// v0.12.0: a camp family sees its camp name and dates instead
 			// of "Month N of 8", and one invoice instead of a schedule.
-			$is_camp_family = TR_Families::is_camp( $family );
+			// v0.13.0: an online-course family is shown like a camp one — one
+			// fee, one invoice, no "Month N of 8" — plus the children's
+			// learning-account panel.
+			$is_online_family = TR_Families::is_online( $family );
+			$is_camp_family   = TR_Families::is_camp( $family ) || $is_online_family;
 			$camp_package   = ( $is_camp_family && ! empty( $family->package_id ) ) ? TR_Programs::get( (int) $family->package_id ) : null;
 			// v0.12.2: the dates are the family's own (set at registration
 			// from the package's duration) — a package carries no camp dates.
@@ -80,7 +84,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 			<?php if ( $is_camp_family ) : ?>
 				<div class="tr-dashboard__due-card tr-dashboard__due-card--ok tr-dashboard__camp">
-					<p class="tr-dashboard__due-amount"><?php echo esc_html( $camp_package->name ?? __( 'Holiday camp', 'tangnest-robotics' ) ); ?></p>
+					<p class="tr-dashboard__due-amount"><?php echo esc_html( $camp_package->name ?? ( $is_online_family ? __( 'Online course', 'tangnest-robotics' ) : __( 'Holiday camp', 'tangnest-robotics' ) ) ); ?></p>
 					<?php if ( '' !== $camp_dates ) : ?>
 						<p class="tr-dashboard__due-sub"><?php echo esc_html( $camp_dates_long ); ?></p>
 					<?php endif; ?>
@@ -138,6 +142,8 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 			<?php endif; ?>
 
+			<?php if ( $is_online_family ) { TR_Online::render_dashboard_panel( $family, $students ); } ?>
+
 			<?php if ( $is_camp_family ) : ?>
 
 				<?php
@@ -145,7 +151,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 				$camp_status  = $camp_invoice ? TR_Invoices::effective_status( $camp_invoice ) : '';
 				?>
 
-				<h3 class="tr-dashboard__section-title"><?php esc_html_e( 'Camp fee', 'tangnest-robotics' ); ?></h3>
+				<h3 class="tr-dashboard__section-title"><?php echo $is_online_family ? esc_html__( 'Course fee', 'tangnest-robotics' ) : esc_html__( 'Camp fee', 'tangnest-robotics' ); ?></h3>
 
 				<?php if ( null === $camp_invoice ) : ?>
 
@@ -181,18 +187,18 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 				<?php elseif ( 'cancelled' === $camp_status ) : ?>
 
-					<div class="tr-dashboard__empty"><p><?php esc_html_e( 'This camp registration has been cancelled. Please contact Tangnest.', 'tangnest-robotics' ); ?></p></div>
+					<div class="tr-dashboard__empty"><p><?php esc_html_e( 'This registration has been cancelled. Please contact Tangnest.', 'tangnest-robotics' ); ?></p></div>
 
 				<?php else : ?>
 
 					<div class="tr-dashboard__due-card tr-dashboard__due-card--due">
 						<p class="tr-dashboard__due-amount"><?php echo esc_html( number_format( (float) $camp_invoice->amount, 0 ) . ' ' . $camp_invoice->currency ); ?></p>
-						<p class="tr-dashboard__due-sub"><?php esc_html_e( 'Pay to confirm your place.', 'tangnest-robotics' ); ?></p>
+						<p class="tr-dashboard__due-sub"><?php echo $is_online_family ? esc_html__( 'Pay to open the course for your children.', 'tangnest-robotics' ) : esc_html__( 'Pay to confirm your place.', 'tangnest-robotics' ); ?></p>
 						<?php if ( TR_IremboPay_Settings::is_enabled() ) : ?>
 							<?php if ( TR_Payment::is_payable( $camp_invoice ) ) : ?>
 								<a class="tr-payment-button tr-payment-button--dashboard" href="<?php echo esc_url( TR_Payment::payment_page_url( (int) $camp_invoice->id ) ); ?>"><?php esc_html_e( 'Pay now', 'tangnest-robotics' ); ?></a>
 							<?php else : ?>
-								<p class="tr-dashboard__due-sub"><?php esc_html_e( 'Contact Tangnest to pay for this camp.', 'tangnest-robotics' ); ?></p>
+								<p class="tr-dashboard__due-sub"><?php esc_html_e( 'Please contact Tangnest to pay.', 'tangnest-robotics' ); ?></p>
 							<?php endif; ?>
 						<?php endif; ?>
 					</div>

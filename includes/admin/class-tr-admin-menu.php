@@ -14,6 +14,7 @@ class TR_Admin_Menu {
 	const PAGE_PACKAGES = 'tangnest-robotics-packages';
 	const PAGE_INVOICES = 'tangnest-robotics-invoices';
 	const PAGE_CAMPS    = TR_Camps::PAGE;
+	const PAGE_ONLINE   = TR_Online::ADMIN_PAGE;
 	const PAGE_SETTINGS = 'tangnest-robotics-settings';
 
 	public function __construct() {
@@ -34,6 +35,7 @@ class TR_Admin_Menu {
 		add_action( 'admin_init', [ 'TR_Packages_Page', 'maybe_handle_row_actions' ] );
 		add_action( 'admin_init', [ 'TR_Settings_Page', 'maybe_handle_submit' ] );
 		add_action( 'admin_init', [ 'TR_Camps_Page', 'maybe_handle_actions' ] );
+		add_action( 'admin_init', [ 'TR_Online_Page', 'maybe_handle_actions' ] );
 		add_action( 'admin_init', [ 'TR_Invoice_Actions', 'maybe_handle_submit' ] );
 		add_action( 'admin_init', [ 'TR_Invoice_Actions', 'maybe_handle_row_actions' ] );
 		add_action( 'admin_init', [ 'TR_Invoice_Actions', 'maybe_handle_bulk_actions' ] );
@@ -55,6 +57,7 @@ class TR_Admin_Menu {
 
 		add_submenu_page( self::PAGE_FAMILIES, __( 'Families', 'tangnest-robotics' ), __( 'Families', 'tangnest-robotics' ), self::CAP, self::PAGE_FAMILIES, [ $this, 'render_families_page' ] );
 		add_submenu_page( self::PAGE_FAMILIES, __( 'Camps', 'tangnest-robotics' ), __( 'Camps', 'tangnest-robotics' ), self::CAP, self::PAGE_CAMPS, [ $this, 'render_camps_page' ] );
+		add_submenu_page( self::PAGE_FAMILIES, __( 'Online', 'tangnest-robotics' ), __( 'Online', 'tangnest-robotics' ), self::CAP, self::PAGE_ONLINE, [ 'TR_Online_Page', 'render' ] );
 		add_submenu_page( self::PAGE_FAMILIES, __( 'Students', 'tangnest-robotics' ), __( 'Students', 'tangnest-robotics' ), self::CAP, self::PAGE_STUDENTS, [ $this, 'render_students_page' ] );
 		add_submenu_page( self::PAGE_FAMILIES, __( 'Packages', 'tangnest-robotics' ), __( 'Packages', 'tangnest-robotics' ), self::CAP, self::PAGE_PACKAGES, [ $this, 'render_packages_page' ] );
 		add_submenu_page( self::PAGE_FAMILIES, __( 'Invoices', 'tangnest-robotics' ), __( 'Invoices', 'tangnest-robotics' ), self::CAP, self::PAGE_INVOICES, [ $this, 'render_invoices_page' ] );

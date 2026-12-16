@@ -293,7 +293,29 @@ Camps are a separate product: paid once, no billing day, never touched by the mo
 
 **Reporting:** Robotics → Camps shows camp revenue (Invoiced, Collected, Outstanding, Paid rate). The Invoices screen and monthly breakdown are programme-only. `wp tangnest status` has a Camps block and `wp tangnest camps [--format=json]` lists camp families. "Move to programme" converts a camp family into the 8-month programme.
 
+## Online course registration (v0.13.0)
+
+A parent fills one public form and, in one submission, gets a parent account (signed in), **1–4 child accounts**, and one invoice priced from the chosen package. The parent pays through IremboPay as for any package. **Children are enrolled in Tutor LMS only when the invoice is paid** — never at registration.
+
+- **Family type `online`:** `family_type = 'online'`, `billing_day` NULL. It is absent from the invoice generator (the generator lists `billing_type()` families only) and reported separately from programme and camp money: Robotics → **Online**, and an Online block in `wp tangnest status`.
+- **Package setup:** Robotics → Packages → edit → **Show on the online course registration form** and the **Tutor course ID** (the number in the course's edit-page address). This is its own flag — `show_on_registration` belongs to the camp form. A package appears on the form only when it is active, priced for 1–3 children **and** the additional-child price (4 children = 3-child price + additional), has a product code and a Tutor course. The Packages list says why a ticked package is held back.
+- **Page and settings:** a page containing `[tangnest_course_registration]`; Robotics → Settings → Online course registration (off by default; page; notify email; editable parental-consent wording). The form has an honeypot, a signed time check, a nonce and 5 submissions per IP per hour, and validates everything again server-side (1–4 children, names, package, consent). The price is computed on the server — there is no amount field.
+- **Repeat parent email is rejected** (one family per parent). A parent who is signed in with a family is sent to their dashboard.
+- **Child accounts:** role `subscriber`, marked with user meta linking the family and child. Username = first name + number; password = three words and a number from a secure random source (WordPress stores only its hash; it is never logged, never stored in plain text, never shown in admin). The credentials are emailed **once, to the parent**, and the parent can get a new password for any child from the dashboard (shown once on that page, nothing emailed). A child email is optional; without one the account gets `child-<id>@students.tangnest.invalid` (the reserved `.invalid` TLD cannot be delivered anywhere). A child login has no family record, so it cannot reach the parent dashboard.
+- **No mail to placeholders, two layers:** WordPress's new-user / password-change / email-change notifications are switched off for child accounts, and a `pre_wp_mail` filter drops any message to a `.invalid` address (this also catches Tutor Pro's enrollment email); a mixed recipient list is re-sent to the real recipients only. Each drop logs one line. Note: Tutor Pro also emails the course instructor for each child enrolled.
+- **Enrollment:** `TR_Invoices::mark_paid()` fires `tr_invoice_paid` once per real unpaid→paid change, whichever path got there (IremboPay webhook, admin "Record payment"). For an online family's invoice each active child is enrolled with `tutor_utils()->do_enroll( $course_id, $invoice_id, $child_user_id )` unless `is_enrolled()` says they already are, so webhook retries never double-enroll. An invoice that was **waived or cancelled** before it was paid is never auto-enrolled. If Tutor is inactive or an enrollment fails it is logged and shown as an admin notice on every plugin screen, with a **Re-run enrollment** action (Online screen) and `wp tangnest online-enroll <invoice_id>`; both refuse anything that is not a paid online invoice. Cancelled or waived **after** enrollment keeps access and shows a warning on the Online screen; revoking is a manual action in Tutor.
+- **Atomic:** parent, family, children, child users and invoice are written in one transaction; any failure rolls back all of it, WordPress users included. Emails go out after the commit.
+
 ## Changelog
+
+### v0.13.0
+
+- New: online course registration — `[tangnest_course_registration]`, family type `online`, up to 4 child learning accounts per family, Tutor enrollment on payment (see above).
+- DB 0.13.0 (via `maybe_upgrade()`): `wp_tr_programs.tutor_course_id` and `show_on_online_form`; `wp_tr_students.wp_user_id`.
+- New: `tr_invoice_paid` action from `TR_Invoices::mark_paid()`. Nothing else listens; programme and camp behaviour is unchanged.
+- New: Robotics → Online screen (revenue cards, record payment / waive, re-run enrollment, delete) and an Online block in `wp tangnest status`; `wp tangnest online-enroll`.
+- Changed: a camp or online family's `billing_day` is forced NULL by `insert()` and `update()`.
+- `TR_Camp_Registration`, `TR_Webhook`, `TR_Message_Tokens`, `TR_Access_Tokens` and the WhatsApp link building are untouched.
 
 ### v0.12.3
 

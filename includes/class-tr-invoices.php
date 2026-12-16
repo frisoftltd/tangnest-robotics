@@ -315,7 +315,18 @@ class TR_Invoices {
 			]
 		);
 
-		return false !== $wpdb->query( $sql );
+		$updated = false !== $wpdb->query( $sql );
+
+		// v0.13.0 — fires exactly once per real unpaid→paid transition, from
+		// whichever path got here (IremboPay webhook, admin "Record payment").
+		// The online-course module listens to enroll children. The previous
+		// status is passed so a listener can refuse a waived/cancelled one.
+		// Behaviour-neutral for everything else: nothing else listens.
+		if ( $updated && 1 === (int) $wpdb->rows_affected ) {
+			do_action( 'tr_invoice_paid', $id, (string) $invoice->status );
+		}
+
+		return $updated;
 	}
 
 	/**

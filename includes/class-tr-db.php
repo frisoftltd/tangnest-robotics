@@ -697,11 +697,13 @@ class TR_DB {
 			school        VARCHAR(150) DEFAULT NULL,
 			status        VARCHAR(20)  NOT NULL DEFAULT 'active',
 			notes         TEXT         DEFAULT NULL,
+			wp_user_id    BIGINT(20) UNSIGNED DEFAULT NULL,
 			created_at    DATETIME     NOT NULL,
 			updated_at    DATETIME     NOT NULL,
 			PRIMARY KEY  (id),
 			KEY family_id (family_id),
-			KEY status (status)
+			KEY status (status),
+			KEY wp_user_id (wp_user_id)
 		) {$charset};" );
 
 		$programs = self::table_programs();
@@ -724,6 +726,8 @@ class TR_DB {
 			show_on_registration   TINYINT(1)   NOT NULL DEFAULT 0,
 			camp_start_date        DATE         DEFAULT NULL,
 			camp_end_date          DATE         DEFAULT NULL,
+			tutor_course_id        BIGINT(20) UNSIGNED DEFAULT NULL,
+			show_on_online_form    TINYINT(1)   NOT NULL DEFAULT 0,
 			created_at             DATETIME     NOT NULL,
 			updated_at             DATETIME     NOT NULL,
 			PRIMARY KEY  (id)

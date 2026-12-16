@@ -1,0 +1,40 @@
+/*
+ * [tangnest_course_registration] — v0.13.0
+ * Loaded AFTER camp-registration.css, which carries the shared look; this
+ * file only adds what the online form needs on top. Mobile first.
+ */
+
+/* A child row has three fields (first, last, optional email) and a remove button. */
+.tr-camp-reg.tr-online-reg .tr-camp-reg__child input { min-height: 44px; }
+.tr-camp-reg.tr-online-reg .tr-camp-reg__remove { min-width: 44px; min-height: 44px; }
+.tr-camp-reg.tr-online-reg .tr-camp-reg__child { grid-template-columns: minmax(0, 1fr) 44px; }
+.tr-camp-reg.tr-online-reg #tr-online-children.is-single .tr-camp-reg__child { grid-template-columns: minmax(0, 1fr); }
+.tr-camp-reg.tr-online-reg #tr-online-children.is-single .tr-camp-reg__remove { display: none; }
+.tr-camp-reg.tr-online-reg .tr-camp-reg__remove { grid-column: 2; grid-row: 1; }
+
+/* Consent: a real tap target, label beside the box. */
+.tr-camp-reg.tr-online-reg .tr-online-reg__consent {
+	display: grid;
+	grid-template-columns: 28px minmax(0, 1fr);
+	gap: 12px;
+	align-items: start;
+}
+.tr-camp-reg.tr-online-reg .tr-online-reg__consent input[type="checkbox"] {
+	width: 24px;
+	height: 24px;
+	margin: 10px 0 0;
+	accent-color: var(--tr-teal-dark);
+}
+.tr-camp-reg.tr-online-reg .tr-online-reg__consent input[type="checkbox"]:focus-visible {
+	outline: 3px solid var(--tr-navy);
+	outline-offset: 2px;
+}
+.tr-camp-reg.tr-online-reg .tr-online-reg__consent label { margin: 0; padding: 8px 0; font-size: 15px; line-height: 1.5; }
+
+@media (min-width: 600px) {
+	.tr-camp-reg.tr-online-reg .tr-camp-reg__child { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; }
+	.tr-camp-reg.tr-online-reg .tr-camp-reg__child input { grid-column: auto; }
+	.tr-camp-reg.tr-online-reg .tr-camp-reg__child .tr-online-reg__child-email { grid-column: 1 / 3; grid-row: 2; }
+	.tr-camp-reg.tr-online-reg .tr-camp-reg__remove { grid-column: 3; grid-row: 1; margin-top: 0; }
+	.tr-camp-reg.tr-online-reg #tr-online-children.is-single .tr-camp-reg__child { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}

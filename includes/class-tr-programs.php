@@ -267,6 +267,79 @@ class TR_Programs {
 		return array_values( array_filter( $packages, [ __CLASS__, 'qualifies_for_registration' ] ) );
 	}
 
+	// ------------------------------------------------- online course form (v0.13.0)
+
+	/**
+	 * Stores the two online-form columns. Separate from insert()/update() on
+	 * purpose: those two never touch these columns, so every existing caller
+	 * (the archive row action, the CLI) keeps whatever is stored. The flag is
+	 * its OWN column — show_on_registration belongs to the camp form.
+	 */
+	public static function set_online_settings( int $id, bool $show_on_online_form, int $tutor_course_id ): bool {
+		global $wpdb;
+
+		$args = [ $show_on_online_form ? 1 : 0 ];
+		$course_sql = 'NULL';
+		if ( $tutor_course_id > 0 ) {
+			$course_sql = '%d';
+			$args[]     = $tutor_course_id;
+		}
+		$args[] = current_time( 'mysql' );
+		$args[] = $id;
+
+		return false !== $wpdb->query( $wpdb->prepare(
+			"UPDATE " . self::table() . " SET show_on_online_form = %d, tutor_course_id = {$course_sql}, updated_at = %s WHERE id = %d",
+			$args
+		) );
+	}
+
+	/**
+	 * Why a package is NOT offered on the online course form (empty = it
+	 * qualifies). Active, product code, fully priced for 1–4 children
+	 * (price_additional_child is the 4th), and a Tutor course set.
+	 */
+	public static function online_blockers( object $package ): array {
+		$blockers = [];
+
+		if ( 'active' !== ( $package->status ?? '' ) ) {
+			$blockers[] = __( 'package is not active', 'tangnest-robotics' );
+		}
+
+		$missing = self::missing_price_labels( $package );
+		if ( null === ( $package->price_additional_child ?? null ) ) {
+			$missing[] = __( '4 children (the additional-child price)', 'tangnest-robotics' );
+		}
+		if ( ! empty( $missing ) ) {
+			/* translators: %s: comma-separated list of missing counts */
+			$blockers[] = sprintf( __( 'price missing for %s', 'tangnest-robotics' ), implode( ', ', $missing ) );
+		}
+
+		if ( empty( $package->irembopay_product_code ) ) {
+			$blockers[] = __( 'no IremboPay product code', 'tangnest-robotics' );
+		}
+
+		if ( empty( $package->tutor_course_id ) ) {
+			$blockers[] = __( 'no Tutor course set', 'tangnest-robotics' );
+		}
+
+		return $blockers;
+	}
+
+	public static function qualifies_for_online( object $package ): bool {
+		return ! empty( $package->show_on_online_form ) && empty( self::online_blockers( $package ) );
+	}
+
+	/** Every package on the online course form — the form's list and the submit handler's re-check. */
+	public static function get_online_packages(): array {
+		$packages = self::get_list( [
+			'status'   => 'active',
+			'orderby'  => 'name',
+			'per_page' => 200,
+		] );
+
+		return array_values( array_filter( $packages, [ __CLASS__, 'qualifies_for_online' ] ) );
+	}
+
 	/**
 	 * The dates a self-registered family gets: today, to today plus the
 	 * package's duration — one month when the package has none (duration

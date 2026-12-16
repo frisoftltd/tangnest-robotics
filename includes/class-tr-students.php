@@ -37,6 +37,20 @@ class TR_Students {
 		return false === $result ? 0 : (int) $wpdb->insert_id;
 	}
 
+	/**
+	 * v0.13.0 — links a child to their WordPress user (online-course
+	 * registration). Its own method so update(), which rewrites a fixed list
+	 * of columns, can never clear the link.
+	 */
+	public static function set_wp_user_id( int $id, int $wp_user_id ): bool {
+		global $wpdb;
+
+		return false !== $wpdb->query( $wpdb->prepare(
+			"UPDATE " . self::table() . " SET wp_user_id = %d, updated_at = %s WHERE id = %d",
+			[ $wp_user_id, current_time( 'mysql' ), $id ]
+		) );
+	}
+
 	public static function update( int $id, array $data ): bool {
 		global $wpdb;
 		$now = current_time( 'mysql' );

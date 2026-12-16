@@ -1,0 +1,575 @@
+<?php
+/**
+ * Standalone regression test for the online course registration (v0.13.0) -- run
+ * directly with `php tests/test-online.php`, no WordPress bootstrap. Exits non-zero on
+ * any failure. Runs the REAL TR_Online, TR_Online_Registration, TR_Families, TR_Programs,
+ * TR_Invoices and TR_Students against a recording fake $wpdb and WordPress stand-ins.
+ */
+
+define( 'ABSPATH', __DIR__ . '/' );
+define( 'DAY_IN_SECONDS', 86400 );
+define( 'HOUR_IN_SECONDS', 3600 );
+define( 'MINUTE_IN_SECONDS', 60 );
+define( 'TANGNEST_ROBOTICS_PLUGIN_URL', 'http://example.test/wp-content/plugins/tangnest-robotics/' );
+define( 'TANGNEST_ROBOTICS_VERSION', '0.13.0' );
+
+// ------------------------------------------------------------ WP stand-ins
+
+$GLOBALS['OPTIONS']    = [];
+$GLOBALS['TRANSIENTS'] = [];
+$GLOBALS['USERMETA']   = [];
+$GLOBALS['EMAILS']     = [ 'taken@example.com' => 3 ];
+$GLOBALS['CALLS']      = [];
+
+class RedirectCalled extends Exception {
+	public string $url;
+	public function __construct( string $url ) { $this->url = $url; parent::__construct( $url ); }
+}
+class DieCalled extends Exception {}
+class WP_Error {
+	private string $m;
+	public function __construct( $code = '', $message = '' ) { $this->m = $message; }
+	public function get_error_message() { return $this->m; }
+}
+class WP_User {
+	public $ID = 77; public $user_email = 'new@example.com'; public $display_name = 'Ada Lovelace'; public $first_name = 'Ada';
+}
+
+function current_time( $type ) {
+	return [ 'mysql' => '2026-12-11 09:00:00', 'Y-m-d' => '2026-12-11', 'Y-m' => '2026-12', 'j' => '11' ][ $type ] ?? time();
+}
+function absint( $v ) { return abs( (int) $v ); }
+function sanitize_text_field( $v ) { return trim( strip_tags( (string) $v ) ); }
+function sanitize_textarea_field( $v ) { return trim( (string) $v ); }
+function sanitize_email( $v ) { return trim( (string) $v ); }
+function sanitize_user( $v, $strict = false ) { return preg_replace( '/[^a-z0-9_]/i', '', (string) $v ); }
+function wp_unslash( $v ) { return $v; }
+function is_email( $v ) { return (bool) filter_var( $v, FILTER_VALIDATE_EMAIL ) ? $v : false; }
+function email_exists( $e ) { return $GLOBALS['EMAILS'][ $e ] ?? false; }
+function wp_generate_password( $n = 12, $a = true, $b = false ) { return str_repeat( 'x', $n ); }
+function wp_salt( $scheme = 'auth' ) { return 'test-salt-' . $scheme; }
+function __( $t, $d = 'default' ) { return $t; }
+function esc_html__( $t, $d = 'default' ) { return $t; }
+function date_i18n( $fmt, $ts ) { return gmdate( $fmt, $ts ); }
+function get_option( $n, $d = false ) { return $GLOBALS['OPTIONS'][ $n ] ?? $d; }
+function update_option( $n, $v, $a = true ) { $GLOBALS['OPTIONS'][ $n ] = $v; return true; }
+function get_transient( $k ) { $t = $GLOBALS['TRANSIENTS'][ $k ] ?? null; return $t ? $t[0] : false; }
+function set_transient( $k, $v, $ttl = 0 ) { $GLOBALS['TRANSIENTS'][ $k ] = [ $v, $ttl ]; return true; }
+function get_permalink( $id = 0 ) { return 'http://example.test/camps/'; }
+function home_url( $p = '' ) { return 'http://example.test' . $p; }
+function add_query_arg( $k, $v = '', $url = '' ) { if ( is_array( $k ) ) { $url = (string) $v; $q = http_build_query( $k ); } else { $q = $k . '=' . $v; } return $url . ( false === strpos( $url, '?' ) ? '?' : '&' ) . $q; }
+function wp_safe_redirect( $url ) { throw new RedirectCalled( $url ); }
+function wp_die( $msg = '', $title = '', $args = [] ) { throw new DieCalled( (string) $msg ); }
+function wp_verify_nonce( $n, $a ) { return 'good-nonce' === $n ? 1 : false; }
+function update_user_meta( $id, $k, $v ) { $GLOBALS['USERMETA'][ $id ][ $k ] = $v; return true; }
+function clean_user_cache( $id ) { $GLOBALS['CALLS']['clean_user_cache'][] = $id; }
+function wp_set_current_user( $id ) { $GLOBALS['CALLS']['signed_in'][] = $id; }
+function wp_set_auth_cookie( $id, $remember = false ) { $GLOBALS['CALLS']['auth_cookie'][] = $id; }
+function is_user_logged_in() { return false; }
+function current_user_can( $cap ) { return ! empty( $GLOBALS['IS_ADMIN'] ); }
+function admin_url( $p = '' ) { return 'http://example.test/wp-admin/' . $p; }
+function esc_html( $t ) { return htmlspecialchars( (string) $t ); }
+function esc_url( $t ) { return $t; }
+function wp_json_encode( $v, $f = 0 ) { return json_encode( $v, $f ); }
+function is_wp_error( $v ) { return $v instanceof WP_Error; }
+function wp_parse_args( $args, $defaults = [] ) { return array_merge( $defaults, (array) $args ); }
+function add_shortcode() {}
+function wp_nonce_field( $a, $n ) { echo '<input type="hidden" name="' . $n . '" value="good-nonce">'; }
+function esc_attr( $t ) { return htmlspecialchars( (string) $t ); }
+function esc_js( $t ) { return addslashes( (string) $t ); }
+function esc_html_e( $t, $d = 'default' ) { echo htmlspecialchars( $t ); }
+function esc_attr_e( $t, $d = 'default' ) { echo htmlspecialchars( $t ); }
+function selected( $a, $b ) { echo (string) $a === (string) $b ? 'selected="selected"' : ''; }
+function wp_enqueue_style() {}
+function wp_register_style() {}
+function add_action() {}
+
+class TR_Logger {
+	public static function info( $m, $c = [] ) { $GLOBALS['LOG'][] = [ 'info', $m, $c ]; }
+	public static function warning( $m, $c = [] ) { $GLOBALS['LOG'][] = [ 'warning', $m, $c ]; }
+	public static function error( $m, $c = [] ) { $GLOBALS['LOG'][] = [ 'error', $m, $c ]; }
+	public static function debug( $m, $c = [] ) {}
+}
+class TR_Message_Tokens { public static function get_or_generate( int $id ): string { return 'tok'; } }
+class TR_Notifications {
+	public static function maybe_send_welcome_email( int $u, int $f ): bool {
+		if ( ! empty( $GLOBALS['NOTIFY_THROWS'] ) ) { throw new RuntimeException( 'mail template exploded' ); }
+		$GLOBALS['CALLS']['welcome'][] = [ $u, $f ]; return true;
+	}
+	public static function send( string $to, string $s, string $b ): bool {
+		if ( ! empty( $GLOBALS['NOTIFY_THROWS'] ) ) { throw new RuntimeException( 'admin mail exploded' ); }
+		$GLOBALS['CALLS']['mail'][] = [ $to, $s, $b ]; return true;
+	}
+}
+class TR_Parent_Dashboard { public static function get_url(): string { return 'http://example.test/dashboard/'; } }
+
+class Fake_WPDB {
+	public $prefix = 'wp_';
+	public $insert_id = 0;
+	public $rows_affected = 1;
+	public $queries = [];
+	/** Set to a substring: any query containing it fails (returns false). */
+	public $fail_on = '';
+
+	public function prepare( $query, $args = [] ) {
+		$args = is_array( $args ) ? $args : [ $args ];
+		$i    = 0;
+		return preg_replace_callback( '/%[sd]/', function ( $m ) use ( $args, &$i ) {
+			$value = $args[ $i++ ] ?? null;
+			return '%d' === $m[0] ? (string) (int) $value : "'" . addslashes( (string) $value ) . "'";
+		}, $query );
+	}
+	public function query( $sql ) {
+		$this->queries[] = $sql;
+		if ( '' !== $this->fail_on && false !== strpos( $sql, $this->fail_on ) ) {
+			return false;
+		}
+		if ( 0 === strpos( $sql, 'INSERT' ) ) {
+			$this->insert_id++;
+		}
+		return 1;
+	}
+	public function get_row( $sql ) { return $GLOBALS['TEST_ROW_FN'] ? ( $GLOBALS['TEST_ROW_FN'] )( $sql ) : null; }
+	public function get_results( $sql ) { return $GLOBALS['TEST_RESULTS_FN'] ? ( $GLOBALS['TEST_RESULTS_FN'] )( $sql ) : []; }
+	public function get_var( $sql ) { return 0; }
+	public function esc_like( $s ) { return $s; }
+	public function sql_matching( string $needle ): array {
+		return array_values( array_filter( $this->queries, static fn( $q ) => false !== strpos( $q, $needle ) ) );
+	}
+	public function reset(): void { $this->queries = []; $this->fail_on = ''; }
+}
+$GLOBALS['wpdb']            = new Fake_WPDB();
+$GLOBALS['TEST_ROW_FN']     = null;
+$GLOBALS['TEST_RESULTS_FN'] = null;
+$GLOBALS['LOG']             = [];
+
+
+// --------------------------------------------------- v0.13.0 stand-ins
+$GLOBALS['USERS']        = [];   // id => WP_User
+$GLOBALS['NEXT_USER']    = 100;
+$GLOBALS['FAIL_USER_AT'] = 0;    // fail the Nth wp_insert_user call (1-based); 0 = never
+$GLOBALS['USERNAMES']    = [];
+$GLOBALS['HOOKS']        = [];
+$GLOBALS['FILTERS']      = [];
+$GLOBALS['WP_MAIL']      = [];
+
+function wp_insert_user( $data ) {
+	$GLOBALS['CALLS']['wp_insert_user'][] = $data;
+	if ( $GLOBALS['FAIL_USER_AT'] > 0 && count( $GLOBALS['CALLS']['wp_insert_user'] ) === $GLOBALS['FAIL_USER_AT'] ) {
+		return new WP_Error( 'x', 'user failed' );
+	}
+	$id = $GLOBALS['NEXT_USER']++;
+	$GLOBALS['LAST_INSERTED_USER'] = $id; // the parent is inserted first; the family row is read straight after
+	$u  = new WP_User();
+	$u->ID = $id; $u->user_email = $data['user_email']; $u->user_login = $data['user_login']; $u->display_name = $data['display_name'];
+	$GLOBALS['USERS'][ $id ] = $u;
+	$GLOBALS['USERNAMES'][ $data['user_login'] ] = true;
+	return $id;
+}
+function get_userdata( $id ) { return $GLOBALS['USERS'][ (int) $id ] ?? false; }
+function username_exists( $u ) { return isset( $GLOBALS['USERNAMES'][ $u ] ); }
+function get_user_meta( $id, $k, $single = false ) { return $GLOBALS['USERMETA'][ $id ][ $k ] ?? ''; }
+function remove_accents( $s ) { return $s; }
+function add_filter( $h, $cb, $p = 10, $n = 1 ) { $GLOBALS['FILTERS'][ $h ][] = $cb; }
+function do_action( $h, ...$args ) { $GLOBALS['HOOKS'][ $h ][] = $args; }
+function wp_mail( $to, $s, $m = '', $h = '', $a = [] ) { $GLOBALS['WP_MAIL'][] = [ 'to' => $to, 'subject' => $s ]; return true; }
+function wp_login_url( $r = '' ) { return 'http://example.test/wp-login.php?redirect_to=' . $r; }
+function get_post_type( $id ) { return 'courses'; }
+function user_can( $u, $c ) { return false; }
+function get_current_user_id() { return $GLOBALS['CURRENT_USER'] ?? 0; }
+function check_admin_referer( $a, $n = '_wpnonce' ) { return true; }
+function wp_set_password( $p, $id ) { $GLOBALS['CALLS']['wp_set_password'][] = $id; }
+function esc_textarea( $t ) { return htmlspecialchars( (string) $t ); }
+function checked( $a, $b = true ) { echo $a == $b ? 'checked="checked"' : ''; }
+function has_shortcode() { return false; }
+function is_page() { return false; }
+function wp_get_current_user() { return (object) [ 'user_login' => 'tester' ]; }
+function submit_button() {}
+function wp_dropdown_pages() {}
+function get_bloginfo() { return 'Tangnest'; }
+
+// Tutor: deliberately NOT defined yet — the "Tutor inactive" case runs first.
+
+require_once __DIR__ . '/../includes/class-tr-db.php';
+require_once __DIR__ . '/../includes/class-tr-programs.php';
+require_once __DIR__ . '/../includes/class-tr-families.php';
+require_once __DIR__ . '/../includes/class-tr-students.php';
+require_once __DIR__ . '/../includes/class-tr-invoices.php';
+require_once __DIR__ . '/../includes/class-tr-family-events.php';
+require_once __DIR__ . '/../includes/class-tr-camps.php';
+require_once __DIR__ . '/../includes/class-tr-camp-registration.php';
+require_once __DIR__ . '/../includes/class-tr-online.php';
+require_once __DIR__ . '/../includes/class-tr-online-registration.php';
+
+$failures = 0;
+function check( bool $condition, string $label ): void {
+	global $failures;
+	if ( $condition ) { echo "PASS: {$label}\n"; } else { $failures++; echo "FAIL: {$label}\n"; }
+}
+function wpdb(): Fake_WPDB { return $GLOBALS['wpdb']; }
+function reset_world(): void {
+	wpdb()->reset();
+	wpdb()->insert_id = 0;
+	$GLOBALS['CALLS'] = []; $GLOBALS['LOG'] = []; $GLOBALS['TRANSIENTS'] = []; $GLOBALS['FAIL_USER_AT'] = 0;
+	$GLOBALS['USERS'] = []; $GLOBALS['USERMETA'] = []; $GLOBALS['USERNAMES'] = []; $GLOBALS['NEXT_USER'] = 100; $GLOBALS['WP_MAIL'] = []; $GLOBALS['HOOKS'] = [];
+}
+function online_pkg( array $o = [] ): object {
+	return (object) array_merge( [
+		'id' => 41, 'name' => 'Robotics Online (TEST 50)', 'status' => 'active', 'duration_months' => 1,
+		'show_on_registration' => 0, 'show_on_online_form' => 1, 'tutor_course_id' => 9001,
+		'irembopay_product_code' => 'PC-TEST50', 'price_1_child' => '50.00', 'price_2_children' => '100.00', 'price_3_children' => '150.00', 'price_additional_child' => '50.00',
+	], $o );
+}
+
+// ============================================================================
+// 1. The online family type: billing_day NULL, absent from billing scopes
+// ============================================================================
+check( 'online' === TR_Families::online_type() && 'programme' === TR_Families::billing_type(), 'types: online is its own type, billing_type() unchanged' );
+
+wpdb()->reset();
+TR_Families::insert( [ 'parent_user_id' => 5, 'family_type' => 'online', 'package_id' => 41, 'monthly_amount' => 100, 'billing_day' => 9, 'status' => 'active' ] );
+check( false !== strpos( wpdb()->queries[0], "'online'" ), 'insert(): family_type online is kept (whitelisted)' );
+check( 1 === preg_match( '/, NULL, /', wpdb()->queries[0] ) && false === strpos( wpdb()->queries[0], ", 9," ), 'insert(): an online family is written with billing_day NULL whatever is passed' );
+wpdb()->reset();
+TR_Families::update( 5, [ 'monthly_amount' => 100, 'billing_day' => 3, 'status' => 'active' ] );
+check( false !== strpos( wpdb()->queries[0], "family_type IN ('camp', 'online') THEN NULL" ), 'update(): an online family\'s billing_day can never be overwritten with a number' );
+check( "family_type = 'programme'" === TR_Families::type_clause(), 'scope: default family scope is programme only' );
+check( false !== strpos( TR_Families::family_id_in_type(), "family_type = 'programme'" ), 'scope: default invoice aggregates are programme only (online money never leaks into them)' );
+$GLOBALS['LAST_SELECT'] = '';
+$GLOBALS['TEST_RESULTS_FN'] = static function ( $sql ) { $GLOBALS['LAST_SELECT'] = $sql; return []; };
+TR_Families::get_list( [ 'status' => 'active', 'family_type' => TR_Families::billing_type() ] );
+check( false !== strpos( $GLOBALS['LAST_SELECT'], "family_type = 'programme'" ) && false === strpos( $GLOBALS['LAST_SELECT'], 'online' ), 'generator source: the billing list names programme — an online family is absent, not skipped' );
+
+// ============================================================================
+// 2. Package qualification: own flag, own blockers
+// ============================================================================
+check( true === TR_Programs::qualifies_for_online( online_pkg() ), 'package: fully priced, coded, course set, ticked => qualifies' );
+check( false === TR_Programs::qualifies_for_online( online_pkg( [ 'show_on_online_form' => 0, 'show_on_registration' => 1 ] ) ), 'package: ticked for the CAMP form only does not qualify for the online form' );
+check( false === TR_Programs::qualifies_for_online( online_pkg( [ 'tutor_course_id' => null ] ) ), 'package: no Tutor course => held back' );
+check( false === TR_Programs::qualifies_for_online( online_pkg( [ 'price_additional_child' => null ] ) ), 'package: no 4th-child price => held back (must be priced for 1-4)' );
+check( false === TR_Programs::qualifies_for_online( online_pkg( [ 'price_2_children' => null ] ) ), 'package: a missing price => held back' );
+check( false === TR_Programs::qualifies_for_online( online_pkg( [ 'irembopay_product_code' => '' ] ) ), 'package: no product code => held back' );
+check( false === TR_Programs::qualifies_for_online( online_pkg( [ 'status' => 'inactive' ] ) ), 'package: inactive => held back' );
+check( in_array( 'no Tutor course set', TR_Programs::online_blockers( online_pkg( [ 'tutor_course_id' => 0 ] ) ), true ), 'package: the blocker names what is missing' );
+
+// ============================================================================
+// 3. Validation (server side) and pricing
+// ============================================================================
+$GLOBALS['TEST_RESULTS_FN'] = static fn( $sql ) => [ online_pkg() ];
+$GLOBALS['TEST_ROW_FN']     = static function ( $sql ) {
+	// What the real tables would hand back for the family we just inserted (the parent is always user 100 here).
+	if ( false !== strpos( $sql, 'wp_tr_families' ) ) { return (object) [ 'id' => 1, 'family_type' => 'online', 'parent_user_id' => $GLOBALS['LAST_INSERTED_USER'] ?? 100, 'billing_day' => null, 'package_id' => 41 ]; }
+	return online_pkg();
+};
+$GLOBALS['EMAILS']          = [ 'taken@example.com' => 3, 'kidtaken@example.com' => 4 ];
+
+function good( array $o = [] ): array {
+	return array_merge( [
+		'first_name' => 'Ada', 'last_name' => 'Lovelace', 'email' => 'ada@example.com', 'phone' => '+250788123456', 'package_id' => 41, 'consent' => true,
+		'children' => [ [ 'first_name' => 'Byron', 'last_name' => 'Lovelace', 'email' => '' ], [ 'first_name' => 'Anne', 'last_name' => 'Lovelace', 'email' => '' ] ],
+	], $o );
+}
+function kids( int $n ): array { $k = []; for ( $i = 0; $i < $n; $i++ ) { $k[] = [ 'first_name' => 'Kid' . $i, 'last_name' => 'Test', 'email' => '' ]; } return $k; }
+
+$v = TR_Online_Registration::validate( good() );
+check( empty( $v['errors'] ) && 100.0 === $v['clean']['amount'], 'validate: 2 children on the 50 RWF package = 100 RWF, computed server-side' );
+$v = TR_Online_Registration::validate( good( [ 'children' => kids( 1 ) ] ) );
+check( 50.0 === $v['clean']['amount'], 'validate: 1 child = 50' );
+$v = TR_Online_Registration::validate( good( [ 'children' => kids( 4 ) ] ) );
+check( empty( $v['errors'] ) && 200.0 === $v['clean']['amount'], 'validate: 4 children = price_3 + additional (150 + 50 = 200)' );
+$v = TR_Online_Registration::validate( good( [ 'children' => kids( 5 ) ] ) );
+check( isset( $v['errors']['children'] ), 'validate: 5 children is rejected by the server' );
+$v = TR_Online_Registration::validate( good( [ 'children' => [] ] ) );
+check( isset( $v['errors']['children'] ), 'validate: no children is rejected' );
+$v = TR_Online_Registration::validate( good( [ 'amount' => 1, 'total' => 1, 'price' => 1 ] ) );
+check( 100.0 === $v['clean']['amount'], 'validate: an amount in the request is ignored — the price comes from the table' );
+$v = TR_Online_Registration::validate( good( [ 'package_id' => 999 ] ) );
+check( isset( $v['errors']['package_id'] ), 'validate: a package not on the form is rejected' );
+$v = TR_Online_Registration::validate( good( [ 'consent' => false ] ) );
+check( isset( $v['errors']['consent'] ), 'validate: consent is required' );
+$v = TR_Online_Registration::validate( good( [ 'email' => 'taken@example.com' ] ) );
+check( isset( $v['errors']['email'] ) && false !== strpos( $v['errors']['email'], 'cannot register you again' ), 'validate: a repeat parent email is rejected with a clear message' );
+$v = TR_Online_Registration::validate( good( [ 'email' => 'x@students.tangnest.invalid' ] ) );
+check( isset( $v['errors']['email'] ), 'validate: a parent cannot use a .invalid address' );
+$v = TR_Online_Registration::validate( good( [ 'phone' => '0788123456' ] ) );
+check( isset( $v['errors']['phone'] ), 'validate: phone must be international' );
+$v = TR_Online_Registration::validate( good( [ 'children' => [ [ 'first_name' => 'Zed', 'last_name' => 'Q', 'email' => 'kidtaken@example.com' ] ] ] ) );
+check( isset( $v['errors']['children'] ), 'validate: a child email already used by another account is rejected' );
+$v = TR_Online_Registration::validate( good( [ 'children' => [ [ 'first_name' => 'Zed', 'last_name' => 'Q', 'email' => 'zed@kids.invalid' ] ] ] ) );
+check( isset( $v['errors']['children'] ), 'validate: a child cannot be given a .invalid address by hand' );
+$v = TR_Online_Registration::validate( good( [ 'children' => [ [ 'first_name' => 'A', 'last_name' => 'Q', 'email' => 'same@example.com' ], [ 'first_name' => 'B', 'last_name' => 'Q', 'email' => 'SAME@example.com' ] ] ] ) );
+check( isset( $v['errors']['children'] ), 'validate: two children cannot share one email' );
+$v = TR_Online_Registration::validate( good( [ 'children' => [ [ 'first_name' => 'Zed', 'last_name' => 'Q', 'email' => 'zed@example.com' ], [ 'first_name' => 'Yan', 'last_name' => 'Q', 'email' => '' ] ] ] ) );
+check( empty( $v['errors'] ), 'validate: one child with an email and one without is accepted' );
+
+// ============================================================================
+// 4. Creation: one transaction, child accounts, mail only to the parent, no secrets in the log
+// ============================================================================
+reset_world();
+$values = good( [ 'children' => [ [ 'first_name' => 'Byron', 'last_name' => 'Lovelace', 'email' => 'byron@example.com' ], [ 'first_name' => 'Anne', 'last_name' => 'Lovelace', 'email' => '' ] ] ] );
+$r = TR_Online_Registration::process( $values );
+$q = wpdb()->queries;
+check( empty( $r['errors'] ) && $r['family_id'] > 0 && $r['invoice_id'] > 0, 'process: succeeds and returns family + invoice' );
+check( in_array( 'COMMIT', $q, true ) && ! in_array( 'ROLLBACK', $q, true ), 'process: one transaction, committed' );
+$inserts = $GLOBALS['CALLS']['wp_insert_user'];
+check( 3 === count( $inserts ), 'process: one parent + two child WordPress users' );
+check( 'subscriber' === $inserts[1]['role'] && 'subscriber' === $inserts[2]['role'], 'process: children are plain subscribers (nothing with admin capability)' );
+check( 'byron@example.com' === $inserts[1]['user_email'], 'process: a given child email is used' );
+check( 1 === preg_match( '/^child-[0-9a-f]{12}@students\.tangnest\.invalid$/', $inserts[2]['user_email'] ), 'process: a missing child email becomes child-<id>@students.tangnest.invalid' );
+check( 1 === preg_match( '/^[a-z]+[0-9]+$/', $inserts[1]['user_login'] ) && $inserts[1]['user_login'] !== $inserts[2]['user_login'], 'process: usernames are readable (first name + number) and unique' );
+check( 1 === preg_match( '/^[a-z]+-[a-z]+-[a-z]+-[0-9]{3}$/', $inserts[2]['user_pass'] ), 'process: child passwords are readable, word-based' );
+check( 1 === count( wpdb()->sql_matching( 'INSERT INTO wp_tr_invoices' ) ) && false !== strpos( wpdb()->sql_matching( 'INSERT INTO wp_tr_invoices' )[0], "'100.00'" ), 'process: exactly one invoice, 100.00 (50 x 2 children)' );
+check( false !== strpos( wpdb()->sql_matching( 'INSERT INTO wp_tr_families' )[0], "'online'" ), 'process: the family is written as online' );
+check( 2 === count( wpdb()->sql_matching( 'SET wp_user_id' ) ), 'process: each child row is linked to its WordPress user' );
+check( ! empty( $GLOBALS['USERMETA'][101][ TR_Online::META_CHILD_FAMILY ] ) && ! empty( $GLOBALS['USERMETA'][102][ TR_Online::META_CHILD_STUDENT ] ), 'process: child users carry the family/child marker meta' );
+check( [ 100 ] === ( $GLOBALS['CALLS']['auth_cookie'] ?? [] ), 'process: only the PARENT is signed in' );
+
+$mails = $GLOBALS['CALLS']['mail'] ?? [];
+$to    = array_column( $mails, 0 );
+check( in_array( 'ada@example.com', $to, true ), 'process: the credentials email goes to the parent' );
+check( 0 === count( array_filter( $to, static fn( $a ) => TR_Online::is_placeholder_email( $a ) || 'byron@example.com' === $a ) ), 'process: no email is addressed to either child' );
+$cred = array_values( array_filter( $mails, static fn( $m ) => false !== strpos( $m[1], 'learning accounts' ) ) )[0] ?? null;
+check( null !== $cred && false !== strpos( $cred[2], $inserts[1]['user_pass'] ) && false !== strpos( $cred[2], $inserts[2]['user_pass'] ), 'process: the parent\'s email carries both passwords, once' );
+$log_blob = json_encode( $GLOBALS['LOG'] );
+check( false === strpos( $log_blob, $inserts[1]['user_pass'] ) && false === strpos( $log_blob, $inserts[2]['user_pass'] ), 'process: no password reaches the plugin log' );
+check( false === strpos( json_encode( $GLOBALS['TRANSIENTS'] ) . json_encode( $GLOBALS['OPTIONS'] ), $inserts[2]['user_pass'] ), 'process: no password is stored in options or transients' );
+
+// Rollback: a child user fails part-way — nothing remains, nobody is signed in or emailed.
+reset_world();
+$GLOBALS['FAIL_USER_AT'] = 3; // parent ok, first child ok, second child fails
+$r = TR_Online_Registration::process( good() );
+check( ! empty( $r['errors']['general'] ), 'rollback: a failed child account returns an error, not a half registration' );
+check( in_array( 'ROLLBACK', wpdb()->queries, true ) && ! in_array( 'COMMIT', wpdb()->queries, true ), 'rollback: ROLLBACK issued, COMMIT never' );
+check( 0 === count( wpdb()->sql_matching( 'INSERT INTO wp_tr_invoices' ) ), 'rollback: no invoice is written' );
+check( empty( $GLOBALS['CALLS']['auth_cookie'] ) && empty( $GLOBALS['CALLS']['mail'] ), 'rollback: nobody signed in, no email at all' );
+check( [ 100, 101 ] === ( $GLOBALS['CALLS']['clean_user_cache'] ?? [] ), 'rollback: every created user\'s cache is dropped (parent and the one child)' );
+
+reset_world();
+wpdb()->fail_on = 'INSERT INTO wp_tr_invoices';
+$r = TR_Online_Registration::process( good() );
+check( ! empty( $r['errors']['general'] ) && in_array( 'ROLLBACK', wpdb()->queries, true ) && [ 100, 101, 102 ] === ( $GLOBALS['CALLS']['clean_user_cache'] ?? [] ), 'rollback: a failed invoice insert rolls back parent AND child users' );
+
+// ============================================================================
+// 5. Mail suppression
+// ============================================================================
+reset_world();
+check( true === TR_Online::is_placeholder_email( 'child-abc@students.tangnest.invalid' ) && false === TR_Online::is_placeholder_email( 'a@tangnest.rw' ), 'mail: only .invalid is a placeholder' );
+check( false === TR_Online::filter_pre_wp_mail( null, [ 'to' => 'child-abc@students.tangnest.invalid', 'subject' => 'Enrolled' ] ), 'mail: a message to a .invalid address is dropped (wp_mail never sends)' );
+check( 0 === count( $GLOBALS['WP_MAIL'] ), 'mail: and nothing is re-sent' );
+check( 'info' === ( end( $GLOBALS['LOG'] )[0] ?? '' ) && false !== strpos( end( $GLOBALS['LOG'] )[1], '.invalid' ), 'mail: the drop is logged' );
+check( false === TR_Online::filter_pre_wp_mail( null, [ 'to' => [ 'a@students.tangnest.invalid', 'Kid <b@students.tangnest.invalid>' ], 'subject' => 'x' ] ), 'mail: a list of only placeholders (incl. "Name <addr>") is dropped' );
+reset_world();
+check( null === TR_Online::filter_pre_wp_mail( null, [ 'to' => 'parent@example.com', 'subject' => 'Hello' ] ), 'mail: a real recipient passes through untouched' );
+check( true === TR_Online::filter_pre_wp_mail( null, [ 'to' => [ 'teacher@example.com', 'c@students.tangnest.invalid' ], 'subject' => 'Enrolled', 'message' => 'm' ] ) && 1 === count( $GLOBALS['WP_MAIL'] ) && [ 'teacher@example.com' ] === $GLOBALS['WP_MAIL'][0]['to'], 'mail: a mixed list is re-sent to the real recipient only' );
+check( true === TR_Online::filter_pre_wp_mail( true, [ 'to' => 'c@students.tangnest.invalid' ] ), 'mail: an earlier filter\'s decision is never overridden' );
+
+$child = new WP_User(); $child->ID = 150; $child->user_email = 'kid@example.com'; $GLOBALS['USERMETA'][150][ TR_Online::META_CHILD_FAMILY ] = 7;
+$other = new WP_User(); $other->ID = 151; $other->user_email = 'parent@example.com';
+check( false === TR_Online::filter_child_notification( true, $child ) && true === TR_Online::filter_child_notification( true, $other ), 'mail: new-user notification suppressed for a child account only' );
+check( false === TR_Online::filter_child_user_email( true, $child ) && true === TR_Online::filter_child_user_email( true, $other ), 'mail: password/email-change notices suppressed for a child account only' );
+
+// ============================================================================
+// 6. Passwords and usernames
+// ============================================================================
+$seen = [];
+for ( $i = 0; $i < 200; $i++ ) { $seen[ TR_Online::generate_password() ] = true; }
+check( count( $seen ) > 195, 'password: 200 generated passwords are (virtually) all different' );
+check( 1 === preg_match( '/^[a-z]+(-[a-z]+){2}-[0-9]{3}$/', (string) array_key_first( $seen ) ), 'password: three words and a number' );
+check( 1 === preg_match( '/^student[0-9]+$/', TR_Online::generate_username( '!!!' ) ), 'username: an unusable first name falls back to "student"' );
+check( 1 === preg_match( '/^[a-z]{1,14}[0-9]+$/', TR_Online::generate_username( 'Byron-Alexander The Great' ) ), 'username: lower case, letters only, capped' );
+
+// ============================================================================
+// 7. Enrollment on payment
+// ============================================================================
+reset_world();
+$GLOBALS['INVOICE']  = (object) [ 'id' => 900, 'family_id' => 60, 'status' => 'paid', 'amount' => '100.00' ];
+$GLOBALS['FAMILY']   = (object) [ 'id' => 60, 'family_type' => 'online', 'package_id' => 41, 'parent_user_id' => 100, 'billing_day' => null ];
+$GLOBALS['STUDENTS'] = [ (object) [ 'id' => 1, 'family_id' => 60, 'wp_user_id' => 201, 'status' => 'active' ], (object) [ 'id' => 2, 'family_id' => 60, 'wp_user_id' => 202, 'status' => 'active' ] ];
+foreach ( [ 201, 202 ] as $uid ) { $u = new WP_User(); $u->ID = $uid; $GLOBALS['USERS'][ $uid ] = $u; }
+$GLOBALS['TEST_ROW_FN'] = static function ( $sql ) {
+	if ( false !== strpos( $sql, 'wp_tr_invoices' ) ) { return $GLOBALS['INVOICE']; }
+	if ( false !== strpos( $sql, 'wp_tr_families' ) ) { return $GLOBALS['FAMILY']; }
+	if ( false !== strpos( $sql, 'wp_tr_programs' ) ) { return online_pkg(); }
+	return null;
+};
+$GLOBALS['TEST_RESULTS_FN'] = static function ( $sql ) {
+	if ( false !== strpos( $sql, 'wp_tr_students' ) ) { return $GLOBALS['STUDENTS']; }
+	return [];
+};
+
+// 7a. Tutor inactive: no fatal, a visible failure.
+$res = TR_Online::enroll_for_invoice( 900, 'payment' );
+check( false === $res['ok'] && false !== strpos( $res['message'], 'Tutor LMS is not active' ), 'enroll: with Tutor inactive it fails cleanly (no fatal)' );
+check( isset( TR_Online::failures()[900] ), 'enroll: and records an admin-visible failure' );
+check( 'error' === ( $GLOBALS['LOG'][0][0] ?? '' ), 'enroll: and logs an error' );
+
+// Tutor appears.
+class Fake_Tutor {
+	public array $enrolled = []; public array $do_enroll_calls = []; public bool $fail = false;
+	public function is_enrolled( $course, $user ) { return ! empty( $this->enrolled[ $course ][ $user ] ); }
+	public function do_enroll( $course, $order, $user, $fire = true ) {
+		$this->do_enroll_calls[] = [ $course, $order, $user, $fire ];
+		if ( $this->fail ) { return 0; }
+		$this->enrolled[ $course ][ $user ] = true; return 5000 + $user;
+	}
+}
+$GLOBALS['TUTOR'] = new Fake_Tutor();
+if ( ! function_exists( 'tutor_utils' ) ) { function tutor_utils() { return $GLOBALS['TUTOR']; } } // conditional: defined only now, not hoisted
+
+$res = TR_Online::enroll_for_invoice( 900, 'payment' );
+check( true === $res['ok'] && 2 === $res['enrolled'] && 0 === $res['already'], 'enroll: both children enrolled' );
+check( [ [ 9001, 900, 201, true ], [ 9001, 900, 202, true ] ] === $GLOBALS['TUTOR']->do_enroll_calls, 'enroll: do_enroll( course, invoice id, child user ) with the hook left firing' );
+check( empty( TR_Online::failures() ), 'enroll: a clean run clears the failure' );
+check( 900 === $GLOBALS['USERMETA'][201][ TR_Online::META_ENROLLED_VIA ], 'enroll: each enrolled child is marked with the invoice' );
+$res = TR_Online::enroll_for_invoice( 900, 'payment' );
+check( true === $res['ok'] && 0 === $res['enrolled'] && 2 === $res['already'] && 2 === count( $GLOBALS['TUTOR']->do_enroll_calls ), 'enroll: a replay (webhook retry) enrolls nobody twice' );
+$res = TR_Online::enroll_for_invoice( 900, 'admin' );
+check( 0 === $res['enrolled'] && 2 === count( $GLOBALS['TUTOR']->do_enroll_calls ), 'enroll: the admin/CLI re-run is idempotent too' );
+
+$GLOBALS['TUTOR'] = new Fake_Tutor();
+$GLOBALS['INVOICE']->status = 'pending';
+$res = TR_Online::enroll_for_invoice( 900, 'admin' );
+check( false === $res['ok'] && empty( $GLOBALS['TUTOR']->do_enroll_calls ), 'enroll: an unpaid invoice is refused' );
+$GLOBALS['INVOICE']->status = 'waived';
+$res = TR_Online::enroll_for_invoice( 900, 'cli' );
+check( false === $res['ok'] && empty( $GLOBALS['TUTOR']->do_enroll_calls ), 'enroll: a WAIVED invoice is refused by the re-run' );
+$GLOBALS['INVOICE']->status = 'paid';
+$GLOBALS['FAMILY']->family_type = 'programme';
+$res = TR_Online::enroll_for_invoice( 900, 'cli' );
+check( false === $res['ok'] && empty( $GLOBALS['TUTOR']->do_enroll_calls ), 'enroll: a programme family\'s invoice is never touched' );
+$GLOBALS['FAMILY']->family_type = 'online';
+
+// The hook: waived/cancelled-before-paid does not auto-enroll; failure to enroll is a failure, not silence.
+$GLOBALS['TUTOR'] = new Fake_Tutor();
+TR_Online::on_invoice_paid( 900, 'waived' );
+check( empty( $GLOBALS['TUTOR']->do_enroll_calls ) && isset( TR_Online::failures()[900] ), 'hook: an invoice that was waived before it was paid does NOT auto-enroll, and tells an admin' );
+TR_Online::clear_failure( 900 );
+TR_Online::on_invoice_paid( 900, 'pending' );
+check( 2 === count( $GLOBALS['TUTOR']->do_enroll_calls ), 'hook: a normal pending->paid enrolls the children' );
+$GLOBALS['TUTOR'] = new Fake_Tutor(); $GLOBALS['TUTOR']->fail = true;
+TR_Online::on_invoice_paid( 900, 'pending' );
+check( isset( TR_Online::failures()[900] ), 'hook: do_enroll failing leaves an admin-visible failure' );
+$GLOBALS['FAMILY']->family_type = 'programme';
+$GLOBALS['TUTOR'] = new Fake_Tutor();
+TR_Online::on_invoice_paid( 900, 'pending' );
+check( empty( $GLOBALS['TUTOR']->do_enroll_calls ), 'hook: a payment on a programme/camp family does nothing at all' );
+$GLOBALS['FAMILY']->family_type = 'online';
+
+// The payment hook is fired by TR_Invoices::mark_paid itself — so admin "Record payment" and the webhook both enroll.
+reset_world();
+$GLOBALS['INVOICE'] = (object) [ 'id' => 901, 'family_id' => 60, 'status' => 'pending', 'amount' => '100.00' ];
+wpdb()->rows_affected = 1;
+TR_Invoices::mark_paid( 901, [ 'payment_method' => 'cash' ] );
+check( [ [ 901, 'pending' ] ] === ( $GLOBALS['HOOKS']['tr_invoice_paid'] ?? [] ), 'mark_paid: fires tr_invoice_paid once, with the previous status' );
+$GLOBALS['INVOICE']->status = 'paid';
+$GLOBALS['HOOKS'] = [];
+TR_Invoices::mark_paid( 901, [] );
+check( empty( $GLOBALS['HOOKS']['tr_invoice_paid'] ?? [] ), 'mark_paid: already paid => no second event (webhook replay)' );
+$GLOBALS['INVOICE']->status = 'waived';
+TR_Invoices::mark_paid( 901, [] );
+check( [ [ 901, 'waived' ] ] === ( $GLOBALS['HOOKS']['tr_invoice_paid'] ?? [] ), 'mark_paid: previous status waived is passed along, so the listener can refuse it' );
+
+// ============================================================================
+// 8. Parent dashboard: reset a child's password (ownership rules)
+// ============================================================================
+$src = file_get_contents( __DIR__ . '/../includes/class-tr-online.php' );
+check( false !== strpos( $src, 'TR_Families::get_by_user( get_current_user_id() )' ) && false !== strpos( $src, '(int) $student->family_id !== (int) $family->id' ), 'reset: the family comes from the signed-in user and the child must belong to it' );
+check( false !== strpos( $src, 'META_CHILD_FAMILY, true ) !== (int) $family->id' ), 'reset: the account must be a child account of THIS family' );
+check( 1 === preg_match( '/wp_set_password\( \$password, \$child->ID \);/', $src ) && 0 === preg_match( '/TR_Logger::[a-z]+\([^;]*\$password/s', $src ), 'reset: sets the password via wp_set_password (no email) and never logs it' );
+check( 0 === preg_match( '/(set_transient|update_option|update_user_meta)\([^;]*\$password/s', $src ), 'reset: the new password is never persisted — it exists only for that response' );
+
+// ============================================================================
+// 9. Settings: the checkbox saves, on its own option
+// ============================================================================
+require_once __DIR__ . '/../includes/admin/class-tr-settings-page.php';
+$GLOBALS['IS_ADMIN'] = true;
+$post_online = static function ( array $post ): array {
+	$GLOBALS['LOG'] = [];
+	$_POST = array_merge( [ 'tr_online_settings_nonce' => 'good-nonce', 'online_registration_page_id' => '20600', 'online_notify_email' => 'info.tangnest@gmail.com', 'online_consent_text' => '' ], $post );
+	try { TR_Settings_Page::maybe_handle_submit(); } catch ( RedirectCalled $e ) {}
+	$_POST = [];
+	return $GLOBALS['OPTIONS'][ TR_Online::OPTION ];
+};
+$saved = $post_online( [ 'online_registration_enabled' => '1' ] );
+check( true === $saved['enabled'] && 20600 === $saved['page_id'], 'settings: ticked box saves enabled => true' );
+$saved = $post_online( [ 'online_registration_enabled' => '0' ] );
+check( false === $saved['enabled'], 'settings: unticked box (hidden 0) saves enabled => false' );
+$saved = $post_online( [] );
+check( false === $saved['enabled'] && false === ( end( $GLOBALS['LOG'] )[2]['field_present'] ?? null ), 'settings: field absent saves false and the log says the field never arrived' );
+$saved = $post_online( [ 'online_registration_enabled' => '1' ] );
+check( true === $saved['enabled'] && true === ( end( $GLOBALS['LOG'] )[2]['field_present'] ?? null ) && '1' === ( end( $GLOBALS['LOG'] )[2]['raw_value'] ?? null ), 'settings: ticking again turns it on; the log records field_present and the raw value' );
+check( ! isset( $GLOBALS['OPTIONS'][ TR_Camp_Registration::OPTION ] ), 'settings: the camp form\'s option is never touched' );
+$GLOBALS['OPTIONS'][ TR_Online::OPTION ] = [ 'enabled' => true, 'consent_text' => '' ];
+check( TR_Online::default_consent_text() === TR_Online::settings()['consent_text'], 'settings: blank consent text falls back to the default' );
+$GLOBALS['OPTIONS'][ TR_Online::OPTION ] = [ 'enabled' => true, 'consent_text' => 'My own words.' ];
+check( 'My own words.' === TR_Online::settings()['consent_text'], 'settings: the consent wording is editable' );
+$settings_src = file_get_contents( __DIR__ . '/../includes/admin/class-tr-settings-page.php' );
+check( 1 === preg_match( '/<input type="hidden" name="online_registration_enabled" value="0">\s*<input type="checkbox" name="online_registration_enabled" value="1"/', $settings_src ), 'settings: rendered input name matches the key the handler reads, hidden 0 first' );
+
+// ============================================================================
+// 10. The submit handler: off switch, honeypot, rate limit; and the form
+// ============================================================================
+function post_online( array $o = [], ?string $token = null ): array {
+	$_SERVER['REQUEST_METHOD'] = 'POST';
+	$_SERVER['REMOTE_ADDR']    = $o['__ip'] ?? '203.0.113.9';
+	unset( $o['__ip'] );
+	$_POST = array_merge( [
+		'tr_online_register' => '1', 'tr_online_nonce' => 'good-nonce', 'tr_online_ts' => $token ?? TR_Camp_Registration::make_time_token( time() - 30 ),
+		'first_name' => 'Ada', 'last_name' => 'Lovelace', 'email' => 'new@example.com', 'phone' => '+250788123456', 'package_id' => 41, 'consent' => '1',
+		'children' => [ [ 'first_name' => 'Byron', 'last_name' => 'Lovelace', 'email' => '' ] ],
+	], $o );
+	try { ( new TR_Online_Registration() )->maybe_handle_submit(); return [ 'result' => 'returned' ]; }
+	catch ( RedirectCalled $r ) { return [ 'result' => 'redirect', 'url' => $r->url ]; }
+	catch ( DieCalled $d ) { return [ 'result' => 'die' ]; }
+}
+$GLOBALS['TEST_ROW_FN']     = static function ( $sql ) {
+	if ( false !== strpos( $sql, 'wp_tr_families' ) ) { return (object) [ 'id' => 1, 'family_type' => 'online', 'parent_user_id' => $GLOBALS['LAST_INSERTED_USER'] ?? 100, 'billing_day' => null, 'package_id' => 41 ]; }
+	return online_pkg();
+};
+$GLOBALS['TEST_RESULTS_FN'] = static fn( $sql ) => [ online_pkg() ];
+
+reset_world();
+$GLOBALS['OPTIONS'][ TR_Online::OPTION ] = [ 'enabled' => false ];
+$r = post_online();
+check( 'die' === $r['result'] && empty( $GLOBALS['CALLS']['wp_insert_user'] ), 'handler: disabled => refused, nothing written' );
+$GLOBALS['OPTIONS'][ TR_Online::OPTION ] = [ 'enabled' => true, 'page_id' => 12 ];
+reset_world();
+$r = post_online( [ 'company_website' => 'http://spam.example' ] );
+check( 'redirect' === $r['result'] && false !== strpos( $r['url'], 'tr_online_received' ) && empty( $GLOBALS['CALLS']['wp_insert_user'] ), 'handler: honeypot => silent "received" redirect, nothing written' );
+reset_world();
+$r = post_online( [], TR_Camp_Registration::make_time_token( time() - 1 ) );
+check( 'redirect' === $r['result'] && empty( $GLOBALS['CALLS']['wp_insert_user'] ), 'handler: a form submitted in under 3 seconds is silently discarded' );
+reset_world();
+$r = post_online( [ 'tr_online_nonce' => 'bad' ] );
+check( 'returned' === $r['result'] && empty( $GLOBALS['CALLS']['wp_insert_user'] ), 'handler: a bad nonce is refused' );
+reset_world();
+$r = post_online( [ 'children' => kids( 5 ), '__ip' => '198.51.100.1' ] );
+check( 'returned' === $r['result'] && empty( $GLOBALS['CALLS']['wp_insert_user'] ) && ! wpdb()->sql_matching( 'INSERT' ), 'handler: 5 children => rejected, nothing written' );
+reset_world();
+$r = post_online( [ 'email' => 'taken@example.com', '__ip' => '198.51.100.2' ] );
+check( 'returned' === $r['result'] && empty( $GLOBALS['CALLS']['wp_insert_user'] ), 'handler: a repeat parent email => rejected, nothing written' );
+$ok = null;
+reset_world();
+$results = [];
+for ( $i = 0; $i < 7; $i++ ) { $results[] = post_online( [ '__ip' => '198.51.100.77', 'email' => "p{$i}@example.com" ] )['result']; } // the rate-limit bucket must persist between these
+check( [ 'redirect', 'redirect', 'redirect', 'redirect', 'redirect', 'returned', 'returned' ] === $results, 'handler: 5 accepted from one IP in an hour, the 6th and 7th refused (rate limit)' );
+reset_world();
+$r = post_online( [ '__ip' => '198.51.100.88' ] );
+check( 'redirect' === $r['result'] && 'http://example.test/dashboard/' === $r['url'], 'handler: success redirects to the parent dashboard' );
+
+$GLOBALS['IS_ADMIN'] = false; $_GET = [];
+$prop = new ReflectionProperty( TR_Online_Registration::class, 'state' ); $prop->setAccessible( true ); $prop->setValue( null, [] );
+$GLOBALS['OPTIONS'][ TR_Online::OPTION ] = [ 'enabled' => true, 'page_id' => 12 ];
+$html = ( new TR_Online_Registration() )->render_shortcode();
+check( false !== strpos( $html, 'Register for an online course' ) && false !== strpos( $html, 'name="consent"' ) && false !== strpos( $html, 'name="children[0][email]"' ), 'form: heading, consent box and the optional child email field render' );
+check( false === strpos( $html, 'name="amount"' ) && false === strpos( $html, 'name="price"' ), 'form: there is no amount field to tamper with' );
+check( false !== strpos( $html, 'data-max="4"' ), 'form: the child-row limit shown to the browser is 4' );
+check( false !== strpos( $html, 'name="tr_online_nonce"' ) && false !== strpos( $html, 'name="tr_online_ts"' ) && false !== strpos( $html, 'name="company_website"' ), 'form: nonce, time token and honeypot present' );
+$GLOBALS['OPTIONS'][ TR_Online::OPTION ] = [ 'enabled' => false ];
+check( false !== strpos( ( new TR_Online_Registration() )->render_shortcode(), 'Registration is not open at the moment.' ), 'form: disabled => a plain closed message, never blank' );
+
+// The camp form's own behaviour is unchanged by all of this.
+check( 8 === TR_Programs::REGISTRATION_MAX_CHILDREN && 4 === TR_Online::MAX_CHILDREN, 'camp form: still limited by its own constant (8); online uses its own (4)' );
+
+echo "\n" . ( $failures > 0 ? "{$failures} failure(s).\n" : "All tests passed.\n" );
+exit( $failures > 0 ? 1 : 0 );

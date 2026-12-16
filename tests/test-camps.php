@@ -296,7 +296,7 @@ check( false !== strpos( wpdb()->queries[0], "'programme'" ), 'insert(): an unkn
 
 wpdb()->reset();
 TR_Families::update( 5, [ 'monthly_amount' => 90000, 'package_id' => 31, 'billing_day' => 0, 'status' => 'active' ] );
-check( false !== strpos( wpdb()->queries[0], "billing_day = CASE WHEN family_type = 'camp' THEN NULL ELSE 0 END" ), 'update(): a camp family\'s billing_day can never be overwritten with a number' );
+check( false !== strpos( wpdb()->queries[0], "billing_day = CASE WHEN family_type IN ('camp', 'online') THEN NULL ELSE 0 END" ), 'update(): a camp or online family\'s billing_day can never be overwritten with a number' );
 check( false === strpos( wpdb()->queries[0], 'SET family_type' ) && false === strpos( wpdb()->queries[0], ', family_type =' ), 'update(): never changes family_type' );
 
 // months_paid / anchor logic never touches a camp family.

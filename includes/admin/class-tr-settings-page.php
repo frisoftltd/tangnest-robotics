@@ -13,6 +13,7 @@ class TR_Settings_Page {
 	const REMINDERS_NONCE  = 'tr_reminders_save';
 	const IREMBOPAY_NONCE  = 'tr_irembopay_save';
 	const CAMP_NONCE       = 'tr_camp_settings_save';
+	const ONLINE_NONCE     = 'tr_online_settings_save';
 
 	public static function maybe_handle_submit(): void {
 		if ( isset( $_POST['tr_settings_nonce'] ) ) {
@@ -37,7 +38,47 @@ class TR_Settings_Page {
 
 		if ( isset( $_POST['tr_camp_settings_nonce'] ) ) {
 			self::handle_camp_settings_save();
+			return;
 		}
+
+		if ( isset( $_POST['tr_online_settings_nonce'] ) ) {
+			self::handle_online_settings_save();
+		}
+	}
+
+	/**
+	 * v0.13.0 — the online-course form's own settings (own option, own
+	 * nonce, nothing shared with the camp form). Same hidden-0 + checkbox-1
+	 * pattern, read with !empty(); the log line records field_present so a
+	 * missing field is visible in the log rather than guessed at.
+	 */
+	private static function handle_online_settings_save(): void {
+		check_admin_referer( self::ONLINE_NONCE, 'tr_online_settings_nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do that.', 'tangnest-robotics' ) );
+		}
+
+		$notify  = isset( $_POST['online_notify_email'] ) ? sanitize_email( wp_unslash( $_POST['online_notify_email'] ) ) : '';
+		$consent = isset( $_POST['online_consent_text'] ) ? sanitize_textarea_field( wp_unslash( $_POST['online_consent_text'] ) ) : '';
+		$enabled = ! empty( $_POST['online_registration_enabled'] ) && '0' !== (string) $_POST['online_registration_enabled'];
+
+		update_option( TR_Online::OPTION, [
+			'enabled'      => $enabled,
+			'page_id'      => isset( $_POST['online_registration_page_id'] ) ? absint( $_POST['online_registration_page_id'] ) : 0,
+			'notify_email' => is_email( $notify ) ? $notify : '',
+			'consent_text' => $consent,
+		], false );
+
+		TR_Logger::info( 'Online registration settings saved', [
+			'enabled'       => $enabled,
+			'field_present' => isset( $_POST['online_registration_enabled'] ),
+			'raw_value'     => isset( $_POST['online_registration_enabled'] ) ? (string) $_POST['online_registration_enabled'] : null,
+			'by'            => wp_get_current_user()->user_login,
+		] );
+
+		wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE, 'online_updated' => 1 ], admin_url( 'admin.php' ) ) );
+		exit;
 	}
 
 	/**
@@ -375,6 +416,61 @@ class TR_Settings_Page {
 					</tr>
 				</table>
 				<?php submit_button( __( 'Save Camp Settings', 'tangnest-robotics' ) ); ?>
+			</form>
+
+			<hr>
+
+			<?php $online_settings = TR_Online::settings(); ?>
+			<h2><?php esc_html_e( 'Online course registration', 'tangnest-robotics' ); ?></h2>
+			<?php if ( isset( $_GET['online_updated'] ) ) : ?>
+				<div class="notice notice-success inline"><p><?php echo esc_html( $online_settings['enabled'] ? __( 'Online registration settings saved — registration is ON.', 'tangnest-robotics' ) : __( 'Online registration settings saved — registration is OFF.', 'tangnest-robotics' ) ); ?></p></div>
+			<?php endif; ?>
+			<form method="post">
+				<?php wp_nonce_field( self::ONLINE_NONCE, 'tr_online_settings_nonce' ); ?>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th><?php esc_html_e( 'Enable online registration', 'tangnest-robotics' ); ?></th>
+						<td>
+							<label>
+								<input type="hidden" name="online_registration_enabled" value="0">
+								<input type="checkbox" name="online_registration_enabled" value="1" <?php checked( $online_settings['enabled'] ); ?>>
+								<?php esc_html_e( 'Let parents register their children for an online course from the public form', 'tangnest-robotics' ); ?>
+							</label>
+							<p class="description"><?php esc_html_e( 'Off by default. This form creates real user accounts — a parent and up to four children — for anyone who submits it. While off, the [tangnest_course_registration] shortcode shows nothing and submissions are refused.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th><label for="tr-online-page"><?php esc_html_e( 'Registration page', 'tangnest-robotics' ); ?></label></th>
+						<td>
+							<?php
+							wp_dropdown_pages( [
+								'name'              => 'online_registration_page_id',
+								'id'                => 'tr-online-page',
+								'selected'          => $online_settings['page_id'],
+								'show_option_none'  => __( '— Select page —', 'tangnest-robotics' ),
+								'option_none_value' => 0,
+								'post_status'       => 'publish',
+							] );
+							?>
+							<p class="description"><?php esc_html_e( 'The page containing the [tangnest_course_registration] shortcode.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th><label for="tr-online-notify"><?php esc_html_e( 'Notify on registration', 'tangnest-robotics' ); ?></label></th>
+						<td>
+							<input type="email" id="tr-online-notify" name="online_notify_email" class="regular-text" placeholder="<?php echo esc_attr( (string) get_option( 'admin_email' ) ); ?>" value="<?php echo esc_attr( $online_settings['notify_email'] ); ?>">
+							<p class="description"><?php esc_html_e( 'Who is emailed about each new registration. Leave blank to use the site admin email.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th><label for="tr-online-consent"><?php esc_html_e( 'Parental consent wording', 'tangnest-robotics' ); ?></label></th>
+						<td>
+							<textarea id="tr-online-consent" name="online_consent_text" rows="4" class="large-text"><?php echo esc_textarea( $online_settings['consent_text'] ); ?></textarea>
+							<p class="description"><?php esc_html_e( 'Shown beside the consent tickbox on the form. Have the final wording confirmed by whoever advises Tangnest on data protection (children\'s data). Clear the box to go back to the default text.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+				</table>
+				<?php submit_button( __( 'Save Online Settings', 'tangnest-robotics' ) ); ?>
 			</form>
 
 			<hr>
