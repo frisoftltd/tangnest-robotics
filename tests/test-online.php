@@ -756,6 +756,26 @@ check( empty( $r['errors'] ) && empty( $GLOBALS['TUTOR']->do_enroll_calls ) && '
 check( false !== strpos( wpdb()->sql_matching( 'INSERT INTO wp_tr_invoices' )[0], "'" . current_time( 'Y-m-d' ) . "'" ), 'regression: a no-trial invoice is still due today' );
 check( ! array_filter( $GLOBALS['CALLS']['mail'] ?? [], static fn( $m ) => false !== strpos( $m[1], 'free trial' ) ), 'regression: no trial email for a no-trial registration' );
 
+// pay-first fallback: no "trial started" email, a clear message on the dashboard
+reset_world();
+$GLOBALS['FAM']->trial_status = 'none';
+$GLOBALS['TUTOR'] = new Tutor2();
+$GLOBALS['TEST_ROW_FN'] = static function ( $sql ) {
+	if ( false !== strpos( $sql, 'wp_tr_families' ) ) { $f = $GLOBALS['FAM']; $f->parent_user_id = 100; return $f; }
+	return online_pkg( [ 'trial_days' => 8 ] );
+};
+$GLOBALS['TEST_RESULTS_FN'] = static fn( $sql ) => false !== strpos( $sql, 'wp_tr_invoices' ) ? [ $GLOBALS['INVOICE'] ] : [ online_pkg( [ 'trial_days' => 8 ] ) ];
+$GLOBALS['TV'] = [ 'phone_used' => 1 ];
+$r = TR_Online_Registration::process( good( [ 'trial_terms' => true ] ) );
+check( empty( $r['errors'] ) && empty( $GLOBALS['TUTOR']->do_enroll_calls ) && 'none' === $GLOBALS['FAM']->trial_status, 'fallback: repeat phone => registered pay-first, nobody enrolled' );
+check( ! array_filter( $GLOBALS['CALLS']['mail'] ?? [], static fn( $m ) => false !== strpos( $m[1], 'free trial' ) ), 'fallback: no "trial started" email' );
+check( 'phone' === ( $GLOBALS['USERMETA'][100][ TR_Online_Trials::META_DECLINED ] ?? '' ), 'fallback: the refusal reason is remembered for the dashboard' );
+$GLOBALS['TV'] = [];
+fam_reset( [ 'trial_status' => 'none' ] );
+$GLOBALS['USERMETA'][100][ TR_Online_Trials::META_DECLINED ] = 'phone';
+ob_start(); TR_Online_Trials::render_banner( $GLOBALS['FAM'] ); $b = ob_get_clean();
+check( false !== strpos( $b, 'already used a free trial' ) && false !== strpos( $b, 'as soon as your payment is confirmed' ), 'fallback: the dashboard says plainly that the trial is not available and why' );
+
 // ---- the daily job ---------------------------------------------------------
 $GLOBALS['TEST_ROW_FN'] = static function ( $sql ) {
 	if ( false !== strpos( $sql, 'wp_tr_invoices' ) ) { return $GLOBALS['INVOICE']; }

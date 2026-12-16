@@ -323,7 +323,8 @@ Set **Free trial (days)** on a package (Robotics → Packages → edit; blank or
 ### v0.14.0
 
 - New: **free trial for online courses.** Set the trial length per package; children are enrolled at registration, the invoice is due on the last trial day, parents are reminded, and access is paused (never deleted) if it is not paid by the end of the trial plus grace. Paying at any time converts the trial and restores access. The form stays **disabled until enabled in Settings**, and a package with no trial works exactly as before.
-- New: `wp tangnest online-trials-run [--now=…]`; Extend / End trial now on the Online screen; trial counts in `wp tangnest status`.
+- New: a separate, required **trial terms tickbox** on the form (wording editable in Settings; the form says "Free for N days, then X RWF. Access stops if the invoice is not paid by <date>"), a **daily reminder and suspension job**, and `wp tangnest online-trials-run [--now=YYYY-MM-DD]` to run it by hand or from a server cron.
+- New: the **Online screen** shows trial status, end date and days left, with **Extend** and **End trial now**; `wp tangnest status` shows trial counts. A repeat phone number, a full trial limit or a full course registers as pay-first, with a message on the dashboard and no trial email.
 - DB 0.14.0 (via `maybe_upgrade()`): `wp_tr_programs.trial_days`; `wp_tr_families.trial_status`, `trial_days`, `trial_ends_at`, `trial_phone` and two reminder flags.
 - Changed: the release zip no longer contains `tests/`.
 
