@@ -396,13 +396,16 @@ class TR_Online {
 		if ( null === $invoice ) {
 			return $fail( 'Invoice not found.' );
 		}
-		if ( 'paid' !== $invoice->status ) {
-			return $fail( sprintf( 'Invoice is %s, not paid — nothing to enroll.', $invoice->status ) );
-		}
-
 		$family = TR_Families::get( (int) $invoice->family_id );
 		if ( null === $family || ! TR_Families::is_online( $family ) ) {
 			return $fail( 'Invoice does not belong to an online-course family.' );
+		}
+
+		// Paid, or a RUNNING trial whose invoice is still open (its children are meant to have access).
+		// Waived, cancelled and a suspended trial stay refused.
+		$running_trial = TR_Online_Trials::STATUS_ACTIVE === TR_Online_Trials::status( $family ) && in_array( $invoice->status, [ 'pending', 'overdue' ], true );
+		if ( 'paid' !== $invoice->status && ! $running_trial ) {
+			return $fail( sprintf( 'Invoice is %s, not paid and not a running trial — nothing to enroll.', $invoice->status ) );
 		}
 
 		$package   = ! empty( $family->package_id ) ? TR_Programs::get( (int) $family->package_id ) : null;
@@ -453,22 +456,51 @@ class TR_Online {
 	 * @return string 'already' | 'restored' | 'enrolled' | 'failed'
 	 */
 	public static function ensure_course_access( int $course_id, int $user_id, int $anchor_invoice_id ): string {
-		$tutor = tutor_utils();
+		try {
+			$tutor = tutor_utils();
 
-		if ( $tutor->is_enrolled( $course_id, $user_id ) ) {
-			return 'already';
+			if ( $tutor->is_enrolled( $course_id, $user_id ) ) {
+				return 'already';
+			}
+
+			// An enrollment that exists but is not COMPLETED (a suspended trial's
+			// 'cancelled' row, or a 'pending' one left by an earlier failed run)
+			// is approved in place. do_enroll() would insert a second row.
+			$existing = $tutor->is_enrolled( $course_id, $user_id, false );
+			if ( is_object( $existing ) && ! empty( $existing->ID ) ) {
+				$tutor->update_enrollments( 'completed', [ (int) $existing->ID ] );
+
+				return $tutor->is_enrolled( $course_id, $user_id ) ? 'restored' : 'failed';
+			}
+
+			// The order id is 0 ON PURPOSE. Tutor treats a non-zero $order_id as an
+			// order of its monetization engine: with monetize_by = wc it calls
+			// wc_get_order( $order_id )->update_meta_data(), and our invoice id is
+			// not a WooCommerce order (wc_get_order() returns false => fatal "on
+			// bool" after the row was inserted; worse, an id that DID match a real
+			// order would stamp it). Our invoice is linked through user meta instead.
+			//
+			// $fire_hook stays true: Tutor Pro's bookkeeping hangs off Tutor's
+			// enrollment hooks. Its emails to a placeholder address are dropped by
+			// filter_pre_wp_mail().
+			$enrollment_id = (int) $tutor->do_enroll( $course_id, 0, $user_id );
+			if ( $enrollment_id <= 0 ) {
+				return 'failed';
+			}
+
+			// A PAID Tutor course makes do_enroll() create the row as 'pending',
+			// which Tutor does not treat as enrolled. Approve it, then CHECK.
+			if ( ! $tutor->is_enrolled( $course_id, $user_id ) ) {
+				$tutor->update_enrollments( 'completed', [ $enrollment_id ] );
+			}
+
+			return $tutor->is_enrolled( $course_id, $user_id ) ? 'enrolled' : 'failed';
+		} catch ( \Throwable $e ) {
+			// One child's error must never stop the others.
+			TR_Logger::error( 'Online enrollment: Tutor call threw', [ 'user_id' => $user_id, 'course_id' => $course_id, 'invoice_id' => $anchor_invoice_id, 'reason' => $e->getMessage() ] );
+
+			return 'failed';
 		}
-
-		$existing = $tutor->is_enrolled( $course_id, $user_id, false );
-		if ( is_object( $existing ) && ! empty( $existing->ID ) ) {
-			$tutor->update_enrollments( 'completed', [ (int) $existing->ID ] );
-			return 'restored';
-		}
-
-		// $fire_hook stays true: Tutor Pro's bookkeeping (e.g. enrollment
-		// expiry) hangs off tutor_after_enrolled. Its emails to a
-		// placeholder address are dropped by filter_pre_wp_mail().
-		return $tutor->do_enroll( $course_id, $anchor_invoice_id, $user_id ) ? 'enrolled' : 'failed';
 	}
 
 	private static function enroll_family( object $family, int $course_id, int $invoice_id, string $source ): array {
@@ -603,6 +635,65 @@ class TR_Online {
 		return false;
 	}
 
+	/**
+	 * Permanently removes a child's Tutor enrollment row(s), whatever their
+	 * status (a 'pending' one included) — used only by the family delete tool.
+	 * Looks the row up through Tutor's own is_enrolled( …, false ) (any status)
+	 * and deletes it with wp_delete_post(); no raw SQL.
+	 */
+	public static function delete_child_enrollments( object $family, int $user_id ): int {
+		if ( ! self::tutor_available() || $user_id <= 0 || empty( $family->package_id ) ) {
+			return 0;
+		}
+
+		$package   = TR_Programs::get( (int) $family->package_id );
+		$course_id = $package ? (int) ( $package->tutor_course_id ?? 0 ) : 0;
+		$deleted   = 0;
+
+		// A few rounds: a user should have one row per course, but never leave one behind.
+		for ( $i = 0; $i < 5 && $course_id > 0; $i++ ) {
+			$row = tutor_utils()->is_enrolled( $course_id, $user_id, false );
+			if ( ! is_object( $row ) || empty( $row->ID ) || ! wp_delete_post( (int) $row->ID, true ) ) {
+				break;
+			}
+			$deleted++;
+			do_action( 'tutor_after_enrollment_deleted', $course_id, $user_id );
+		}
+
+		if ( $deleted > 0 ) {
+			TR_Logger::info( 'Online family delete: Tutor enrollment removed', [ 'family_id' => (int) $family->id, 'user_id' => $user_id, 'course_id' => $course_id, 'rows' => $deleted ] );
+		}
+
+		return $deleted;
+	}
+
+	/** True when an enrollment failure is recorded for this family's invoice — access was NOT granted. */
+	public static function enrollment_failed( int $family_id ): bool {
+		$invoice = TR_Camps::invoice_for_family( $family_id );
+
+		return null !== $invoice && isset( self::failures()[ (int) $invoice->id ] );
+	}
+
+	/**
+	 * The real enrollment state of one online family, for the Online screen:
+	 * 'failed' | 'suspended' | 'enrolled' | 'waiting' (nothing owed to the
+	 * parent yet: pay-first and unpaid) | 'not_enrolled'.
+	 */
+	public static function enrollment_state( object $family, ?object $invoice ): string {
+		if ( self::enrollment_failed( (int) $family->id ) ) {
+			return 'failed';
+		}
+		if ( TR_Online_Trials::STATUS_SUSPENDED === TR_Online_Trials::status( $family ) ) {
+			return 'suspended';
+		}
+		if ( self::has_enrolled_children( (int) $family->id ) ) {
+			return 'enrolled';
+		}
+		$trial_open = TR_Online_Trials::STATUS_ACTIVE === TR_Online_Trials::status( $family );
+
+		return ( $invoice && 'paid' === $invoice->status ) || $trial_open ? 'not_enrolled' : 'waiting';
+	}
+
 	// -------------------------------------------------- parent dashboard panel
 
 	public static function maybe_handle_password_reset(): void {
@@ -653,7 +744,8 @@ class TR_Online {
 
 		TR_Online_Trials::render_banner( $family );
 		// A running trial is open too — the pay-first wording below would be wrong for it.
-		$paid = $paid || TR_Online_Trials::STATUS_ACTIVE === TR_Online_Trials::status( $family );
+		// But never promise access we have not actually granted.
+		$paid = ( $paid || TR_Online_Trials::STATUS_ACTIVE === TR_Online_Trials::status( $family ) ) && ! self::enrollment_failed( (int) $family->id );
 
 		foreach ( $students as $student ) {
 			if ( ! empty( $student->wp_user_id ) ) {

@@ -574,8 +574,9 @@ class TR_Online_Registration {
 			try {
 				TR_Family_Events::record( $family_id, 'online_trial_started', sprintf( /* translators: 1: days, 2: end date */ __( 'Free trial started — %1$d days, ends %2$s', 'tangnest-robotics' ), (int) $clean['trial']['days'], $clean['trial']['end_date'] ) );
 				// Enrolled now, unpaid — the one deliberate exception to "enroll only when paid".
-				TR_Online::enroll_trial( $family_id );
-				$trial_family = TR_Families::get( $family_id );
+				$enrolled = TR_Online::enroll_trial( $family_id );
+				// Only a fully successful enrollment may be announced to the parent.
+				$trial_family = ! empty( $enrolled['ok'] ) ? TR_Families::get( $family_id ) : null;
 			} catch ( Throwable $e ) {
 				TR_Logger::error( 'Online trial: enrollment at registration failed', [ 'family_id' => $family_id, 'reason' => $e->getMessage() ] );
 			}
@@ -587,7 +588,7 @@ class TR_Online_Registration {
 		try {
 			if ( $user ) {
 				TR_Notifications::maybe_send_welcome_email( (int) $user_id, $family_id );
-				self::send_credentials_email( $user, $package, $credentials, ! empty( $clean['trial'] ) ? (string) $clean['trial']['end_date'] : '' );
+				self::send_credentials_email( $user, $package, $credentials, $trial_family ? (string) $clean['trial']['end_date'] : '', ! empty( $clean['trial'] ) && ! $trial_family );
 				if ( $trial_family ) {
 					TR_Online_Trials::send_started_email( $trial_family, TR_Invoices::get( $invoice_id ), (string) $package->name );
 				}
@@ -627,7 +628,7 @@ class TR_Online_Registration {
 	 * email to the PARENT. Every value is escaped; nothing here is logged
 	 * (TR_Notifications::send() logs recipient and subject only).
 	 */
-	private static function send_credentials_email( WP_User $parent, object $package, array $credentials, string $trial_end = '' ): void {
+	private static function send_credentials_email( WP_User $parent, object $package, array $credentials, string $trial_end = '', bool $access_pending = false ): void {
 		$course_id = (int) ( $package->tutor_course_id ?? 0 );
 		$link      = $course_id > 0 && get_permalink( $course_id ) ? wp_login_url( get_permalink( $course_id ) ) : wp_login_url();
 
@@ -641,9 +642,13 @@ class TR_Online_Registration {
 		$body  = '<p>' . sprintf( /* translators: %s: parent name */ esc_html__( 'Hello %s,', 'tangnest-robotics' ), esc_html( $parent->display_name ) ) . '</p>';
 		$body .= '<p>' . sprintf( /* translators: %s: course name */ esc_html__( 'Your children\'s learning accounts for %s are ready.', 'tangnest-robotics' ), '<strong>' . esc_html( $package->name ) . '</strong>' ) . '</p>';
 		$body .= '<table role="presentation" cellspacing="0" cellpadding="0" style="margin:12px 0;"><tr><th align="left" style="padding:6px 12px 6px 0;">' . esc_html__( 'Child', 'tangnest-robotics' ) . '</th><th align="left" style="padding:6px 12px 6px 0;">' . esc_html__( 'Username', 'tangnest-robotics' ) . '</th><th align="left" style="padding:6px 0;">' . esc_html__( 'Password', 'tangnest-robotics' ) . '</th></tr>' . $rows . '</table>';
-		$open_line = '' !== $trial_end
+		if ( $access_pending ) {
+			$open_line = esc_html__( 'We could not open the course for your children automatically. Tangnest has been told and will fix this — you do not need to do anything, and your free trial dates have not changed. Each child signs in here once it is open:', 'tangnest-robotics' );
+		} else {
+			$open_line = '' !== $trial_end
 			? sprintf( /* translators: %s: trial end date */ esc_html__( 'The course is open now — the free trial runs until %s. Each child signs in here:', 'tangnest-robotics' ), esc_html( TR_Online_Trials::format_date( $trial_end ) ) )
 			: esc_html__( 'The course opens as soon as your payment is confirmed — pay from your parent dashboard. Then each child signs in here:', 'tangnest-robotics' );
+		}
 		$body .= '<p>' . $open_line . ' <a href="' . esc_url( $link ) . '">' . esc_html__( 'Open the course', 'tangnest-robotics' ) . '</a></p>';
 		$body .= '<p>' . esc_html__( 'Please keep this email safe — we do not store the passwords and will not send them again. If one is lost, you can get a new password for each child from your parent dashboard.', 'tangnest-robotics' ) . '</p>';
 

@@ -320,6 +320,16 @@ Set **Free trial (days)** on a package (Robotics → Packages → edit; blank or
 
 ## Changelog
 
+### v0.14.1
+
+- **Fix: online-course enrollment failed on the live site** (children registered, nobody got access). The plugin passed its own invoice number to Tutor as the "order id". Because Tutor here sells through WooCommerce, Tutor looked that number up as a WooCommerce order, found none, and crashed after creating the child's enrollment as *pending*. The order id is now `0`, and the enrollment is checked afterwards: a *pending* or *cancelled* enrollment is approved in place, and an enrollment only counts once Tutor reports it as completed. This affected both the free-trial path and enrollment-on-payment.
+- **One child failing no longer stops the others**; each child's result is logged.
+- **No false promises:** if enrollment fails, the Online screen shows "Enrollment failed — access NOT granted", the parent dashboard says access is not open yet (not "N days left"), no "trial started" email goes out, the welcome email does not say the course is open, and the trial dates are unchanged.
+- **Re-run enrollment** (Online screen and `wp tangnest online-enroll`) now repairs a running trial whose invoice is still unpaid: pending enrollments are approved, missing ones created, completed ones left alone. Waived, cancelled and suspended families are still refused.
+- The Online screen's Enrollment column shows the real state (enrolled / not enrolled / failed / suspended) and its intro no longer says children are enrolled only on payment.
+- **Deleting an online family now also removes its children's Tutor enrollments**, whatever their status.
+- No schema change (DB stays 0.14.0). The online form stays disabled until enabled in Settings.
+
 ### v0.14.0
 
 - New: **free trial for online courses.** Set the trial length per package; children are enrolled at registration, the invoice is due on the last trial day, parents are reminded, and access is paused (never deleted) if it is not paid by the end of the trial plus grace. Paying at any time converts the trial and restores access. The form stays **disabled until enabled in Settings**, and a package with no trial works exactly as before.

@@ -423,7 +423,7 @@ if ( ! function_exists( 'tutor_utils' ) ) { function tutor_utils() { return $GLO
 
 $res = TR_Online::enroll_for_invoice( 900, 'payment' );
 check( true === $res['ok'] && 2 === $res['enrolled'] && 0 === $res['already'], 'enroll: both children enrolled' );
-check( [ [ 9001, 900, 201, true ], [ 9001, 900, 202, true ] ] === $GLOBALS['TUTOR']->do_enroll_calls, 'enroll: do_enroll( course, invoice id, child user ) with the hook left firing' );
+check( [ [ 9001, 0, 201, true ], [ 9001, 0, 202, true ] ] === $GLOBALS['TUTOR']->do_enroll_calls, 'enroll: do_enroll( course, 0, child user ) — never our invoice id as a Tutor order — with the hook left firing' );
 check( empty( TR_Online::failures() ), 'enroll: a clean run clears the failure' );
 check( 900 === $GLOBALS['USERMETA'][201][ TR_Online::META_ENROLLED_VIA ], 'enroll: each enrolled child is marked with the invoice' );
 $res = TR_Online::enroll_for_invoice( 900, 'payment' );
@@ -596,11 +596,22 @@ class Tutor2 {
 		if ( ! $r || ( $complete && 'completed' !== $r['status'] ) ) { return false; }
 		return (object) [ 'ID' => $r['id'] ];
 	}
+	/** Real Tutor 3.9.5 on this site: monetize_by = wc and a PAID course. */
+	public bool $paid_wc = false;
+	/** Users for whom Tutor blows up (any other error). */
+	public array $explode_for = [];
 	public function do_enroll( $c, $order, $u, $fire = true ) {
 		$this->do_enroll_calls[] = [ $c, $order, $u, $fire ];
+		if ( in_array( $u, $this->explode_for, true ) ) { throw new RuntimeException( 'Tutor exploded for user ' . $u ); }
 		if ( $r = $this->row( $c, $u ) and 'completed' === $r['status'] ) { return $r['id']; }
-		$id = $this->next++; $this->rows[ $c ][ $u ] = [ 'id' => $id, 'status' => 'completed' ]; // like Tutor: a cancelled one is NOT reused
+		// Tutor looks for a COMPLETED enrollment only, so a cancelled/pending one is NOT reused: a second row.
+		$id = $this->next++;
+		$this->rows[ $c ][ $u ] = [ 'id' => $id, 'status' => $this->paid_wc ? 'pending' : 'completed' ]; // a paid course => 'pending'
 		$this->all[] = $id;
+		if ( $this->paid_wc && $order ) {
+			// wc_get_order( $order ) is false for our invoice id; Tutor then calls ->update_meta_data() on it.
+			throw new Error( 'Call to a member function update_meta_data() on bool' );
+		}
 		return $id;
 	}
 	public array $all = [];
@@ -641,6 +652,7 @@ function fam_reset( array $o = [] ): void {
 	reset_world();
 	foreach ( [ 100, 201, 202 ] as $uid ) { $u = new WP_User(); $u->ID = $uid; $u->user_email = 100 === $uid ? 'ada@example.com' : "child-$uid@students.tangnest.invalid"; $u->display_name = 'Ada'; $GLOBALS['USERS'][ $uid ] = $u; }
 	$GLOBALS['OPTIONS'][ TR_Online::OPTION ] = [ 'enabled' => true, 'trial_grace_days' => 2, 'trial_reminder_days' => 3, 'max_active_trials' => 20 ];
+	unset( $GLOBALS['OPTIONS'][ TR_Online::FAILURES_OPTION ] ); // a clean slate: failures persist across tests otherwise
 }
 // The compare-and-set SQL the class issues, interpreted against $GLOBALS['FAM'].
 $GLOBALS['TEST_QUERY_FN'] = static function ( $sql, $db ) {
@@ -733,7 +745,7 @@ $r = TR_Online_Registration::process( good( [ 'trial_terms' => true ] ) );
 check( empty( $r['errors'] ) && 'active' === $GLOBALS['FAM']->trial_status && 8 === (int) $GLOBALS['FAM']->trial_days && '2026-12-24 23:59:59' === $GLOBALS['FAM']->trial_ends_at, 'trial register: family stamped active, trial_days stored on the family, ends 24 Dec' );
 check( '250788123456' === $GLOBALS['FAM']->trial_phone, 'trial register: the normalised phone is stored for the one-trial-per-phone rule' );
 check( false !== strpos( wpdb()->sql_matching( 'INSERT INTO wp_tr_invoices' )[0], "'2026-12-24'" ), 'trial register: the invoice is due on the last trial day' );
-check( [ [ 9001, 900, 101, true ], [ 9001, 900, 102, true ] ] === array_map( static fn( $c ) => [ $c[0], $GLOBALS['INVOICE']->id, $c[2], $c[3] ], $GLOBALS['TUTOR']->do_enroll_calls ), 'trial register: children enrolled at once through do_enroll with the hook left firing' );
+check( [ [ 9001, 0, 101, true ], [ 9001, 0, 102, true ] ] === $GLOBALS['TUTOR']->do_enroll_calls, 'trial register: children enrolled at once through do_enroll( course, 0, child ) with the hook left firing' );
 $mails = $GLOBALS['CALLS']['mail'] ?? [];
 $started = array_values( array_filter( $mails, static fn( $m ) => false !== strpos( $m[1], 'free trial has started' ) ) );
 check( 1 === count( $started ) && 'ada@example.com' === $started[0][0] && false !== strpos( $started[0][2], '24 December 2026' ), 'trial register: one "trial started" email to the parent with the end date' );
@@ -910,6 +922,134 @@ $gen = file_get_contents( __DIR__ . '/../includes/class-tr-invoices.php' );
 check( 1 === preg_match( '/function mark_overdue_due_before.*?family_id_in_type\( \'family_id\' \)/s', $gen ), 'overdue: the nightly overdue sweep is programme-scoped (an online invoice is never flagged by it)' );
 $rem = file_get_contents( __DIR__ . '/../includes/class-tr-reminder-scheduler.php' );
 check( false !== strpos( $rem, 'TR_Invoices::get_list(' ) && false !== strpos( $gen, "TR_Families::family_id_in_type( 'family_id', \$args['family_type'] ?? null )" ), 'overdue: programme reminders read get_list(), which defaults to programme families only' );
+
+
+// ============================================================================
+// 12. v0.14.1 — the enrollment call, against the REAL failure mode
+// ============================================================================
+// A paid Tutor course on a WooCommerce site: do_enroll() inserts a 'pending'
+// row, and a non-zero order id makes it call update_meta_data() on false.
+function live_tutor(): Tutor2 { $t = new Tutor2(); $t->paid_wc = true; return $t; }
+function kids_students( array $uids ): array { $o = []; foreach ( $uids as $i => $u ) { $o[] = (object) [ 'id' => $i + 1, 'family_id' => 60, 'wp_user_id' => $u, 'status' => 'active' ]; } return $o; }
+function live_state( array $o = [] ): void {
+	fam_reset( $o );
+	$GLOBALS['TUTOR'] = live_tutor();
+	$GLOBALS['STUDENTS'] = kids_students( [ 201, 202, 203 ] );
+	$u = new WP_User(); $u->ID = 203; $u->user_email = 'child-203@students.tangnest.invalid'; $GLOBALS['USERS'][203] = $u;
+	$GLOBALS['TEST_ROW_FN'] = static function ( $sql ) {
+		if ( false !== strpos( $sql, 'wp_tr_invoices' ) ) { return $GLOBALS['INVOICE']; }
+		if ( false !== strpos( $sql, 'wp_tr_families' ) ) { return $GLOBALS['FAM']; }
+		if ( false !== strpos( $sql, 'wp_tr_programs' ) ) { return online_pkg( [ 'trial_days' => 7 ] ); }
+		return null;
+	};
+	$GLOBALS['TEST_RESULTS_FN'] = static function ( $sql ) {
+		if ( false !== strpos( $sql, 'FROM wp_tr_families' ) ) { return 'active' === $GLOBALS['FAM']->trial_status ? [ $GLOBALS['FAM'] ] : []; }
+		if ( false !== strpos( $sql, 'wp_tr_invoices' ) ) { return [ $GLOBALS['INVOICE'] ]; }
+		if ( false !== strpos( $sql, 'wp_tr_students' ) ) { return $GLOBALS['STUDENTS']; }
+		return [];
+	};
+	$GLOBALS['TUTOR']->rows = []; // nothing enrolled yet
+}
+$statuses = static fn() => [ $GLOBALS['TUTOR']->status_of( 9001, 201 ), $GLOBALS['TUTOR']->status_of( 9001, 202 ), $GLOBALS['TUTOR']->status_of( 9001, 203 ) ];
+
+// trial at registration, paid WooCommerce course
+live_state();
+$res = TR_Online::enroll_trial( 60 );
+check( $res['ok'] && 3 === $res['enrolled'] && [ 'completed', 'completed', 'completed' ] === $statuses(), 'live mode, trial: all three children end up COMPLETED (not pending, not left half-done)' );
+check( 0 === array_sum( array_map( static fn( $c ) => (int) $c[1], $GLOBALS['TUTOR']->do_enroll_calls ) ), 'live mode, trial: our invoice id is never handed to Tutor as an order' );
+check( 3 === $GLOBALS['TUTOR']->count_records( 9001 ), 'live mode, trial: exactly one enrollment row per child' );
+
+// pay-first: enrollment on payment
+live_state( [ 'trial_status' => 'none', 'trial_days' => null, 'trial_ends_at' => null ] );
+$GLOBALS['INVOICE']->status = 'paid';
+TR_Online::on_invoice_paid( 900, 'pending' );
+check( [ 'completed', 'completed', 'completed' ] === $statuses() && empty( TR_Online::failures() ), 'live mode, pay-first: enrollment on payment completes all three children' );
+
+// the exact repair state from the live site
+live_state();
+$GLOBALS['TUTOR']->rows[9001][201] = [ 'id' => 20515, 'status' => 'pending' ]; // left behind by the failed run
+$GLOBALS['TUTOR']->rows[9001][203] = [ 'id' => 20600, 'status' => 'completed' ]; // already fine
+( new ReflectionMethod( TR_Online::class, 'record_failure' ) )->invoke( null, 900, 'Unexpected error' );
+check( true === TR_Online::enrollment_failed( 60 ) && 'failed' === TR_Online::enrollment_state( $GLOBALS['FAM'], $GLOBALS['INVOICE'] ), 'repair setup: the family reads as "enrollment failed"' );
+$res = TR_Online::enroll_for_invoice( 900, 'admin' );
+check( $res['ok'] && [ 'completed', 'completed', 'completed' ] === $statuses(), 'repair: pending approved, missing created, completed left alone' );
+check( 20515 === $GLOBALS['TUTOR']->rows[9001][201]['id'] && 20600 === $GLOBALS['TUTOR']->rows[9001][203]['id'] && 3 === $GLOBALS['TUTOR']->count_records( 9001 ), 'repair: the pending row was approved in place (same id), no duplicates' );
+check( 1 === count( $GLOBALS['TUTOR']->do_enroll_calls ) && 202 === $GLOBALS['TUTOR']->do_enroll_calls[0][2], 'repair: do_enroll ran ONLY for the child with no row' );
+check( ! TR_Online::enrollment_failed( 60 ) && 'enrolled' === TR_Online::enrollment_state( $GLOBALS['FAM'], $GLOBALS['INVOICE'] ), 'repair: the failure is cleared once all children are in' );
+$again = TR_Online::enroll_for_invoice( 900, 'cli' );
+check( $again['ok'] && 0 === $again['enrolled'] && 3 === $again['already'] && 1 === count( $GLOBALS['TUTOR']->do_enroll_calls ), 'repair: running it again changes nothing (idempotent)' );
+
+// refusals stay in force
+foreach ( [ 'waived', 'cancelled' ] as $st ) {
+	live_state(); $GLOBALS['INVOICE']->status = $st;
+	$res = TR_Online::enroll_for_invoice( 900, 'admin' );
+	check( ! $res['ok'] && empty( $GLOBALS['TUTOR']->do_enroll_calls ), "repair: a $st invoice is still refused" );
+}
+live_state( [ 'trial_status' => 'suspended' ] );
+check( ! TR_Online::enroll_for_invoice( 900, 'admin' )['ok'] && empty( $GLOBALS['TUTOR']->do_enroll_calls ), 'repair: a SUSPENDED trial is not re-enrolled by the re-run' );
+live_state( [ 'trial_status' => 'none' ] );
+check( ! TR_Online::enroll_for_invoice( 900, 'admin' )['ok'], 'repair: an unpaid pay-first family is still refused' );
+
+// one failing child does not stop the others
+live_state();
+$GLOBALS['TUTOR']->explode_for = [ 202 ];
+$res = TR_Online::enroll_trial( 60 );
+check( ! $res['ok'] && 2 === $res['enrolled'] && 1 === $res['failed'], 'per child: one child failing leaves the other two enrolled' );
+check( [ 'completed', 'none', 'completed' ] === $statuses(), 'per child: the failing child has nothing half-made, the others are completed' );
+check( true === TR_Online::enrollment_failed( 60 ) && 'failed' === TR_Online::enrollment_state( $GLOBALS['FAM'], $GLOBALS['INVOICE'] ), 'per child: the family is flagged, not shown as healthy' );
+$errs = array_values( array_filter( $GLOBALS['LOG'], static fn( $l ) => 'error' === $l[0] && false !== strpos( $l[1], 'Tutor call threw' ) ) );
+check( 1 === count( $errs ) && 202 === $errs[0][2]['user_id'], 'per child: the failure is logged with the child\'s user id' );
+$GLOBALS['TUTOR']->explode_for = [];
+check( TR_Online::enroll_for_invoice( 900, 'admin' )['ok'] && [ 'completed', 'completed', 'completed' ] === $statuses(), 'per child: once the cause is gone, the re-run finishes the job' );
+
+// an unexpected Error (the exact live one) inside Tutor is caught, never fatal
+live_state();
+$GLOBALS['TUTOR']->paid_wc = true; // order id 0 is fine, so force the old behaviour through a direct call
+$threw = false;
+try { tutor_utils()->do_enroll( 9001, 900, 201 ); } catch ( Error $e ) { $threw = 'Call to a member function update_meta_data() on bool' === $e->getMessage(); }
+check( $threw, 'stand-in: reproduces the live error when an invoice id is passed as the order id' );
+check( 'pending' === $GLOBALS['TUTOR']->status_of( 9001, 201 ), 'stand-in: ...and leaves a PENDING row behind, exactly as on the live site' );
+check( 'restored' === TR_Online::ensure_course_access( 9001, 201, 900 ) && 'completed' === $GLOBALS['TUTOR']->status_of( 9001, 201 ), 'repair: that pending row is approved by ensure_course_access' );
+
+// honest state at registration: when enrollment fails, nothing claims access
+live_state( [ 'trial_status' => 'none' ] );
+$GLOBALS['TUTOR']->explode_for = [ 101 ];
+$GLOBALS['STUDENTS'] = kids_students( [ 101, 102 ] );
+$GLOBALS['TEST_ROW_FN'] = static function ( $sql ) {
+	if ( false !== strpos( $sql, 'wp_tr_families' ) ) { $f = $GLOBALS['FAM']; $f->parent_user_id = 100; return $f; }
+	if ( false !== strpos( $sql, 'wp_tr_invoices' ) ) { return $GLOBALS['INVOICE']; }
+	return online_pkg( [ 'trial_days' => 7 ] );
+};
+$GLOBALS['TEST_RESULTS_FN'] = static function ( $sql ) {
+	if ( false !== strpos( $sql, 'wp_tr_invoices' ) ) { return [ $GLOBALS['INVOICE'] ]; }
+	if ( false !== strpos( $sql, 'wp_tr_students' ) ) { return $GLOBALS['STUDENTS']; }
+	return [ online_pkg( [ 'trial_days' => 7 ] ) ];
+};
+$r = TR_Online_Registration::process( good( [ 'trial_terms' => true ] ) );
+$mails = $GLOBALS['CALLS']['mail'] ?? [];
+check( empty( $r['errors'] ) && 'active' === $GLOBALS['FAM']->trial_status, 'honest: the registration itself still succeeds and the trial dates are recorded' );
+check( 0 === count( array_filter( $mails, static fn( $m ) => false !== strpos( $m[1], 'free trial has started' ) ) ), 'honest: NO "trial started" email when the children could not be enrolled' );
+$cred = array_values( array_filter( $mails, static fn( $m ) => false !== strpos( $m[1], 'learning accounts' ) ) )[0] ?? null;
+check( null !== $cred && false === strpos( $cred[2], 'The course is open now' ) && false !== strpos( $cred[2], 'could not open the course' ), 'honest: the credentials email does not say the course is open' );
+check( true === TR_Online::enrollment_failed( 60 ), 'honest: the failure is recorded for the admin notice and the Online screen' );
+ob_start(); TR_Online_Trials::render_banner( $GLOBALS['FAM'] ); $b = ob_get_clean();
+check( false === strpos( $b, 'days left' ) && false !== strpos( $b, 'could not be opened automatically' ), 'honest: the parent banner says access is not open yet, not "N days left"' );
+check( '2026-12-23 23:59:59' === $GLOBALS['FAM']->trial_ends_at, 'honest: trial dates are unchanged by the failure (7 days from 16 Dec)' );
+
+// delete tool removes enrollments of every status
+live_state();
+$GLOBALS['TUTOR']->rows[9001][201] = [ 'id' => 20515, 'status' => 'pending' ];
+$deleted_posts = [];
+function wp_delete_post( $id, $force = false ) { $GLOBALS['DELETED_POSTS'][] = [ $id, $force ]; foreach ( $GLOBALS['TUTOR']->rows as $c => $us ) { foreach ( $us as $u => $r ) { if ( $r['id'] === $id ) { unset( $GLOBALS['TUTOR']->rows[ $c ][ $u ] ); } } } return (object) []; }
+$GLOBALS['DELETED_POSTS'] = [];
+$n = TR_Online::delete_child_enrollments( $GLOBALS['FAM'], 201 );
+check( 1 === $n && [ [ 20515, true ] ] === $GLOBALS['DELETED_POSTS'] && 'none' === $GLOBALS['TUTOR']->status_of( 9001, 201 ), 'delete tool: a PENDING enrollment row is removed (wp_delete_post, no raw SQL)' );
+$GLOBALS['TUTOR']->rows[9001][202] = [ 'id' => 20516, 'status' => 'cancelled' ];
+check( 1 === TR_Online::delete_child_enrollments( $GLOBALS['FAM'], 202 ) && 'none' === $GLOBALS['TUTOR']->status_of( 9001, 202 ), 'delete tool: a cancelled (suspended) row is removed too' );
+check( 0 === TR_Online::delete_child_enrollments( $GLOBALS['FAM'], 203 ), 'delete tool: a child with no row is a clean no-op' );
+$page_src = file_get_contents( __DIR__ . '/../includes/admin/class-tr-online-page.php' );
+check( strpos( $page_src, 'delete_child_enrollments' ) < strpos( $page_src, 'wp_delete_user( $user_id )' ), 'delete tool: enrollments are removed BEFORE the user account' );
+check( false === strpos( file_get_contents( __DIR__ . '/../includes/class-tr-online.php' ), 'do_enroll( $course_id, $anchor_invoice_id' ), 'source: the invoice id is no longer passed to Tutor\'s do_enroll' );
 
 echo "\n" . ( $failures > 0 ? "{$failures} failure(s).\n" : "All tests passed.\n" );
 exit( $failures > 0 ? 1 : 0 );

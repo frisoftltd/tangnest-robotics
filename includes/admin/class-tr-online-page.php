@@ -82,6 +82,8 @@ class TR_Online_Page {
 			if ( $user_id <= 0 || (int) get_user_meta( $user_id, TR_Online::META_CHILD_FAMILY, true ) !== $id || user_can( $user_id, 'edit_posts' ) ) {
 				continue;
 			}
+			// The Tutor enrollment goes first (any status) — deleting the user alone does not reliably remove it.
+			TR_Online::delete_child_enrollments( $family, $user_id );
 			if ( wp_delete_user( $user_id ) ) {
 				$deleted_users++;
 			}
@@ -146,7 +148,7 @@ class TR_Online_Page {
 			<?php endif; ?>
 
 			<p class="description">
-				<?php esc_html_e( 'Online-course revenue is reported here, separately from the programme\'s monthly figures on the Invoices screen and from camps. Children are enrolled in Tutor only when the invoice is paid.', 'tangnest-robotics' ); ?>
+				<?php esc_html_e( 'Online-course revenue is reported here, separately from the programme\'s monthly figures on the Invoices screen and from camps. A package with no free trial enrolls the children in Tutor only when the invoice is paid; a package with a trial enrolls them at registration, and access is paused if the invoice is not paid in time.', 'tangnest-robotics' ); ?>
 			</p>
 
 			<div class="tr-invoice-summary">
@@ -202,6 +204,7 @@ class TR_Online_Page {
 		$status    = $invoice ? TR_Invoices::effective_status( $invoice ) : '';
 		$unpaid    = in_array( $status, [ 'pending', 'overdue' ], true );
 		$enrolled  = TR_Online::has_enrolled_children( $family_id );
+		$state     = TR_Online::enrollment_state( $row, $invoice );
 		$failures  = TR_Online::failures();
 
 		$edit_url = add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'action' => 'edit', 'id' => $family_id ], admin_url( 'admin.php' ) );
@@ -214,7 +217,7 @@ class TR_Online_Page {
 			$actions[] = '<a href="' . esc_url( $pay_url ) . '">' . esc_html__( 'Record payment', 'tangnest-robotics' ) . '</a>';
 			$actions[] = '<a href="' . esc_url( $waive_url ) . '">' . esc_html__( 'Waive', 'tangnest-robotics' ) . '</a>';
 		}
-		if ( $invoice && 'paid' === $invoice->status ) {
+		if ( $invoice && ( 'paid' === $invoice->status || ( TR_Online_Trials::STATUS_ACTIVE === TR_Online_Trials::status( $row ) && $unpaid ) ) ) {
 			$actions[] = '<a href="' . esc_url( self::row_action_url( 'rerun', (int) $invoice->id ) ) . '">' . esc_html__( 'Re-run enrollment', 'tangnest-robotics' ) . '</a>';
 		}
 		$actions[] = '<a href="' . esc_url( self::row_action_url( 'delete', $family_id ) ) . '" class="submitdelete" onclick="return confirm(\'' . esc_js( __( 'Permanently delete this online family, its children, their learning accounts and the unpaid invoice? This cannot be undone.', 'tangnest-robotics' ) ) . '\');">' . esc_html__( 'Delete', 'tangnest-robotics' ) . '</a>';
@@ -236,7 +239,19 @@ class TR_Online_Page {
 				<?php endif; ?>
 			</td>
 			<td>
-				<?php if ( $enrolled ) : ?>
+				<?php if ( 'failed' === $state ) : ?>
+					<span class="tr-warning-flag"><?php esc_html_e( '⚠ Enrollment failed — access NOT granted', 'tangnest-robotics' ); ?></span>
+					<?php if ( $invoice && isset( $failures[ (int) $invoice->id ] ) ) : ?>
+						<br><span class="tr-invoice-meta"><?php echo esc_html( (string) ( $failures[ (int) $invoice->id ]['message'] ?? '' ) ); ?></span>
+					<?php endif; ?>
+					<br><span class="tr-invoice-meta"><?php esc_html_e( 'Use "Re-run enrollment" to repair it.', 'tangnest-robotics' ); ?></span>
+				<?php elseif ( 'suspended' === $state ) : ?>
+					<strong><?php esc_html_e( 'Suspended', 'tangnest-robotics' ); ?></strong>
+					<br><span class="tr-invoice-meta"><?php esc_html_e( 'Access paused; the enrollment is kept and comes back on payment.', 'tangnest-robotics' ); ?></span>
+				<?php elseif ( 'not_enrolled' === $state ) : ?>
+					<span class="tr-warning-flag"><?php esc_html_e( '⚠ Not enrolled', 'tangnest-robotics' ); ?></span>
+					<br><span class="tr-invoice-meta"><?php esc_html_e( 'Use "Re-run enrollment".', 'tangnest-robotics' ); ?></span>
+				<?php elseif ( $enrolled ) : ?>
 					<strong><?php esc_html_e( 'Enrolled', 'tangnest-robotics' ); ?></strong>
 					<?php if ( in_array( $status, [ 'cancelled', 'waived' ], true ) ) : ?>
 						<br><span class="tr-warning-flag"><?php

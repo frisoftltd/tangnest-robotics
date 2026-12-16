@@ -557,6 +557,12 @@ class TR_Online_Trials {
 		$status = self::status( $family );
 		$invoice = TR_Camps::invoice_for_family( (int) $family->id );
 
+		// Enrollment failed: the children do NOT have access, so never show the healthy trial banner.
+		if ( $invoice && ( self::STATUS_ACTIVE === $status || 'paid' === $invoice->status ) && TR_Online::enrollment_failed( (int) $family->id ) ) {
+			echo '<p class="tr-dashboard__notice" role="status">' . esc_html__( 'Your children\'s course access could not be opened automatically. Tangnest has been told and will fix it — you do not need to do anything, and your trial dates have not changed.', 'tangnest-robotics' ) . '</p>';
+			return;
+		}
+
 		if ( self::STATUS_ACTIVE === $status && $invoice && in_array( $invoice->status, [ 'pending', 'overdue' ], true ) ) {
 			$left = self::days_left( $family );
 			$end  = self::format_date( self::end_date( $family ) );
