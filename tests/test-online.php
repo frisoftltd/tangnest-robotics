@@ -105,6 +105,7 @@ class TR_Parent_Dashboard { public static function get_url(): string { return 'h
 
 class Fake_WPDB {
 	public $prefix = 'wp_';
+	public $posts  = 'wp_posts';
 	public $insert_id = 0;
 	public $rows_affected = 1;
 	public $queries = [];
@@ -134,7 +135,16 @@ class Fake_WPDB {
 		return 1;
 	}
 	public function get_row( $sql ) { return $GLOBALS['TEST_ROW_FN'] ? ( $GLOBALS['TEST_ROW_FN'] )( $sql ) : null; }
-	public function get_results( $sql ) { return $GLOBALS['TEST_RESULTS_FN'] ? ( $GLOBALS['TEST_RESULTS_FN'] )( $sql ) : []; }
+	public function get_results( $sql ) {
+		// The plugin's direct read of Tutor's enrollment rows: answered from the fake Tutor's own rows, never cached.
+		if ( preg_match( "/FROM wp_posts WHERE post_type = 'tutor_enrolled' AND post_parent = (\d+) AND post_author = (\d+) ORDER BY ID DESC$/", $sql, $m ) ) {
+			$rows = array_map( static fn( $r ) => (object) [ 'ID' => (string) $r['id'], 'post_status' => $r['status'] ], $GLOBALS['TUTOR']->db_rows( (int) $m[1], (int) $m[2] ) );
+			usort( $rows, static fn( $a, $b ) => (int) $b->ID <=> (int) $a->ID );
+			return $rows;
+		}
+		return $this->get_results_from_test( $sql );
+	}
+	private function get_results_from_test( $sql ) { return $GLOBALS['TEST_RESULTS_FN'] ? ( $GLOBALS['TEST_RESULTS_FN'] )( $sql ) : []; }
 	public function get_var( $sql ) { return ! empty( $GLOBALS['TEST_VAR_FN'] ) ? ( $GLOBALS['TEST_VAR_FN'] )( $sql ) : 0; }
 	public function esc_like( $s ) { return $s; }
 	public function sql_matching( string $needle ): array {
@@ -412,6 +422,7 @@ check( 'error' === ( $GLOBALS['LOG'][0][0] ?? '' ), 'enroll: and logs an error' 
 class Fake_Tutor {
 	public array $enrolled = []; public array $do_enroll_calls = []; public bool $fail = false;
 	public function is_enrolled( $course, $user ) { return ! empty( $this->enrolled[ $course ][ $user ] ); }
+	public function db_rows( int $c, int $u ): array { return empty( $this->enrolled[ $c ][ $u ] ) ? [] : [ [ 'id' => 5000 + $u, 'status' => 'completed' ] ]; }
 	public function do_enroll( $course, $order, $user, $fire = true ) {
 		$this->do_enroll_calls[] = [ $course, $order, $user, $fire ];
 		if ( $this->fail ) { return 0; }
@@ -591,12 +602,13 @@ class Tutor2 {
 	public int $max = 25;
 	private int $next = 7000;
 	private function row( $c, $u ) { return $this->rows[ $c ][ $u ] ?? null; }
+	public function db_rows( int $c, int $u ): array { return array_filter( [ $this->row( $c, $u ) ] ); }
 	public function is_enrolled( $c, $u, bool $complete = true ) {
 		$r = $this->row( $c, $u );
 		if ( ! $r || ( $complete && 'completed' !== $r['status'] ) ) { return false; }
 		return (object) [ 'ID' => $r['id'] ];
 	}
-	/** Real Tutor 3.9.5 on this site: monetize_by = wc and a PAID course. */
+	/** This site sells through WooCommerce: monetize_by = wc and a PAID course. Live and staging run free Tutor LMS 4.2.5 (section 13 models its is_enrolled()). */
 	public bool $paid_wc = false;
 	/** Users for whom Tutor blows up (any other error). */
 	public array $explode_for = [];
@@ -904,7 +916,7 @@ check( false === TR_Online_Trials::extend( 60, 3 )['ok'], 'extend: refused when 
 // Tutor API use
 $src = file_get_contents( __DIR__ . '/../includes/class-tr-online-trials.php' ) . file_get_contents( __DIR__ . '/../includes/class-tr-online.php' );
 check( false !== strpos( $src, "cancel_course_enrol( \$course, \$user_id, 'cancelled' )" ) && false === strpos( $src, "'cancel' )" ) && false === strpos( $src, 'DELETE' ) && false === strpos( $src, "'delete'" ), 'suspend: uses Tutor\'s cancel_course_enrol with "cancelled" (never "cancel" which die()s, never "delete")' );
-check( false === stripos( $src, 'UPDATE {$wpdb->posts}' ) && false === stripos( $src, "wpdb->posts" ), 'suspend: no raw SQL on wp_posts' );
+check( 1 === substr_count( $src, 'wpdb->posts' ) && false !== strpos( $src, 'SELECT ID, post_status FROM {$wpdb->posts}' ), 'suspend: wp_posts is only ever READ directly (one SELECT), never written' );
 
 // dashboard banner
 fam_reset();
@@ -1040,7 +1052,7 @@ check( '2026-12-23 23:59:59' === $GLOBALS['FAM']->trial_ends_at, 'honest: trial 
 live_state();
 $GLOBALS['TUTOR']->rows[9001][201] = [ 'id' => 20515, 'status' => 'pending' ];
 $deleted_posts = [];
-function wp_delete_post( $id, $force = false ) { $GLOBALS['DELETED_POSTS'][] = [ $id, $force ]; foreach ( $GLOBALS['TUTOR']->rows as $c => $us ) { foreach ( $us as $u => $r ) { if ( $r['id'] === $id ) { unset( $GLOBALS['TUTOR']->rows[ $c ][ $u ] ); } } } return (object) []; }
+function wp_delete_post( $id, $force = false ) { if ( $GLOBALS['TUTOR'] instanceof Tutor425 ) { return $GLOBALS['TUTOR']->delete_row( $id ); } $GLOBALS['DELETED_POSTS'][] = [ $id, $force ]; foreach ( $GLOBALS['TUTOR']->rows as $c => $us ) { foreach ( $us as $u => $r ) { if ( $r['id'] === $id ) { unset( $GLOBALS['TUTOR']->rows[ $c ][ $u ] ); } } } return (object) []; }
 $GLOBALS['DELETED_POSTS'] = [];
 $n = TR_Online::delete_child_enrollments( $GLOBALS['FAM'], 201 );
 check( 1 === $n && [ [ 20515, true ] ] === $GLOBALS['DELETED_POSTS'] && 'none' === $GLOBALS['TUTOR']->status_of( 9001, 201 ), 'delete tool: a PENDING enrollment row is removed (wp_delete_post, no raw SQL)' );
@@ -1050,6 +1062,155 @@ check( 0 === TR_Online::delete_child_enrollments( $GLOBALS['FAM'], 203 ), 'delet
 $page_src = file_get_contents( __DIR__ . '/../includes/admin/class-tr-online-page.php' );
 check( strpos( $page_src, 'delete_child_enrollments' ) < strpos( $page_src, 'wp_delete_user( $user_id )' ), 'delete tool: enrollments are removed BEFORE the user account' );
 check( false === strpos( file_get_contents( __DIR__ . '/../includes/class-tr-online.php' ), 'do_enroll( $course_id, $anchor_invoice_id' ), 'source: the invoice id is no longer passed to Tutor\'s do_enroll' );
+
+// ============================================================================
+// 13. v0.14.2 — Tutor LMS 4
+// ============================================================================
+// Modelled on Tutor 4.2.5 (Tutor\Models\EnrollmentModel): is_enrolled() keeps
+// its FIRST answer for the rest of the request, "no" included, and with
+// $complete = false it finds only completed and pending rows. With $v3 = true it
+// behaves like 3.9.5: a "no" is asked again, and any status is found.
+class Tutor425 {
+	public array $list = [];            // flat rows: id, c, u, status — several per child are possible
+	public bool $paid = true;
+	public bool $refuse = false;        // do_enroll() returns 0
+	public bool $approve_fails = false; // update_enrollments() changes nothing
+	public array $do_enroll_calls = [];
+	public array $approved = [];
+	private array $cache = [];
+	private int $next = 8000;
+	private bool $v3;
+	public function __construct( bool $v3 = false ) { $this->v3 = $v3; }
+	public function new_request(): void { $this->cache = []; }
+	public function add( int $id, int $c, int $u, string $status ): void { $this->list[] = compact( 'id', 'c', 'u', 'status' ); }
+	public function db_rows( int $c, int $u ): array { return array_values( array_filter( $this->list, static fn( $r ) => $r['c'] === $c && $r['u'] === $u ) ); }
+	public function statuses( int $c, int $u ): array { return array_column( $this->db_rows( $c, $u ), 'status', 'id' ); }
+	public function delete_row( int $id ) { $before = count( $this->list ); $this->list = array_values( array_filter( $this->list, static fn( $r ) => $r['id'] !== $id ) ); return $before > count( $this->list ) ? (object) [] : false; }
+	public function is_enrolled( $c, $u, bool $complete = true ) {
+		$key = "$c-$u-" . (int) $complete;
+		if ( array_key_exists( $key, $this->cache ) && ( ! $this->v3 || $this->cache[ $key ] ) ) { return $this->cache[ $key ]; }
+		$found = false;
+		foreach ( $this->db_rows( $c, $u ) as $r ) {
+			if ( 'completed' === $r['status'] || ( ! $complete && ( $this->v3 || 'pending' === $r['status'] ) ) ) { $found = (object) [ 'ID' => $r['id'] ]; break; }
+		}
+		return $this->cache[ $key ] = $found;
+	}
+	public function do_enroll( $c, $order, $u, $fire = true ) {
+		$this->do_enroll_calls[] = [ $c, $order, $u, $fire ];
+		if ( $this->refuse ) { return 0; }
+		if ( $e = $this->is_enrolled( $c, $u ) ) { return $e->ID; }
+		$this->add( $id = $this->next++, $c, $u, $this->paid ? 'pending' : 'completed' );
+		return $id;
+	}
+	public function update_enrollments( string $status, array $ids, bool $hook = true ) {
+		$this->approved[] = $ids;
+		foreach ( $this->list as $i => $r ) { if ( ! $this->approve_fails && in_array( $r['id'], $ids, true ) ) { $this->list[ $i ]['status'] = $status; } }
+		return true;
+	}
+	public function cancel_course_enrol( $c, $u, $status = 'canceled' ) {
+		if ( ! $this->is_enrolled( $c, $u ) ) { return; }
+		foreach ( $this->list as $i => $r ) { if ( $r['c'] === $c && $r['u'] === $u ) { $this->list[ $i ]['status'] = $status; } }
+	}
+	public function get_course_settings( $c, $k ) { return 0; }
+}
+
+// The stand-in really shows the two Tutor 4 behaviours.
+$t = new Tutor425();
+$t->is_enrolled( 9001, 201 ); $t->add( 1, 9001, 201, 'completed' );
+check( false === $t->is_enrolled( 9001, 201 ), 'Tutor 4 stand-in: "not enrolled" is remembered for the rest of the request' );
+$t = new Tutor425(); $t->add( 1, 9001, 201, 'cancelled' );
+check( false === $t->is_enrolled( 9001, 201, false ), 'Tutor 4 stand-in: a cancelled row is not reported' );
+
+foreach ( [ 'Tutor 4.2.5' => false, 'Tutor 3.9.5' => true ] as $ver => $v3 ) {
+	$mk = static function ( bool $paid = true ) use ( $v3 ): Tutor425 { $GLOBALS['TUTOR'] = new Tutor425( $v3 ); $GLOBALS['TUTOR']->paid = $paid; return $GLOBALS['TUTOR']; };
+
+	foreach ( [ 'paid' => true, 'free' => false ] as $kind => $paid ) {
+		$t = $mk( $paid );
+		$t->is_enrolled( 9001, 201 ); // something else on the page already asked Tutor, and got "no"
+		check( 'enrolled' === TR_Online::ensure_course_access( 9001, 201, 900 ) && [ 'completed' ] === array_values( $t->statuses( 9001, 201 ) ), "$ver: new child, $kind course => enrolled, one completed row" );
+		check( 'already' === TR_Online::ensure_course_access( 9001, 201, 900 ) && 1 === count( $t->do_enroll_calls ) && 1 === count( $t->list ), "$ver: $kind course, asked again in the same request => already, nothing added" );
+	}
+
+	$t = $mk(); $t->add( 50, 9001, 201, 'cancelled' );
+	check( 'restored' === TR_Online::ensure_course_access( 9001, 201, 900 ) && [ 50 => 'completed' ] === $t->statuses( 9001, 201 ) && empty( $t->do_enroll_calls ), "$ver: paused child => the same row is restored, still only one row" );
+
+	$t = $mk(); $t->add( 51, 9001, 201, 'pending' );
+	check( 'restored' === TR_Online::ensure_course_access( 9001, 201, 900 ) && [ 51 => 'completed' ] === $t->statuses( 9001, 201 ) && empty( $t->do_enroll_calls ), "$ver: a pending row is approved in place" );
+
+	$t = $mk(); $t->add( 52, 9001, 201, 'completed' );
+	check( 'already' === TR_Online::ensure_course_access( 9001, 201, 900 ) && empty( $t->do_enroll_calls ) && empty( $t->approved ), "$ver: child already enrolled => nothing is called" );
+
+	$t = $mk(); $t->add( 60, 9001, 201, 'completed' ); $t->add( 61, 9001, 201, 'cancelled' );
+	check( 'already' === TR_Online::ensure_course_access( 9001, 201, 900 ) && [ 60 => 'completed', 61 => 'cancelled' ] === $t->statuses( 9001, 201 ), "$ver: several rows, one completed => already, nothing touched" );
+
+	$t = $mk(); $t->add( 71, 9001, 201, 'cancelled' ); $t->add( 70, 9001, 201, 'pending' );
+	check( 'restored' === TR_Online::ensure_course_access( 9001, 201, 900 ) && [ 71 => 'completed', 70 => 'pending' ] === $t->statuses( 9001, 201 ), "$ver: several rows, none completed => only the newest is approved, none deleted" );
+
+	$t = $mk(); $t->add( 80, 9001, 202, 'completed' ); $t->add( 81, 9002, 201, 'completed' );
+	check( 'enrolled' === TR_Online::ensure_course_access( 9001, 201, 900 ), "$ver: another child's row, or another course's row, is never mistaken for this one" );
+
+	// real failures are still failures
+	$t = $mk(); $t->refuse = true;
+	check( 'failed' === TR_Online::ensure_course_access( 9001, 201, 900 ) && empty( $t->list ), "$ver: Tutor refusing the enrollment => failed" );
+	$t = $mk(); $t->approve_fails = true;
+	check( 'failed' === TR_Online::ensure_course_access( 9001, 201, 900 ), "$ver: a new row that stays pending => failed" );
+	$t = $mk(); $t->approve_fails = true; $t->add( 90, 9001, 201, 'cancelled' );
+	check( 'failed' === TR_Online::ensure_course_access( 9001, 201, 900 ), "$ver: a paused row that cannot be restored => failed" );
+
+	// the whole flow: trial -> end -> payment
+	live_state();
+	$t = $mk();
+	$res = TR_Online::enroll_trial( 60 );
+	check( $res['ok'] && 3 === $res['enrolled'] && 0 === $res['failed'] && ! TR_Online::enrollment_failed( 60 ), "$ver: trial registration of 3 children => enrolled, no false failure recorded" );
+	$t->new_request();
+	TR_Online_Trials::end_now( 60 );
+	check( 3 === count( $t->list ) && [ 'cancelled' ] === array_values( array_unique( array_column( $t->list, 'status' ) ) ), "$ver: trial ended => all three paused, rows kept" );
+	$t->new_request();
+	$GLOBALS['INVOICE']->status = 'paid';
+	TR_Online::on_invoice_paid( 900, 'pending' );
+	check( 3 === count( $t->list ) && [ 'completed' ] === array_values( array_unique( array_column( $t->list, 'status' ) ) ) && ! TR_Online::enrollment_failed( 60 ), "$ver: payment => the same three rows restored, none added, no failure" );
+
+	// family delete
+	$t = $mk(); $t->add( 95, 9001, 201, 'cancelled' );
+	check( 1 === TR_Online::delete_child_enrollments( $GLOBALS['FAM'], 201 ) && empty( $t->list ), "$ver: family delete removes a cancelled row" );
+	$t = $mk(); $t->add( 96, 9001, 201, 'cancelled' ); $t->add( 97, 9001, 201, 'completed' ); $t->add( 98, 9001, 202, 'completed' );
+	check( 2 === TR_Online::delete_child_enrollments( $GLOBALS['FAM'], 201 ) && [ 98 ] === array_column( $t->list, 'id' ), "$ver: family delete removes every row of that child and no one else's" );
+}
+
+// ============================================================================
+// 14. v0.14.2 — a payment never advances or completes an online family
+// ============================================================================
+function advance( string $type, int $package_months, ?string $start = null, ?string $end = null ): array {
+	$fam = (object) [ 'id' => 60, 'family_type' => $type, 'status' => 'active', 'months_paid' => 0, 'package_id' => 41, 'billing_day' => 9, 'program_start_date' => $start, 'program_end_date' => $end ];
+	$GLOBALS['TEST_ROW_FN']   = static fn( $sql ) => false !== strpos( $sql, 'wp_tr_families' ) ? $fam : online_pkg( [ 'duration_months' => $package_months ] );
+	$GLOBALS['TEST_QUERY_FN'] = null;
+	wpdb()->reset();
+	TR_Families::increment_months_paid( 60 );
+	return wpdb()->queries;
+}
+check( [] === advance( 'online', 1 ), 'months: a 1-month online family is not advanced and stays active (was: completed)' );
+check( [] === advance( 'online', 3 ), 'months: a 3-month online family is not advanced either' );
+check( [] === advance( 'camp', 1 ), 'months: a camp family is still never advanced' );
+$q = advance( 'programme', 8 );
+check( 1 === count( $q ) && false !== strpos( $q[0], 'SET months_paid = 1' ), 'months: a programme family still counts one month and stays active' );
+$q = advance( 'programme', 1 );
+check( 2 === count( $q ) && false !== strpos( $q[1], "SET status = 'completed'" ), 'months: a programme family still completes on its last month' );
+
+// The read-only list of families already marked completed.
+$GLOBALS['TEST_RESULTS_FN'] = static function ( $sql ) { $GLOBALS['LAST_SELECT'] = $sql; return [ (object) [ 'family_id' => '999', 'package_name' => 'Robotics <Online>', 'last_paid_at' => '2026-12-12 08:00:00' ] ]; };
+wpdb()->reset();
+$list = TR_Online::completed_with_payment();
+$sql  = $GLOBALS['LAST_SELECT'];
+check( 1 === count( $list ) && false !== strpos( $sql, "f.family_type = 'online'" ) && false !== strpos( $sql, "f.status = 'completed'" ) && false !== strpos( $sql, "INNER JOIN wp_tr_invoices i ON i.family_id = f.id AND i.status = 'paid'" ), 'completed list: online families only, status completed, at least one PAID invoice' );
+check( [] === wpdb()->queries, 'completed list: read only, no write query' );
+require_once __DIR__ . '/../includes/admin/class-tr-online-page.php';
+$render = new ReflectionMethod( TR_Online_Page::class, 'render_completed_list' );
+$render->setAccessible( true );
+ob_start(); $render->invoke( null, $list ); $html = ob_get_clean();
+check( false !== strpos( $html, '<td>999</td>' ) && false !== strpos( $html, 'Robotics &lt;Online&gt;' ) && false !== strpos( $html, '<td>2026-12-12</td>' ) && 3 === substr_count( $html, '<td>' ), 'completed list: shows family number, package and date only' );
+check( 0 === preg_match( '/<(a|form|button|input)\b/', $html ), 'completed list: no link or button, nothing can be repaired from it' );
+ob_start(); $render->invoke( null, [] ); $html = ob_get_clean();
+check( false !== strpos( $html, 'None.' ), 'completed list: says "None." when empty' );
 
 echo "\n" . ( $failures > 0 ? "{$failures} failure(s).\n" : "All tests passed.\n" );
 exit( $failures > 0 ? 1 : 0 );

@@ -589,6 +589,13 @@ class TR_Families {
 			return;
 		}
 
+		// v0.14.2: an online course is paid once too — a 1-month package was
+		// marked 'completed' by its first payment, which locks the parent out
+		// of password-free sign-in links.
+		if ( self::is_online( $family ) ) {
+			return;
+		}
+
 		$months_paid = (int) $family->months_paid + 1;
 
 		$sql = $wpdb->prepare(

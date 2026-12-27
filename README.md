@@ -303,7 +303,7 @@ A parent fills one public form and, in one submission, gets a parent account (si
 - **Repeat parent email is rejected** (one family per parent). A parent who is signed in with a family is sent to their dashboard.
 - **Child accounts:** role `subscriber`, marked with user meta linking the family and child. Username = first name + number; password = three words and a number from a secure random source (WordPress stores only its hash; it is never logged, never stored in plain text, never shown in admin). The credentials are emailed **once, to the parent**, and the parent can get a new password for any child from the dashboard (shown once on that page, nothing emailed). A child email is optional; without one the account gets `child-<id>@students.tangnest.invalid` (the reserved `.invalid` TLD cannot be delivered anywhere). A child login has no family record, so it cannot reach the parent dashboard.
 - **No mail to placeholders, two layers:** WordPress's new-user / password-change / email-change notifications are switched off for child accounts, and a `pre_wp_mail` filter drops any message to a `.invalid` address (this also catches Tutor Pro's enrollment email); a mixed recipient list is re-sent to the real recipients only. Each drop logs one line. Note: Tutor Pro also emails the course instructor for each child enrolled.
-- **Enrollment:** `TR_Invoices::mark_paid()` fires `tr_invoice_paid` once per real unpaid→paid change, whichever path got there (IremboPay webhook, admin "Record payment"). For an online family's invoice each active child is enrolled with `tutor_utils()->do_enroll( $course_id, $invoice_id, $child_user_id )` unless `is_enrolled()` says they already are, so webhook retries never double-enroll. An invoice that was **waived or cancelled** before it was paid is never auto-enrolled. If Tutor is inactive or an enrollment fails it is logged and shown as an admin notice on every plugin screen, with a **Re-run enrollment** action (Online screen) and `wp tangnest online-enroll <invoice_id>`; both refuse anything that is not a paid online invoice. Cancelled or waived **after** enrollment keeps access and shows a warning on the Online screen; revoking is a manual action in Tutor.
+- **Enrollment:** `TR_Invoices::mark_paid()` fires `tr_invoice_paid` once per real unpaid→paid change, whichever path got there (IremboPay webhook, admin "Record payment"). For an online family's invoice each active child is enrolled with `tutor_utils()->do_enroll( $course_id, 0, $child_user_id )` unless they already have a completed enrollment, so webhook retries never double-enroll. An invoice that was **waived or cancelled** before it was paid is never auto-enrolled. If Tutor is inactive or an enrollment fails it is logged and shown as an admin notice on every plugin screen, with a **Re-run enrollment** action (Online screen) and `wp tangnest online-enroll <invoice_id>`; both refuse anything that is not a paid online invoice. Cancelled or waived **after** enrollment keeps access and shows a warning on the Online screen; revoking is a manual action in Tutor.
 - **Atomic:** parent, family, children, child users and invoice are written in one transaction; any failure rolls back all of it, WordPress users included. Emails go out after the commit.
 
 ### Free trial (v0.14.0)
@@ -319,6 +319,13 @@ Set **Free trial (days)** on a package (Robotics → Packages → edit; blank or
 - Settings (Robotics → Settings → Online course registration): grace days, reminder days, trial limit and the wording of the separate trial tickbox (`{days}` and `{date}` are filled in). Have the wording confirmed by your adviser.
 
 ## Changelog
+
+### v0.14.2
+
+- **Fix: Tutor LMS 4 compatibility.** Tutor 4 remembers "not enrolled" for the rest of a request and no longer reports cancelled enrollments, so a child who *was* enrolled was reported as failed, restoring a paused child created a second enrollment, and deleting a family left cancelled enrollments behind. The plugin now reads the enrollment rows directly (read only); Tutor's own functions still create, approve and cancel them. Works with Tutor 3.9.5 and 4.2.5.
+- **Fix: paying for a short online package marked the family "completed"**, which blocks password-free sign-in links. Online families are now skipped, as camps already were. Programme and camp families are unchanged.
+- New: a read-only list on Robotics → Online of paid families already marked "completed". Nothing is repaired automatically.
+- No schema change (DB stays 0.14.0).
 
 ### v0.14.1
 

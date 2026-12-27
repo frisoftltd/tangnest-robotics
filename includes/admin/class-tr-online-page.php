@@ -194,7 +194,39 @@ class TR_Online_Page {
 					<?php endif; ?>
 				</tbody>
 			</table>
+
+			<?php self::render_completed_list( TR_Online::completed_with_payment() ); ?>
 		</div>
+		<?php
+	}
+
+	/** Read-only (v0.14.2): family number, package and date — no names, no actions. */
+	private static function render_completed_list( array $families ): void {
+		?>
+		<h2><?php esc_html_e( 'Paid families marked "completed"', 'tangnest-robotics' ); ?></h2>
+		<p class="description"><?php esc_html_e( 'Before version 0.14.2, a payment could mark an online family as completed by mistake. This list is for checking only. Nothing is changed automatically.', 'tangnest-robotics' ); ?></p>
+		<?php if ( empty( $families ) ) : ?>
+			<p><?php esc_html_e( 'None.', 'tangnest-robotics' ); ?></p>
+		<?php else : ?>
+			<table class="widefat striped" style="max-width:640px;">
+				<thead>
+					<tr>
+						<th><?php esc_html_e( 'Family number', 'tangnest-robotics' ); ?></th>
+						<th><?php esc_html_e( 'Package', 'tangnest-robotics' ); ?></th>
+						<th><?php esc_html_e( 'Last payment', 'tangnest-robotics' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+					<?php foreach ( $families as $f ) : ?>
+						<tr>
+							<td><?php echo esc_html( (string) (int) $f->family_id ); ?></td>
+							<td><?php echo esc_html( (string) ( $f->package_name ?: '—' ) ); ?></td>
+							<td><?php echo esc_html( $f->last_paid_at ? substr( (string) $f->last_paid_at, 0, 10 ) : '—' ); ?></td>
+						</tr>
+					<?php endforeach; ?>
+				</tbody>
+			</table>
+		<?php endif; ?>
 		<?php
 	}
 

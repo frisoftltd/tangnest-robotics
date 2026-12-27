@@ -107,6 +107,28 @@ class TR_Online {
 		return $rows;
 	}
 
+	/**
+	 * Read-only list for staff (v0.14.2): online families marked 'completed'
+	 * although they have paid — before v0.14.2 the first payment on a short
+	 * package did that by mistake. Nothing here repairs them.
+	 *
+	 * @return object[] family_id, package_name, last_paid_at
+	 */
+	public static function completed_with_payment(): array {
+		global $wpdb;
+
+		return (array) $wpdb->get_results( $wpdb->prepare(
+			'SELECT f.id AS family_id, p.name AS package_name, MAX(i.paid_at) AS last_paid_at
+			FROM ' . TR_DB::table_families() . ' f
+			INNER JOIN ' . TR_DB::table_invoices() . ' i ON i.family_id = f.id AND i.status = %s
+			LEFT JOIN ' . TR_DB::table_programs() . ' p ON p.id = f.package_id
+			WHERE ' . TR_Families::type_clause( TR_Families::online_type(), 'f.family_type' ) . ' AND f.status = %s
+			GROUP BY f.id, p.name
+			ORDER BY f.id ASC',
+			[ 'paid', 'completed' ]
+		) );
+	}
+
 	/** Same definition as the camp and invoice figures: cancelled and waived are excluded from all four. */
 	public static function totals_for_rows( array $rows ): array {
 		$by_status = [];
@@ -449,9 +471,37 @@ class TR_Online {
 	}
 
 	/**
+	 * Every Tutor enrollment row of one child for one course, newest first,
+	 * whatever its status. Read straight from the posts table on purpose:
+	 * Tutor 4's is_enrolled() keeps answering "no" for the rest of a request
+	 * once it has said so, and never reports a cancelled row. Reads only —
+	 * creating, approving and cancelling stay with Tutor's own functions.
+	 *
+	 * @return object[] ID, post_status
+	 */
+	private static function enrollment_rows( int $course_id, int $user_id ): array {
+		global $wpdb;
+
+		if ( $course_id <= 0 || $user_id <= 0 ) {
+			return [];
+		}
+
+		return (array) $wpdb->get_results( $wpdb->prepare(
+			"SELECT ID, post_status FROM {$wpdb->posts} WHERE post_type = %s AND post_parent = %d AND post_author = %d ORDER BY ID DESC",
+			[ 'tutor_enrolled', $course_id, $user_id ]
+		) );
+	}
+
+	/** @param object[] $rows From enrollment_rows(). */
+	private static function has_completed_row( array $rows ): bool {
+		return in_array( 'completed', array_column( $rows, 'post_status' ), true );
+	}
+
+	/**
 	 * Makes sure one child can open the course. A cancelled (suspended)
 	 * enrollment is RE-APPROVED in place — Tutor's do_enroll() only looks for a
 	 * completed enrollment, so on a cancelled one it would insert a second.
+	 * Works with Tutor 3.9.5 and 4.x (see enrollment_rows()).
 	 *
 	 * @return string 'already' | 'restored' | 'enrolled' | 'failed'
 	 */
@@ -459,18 +509,19 @@ class TR_Online {
 		try {
 			$tutor = tutor_utils();
 
-			if ( $tutor->is_enrolled( $course_id, $user_id ) ) {
+			$rows = self::enrollment_rows( $course_id, $user_id );
+			if ( self::has_completed_row( $rows ) ) {
 				return 'already';
 			}
 
 			// An enrollment that exists but is not COMPLETED (a suspended trial's
 			// 'cancelled' row, or a 'pending' one left by an earlier failed run)
-			// is approved in place. do_enroll() would insert a second row.
-			$existing = $tutor->is_enrolled( $course_id, $user_id, false );
-			if ( is_object( $existing ) && ! empty( $existing->ID ) ) {
-				$tutor->update_enrollments( 'completed', [ (int) $existing->ID ] );
+			// is approved in place — the newest, if there are several; the others
+			// are left alone. do_enroll() would insert another row.
+			if ( ! empty( $rows ) ) {
+				$tutor->update_enrollments( 'completed', [ (int) $rows[0]->ID ] );
 
-				return $tutor->is_enrolled( $course_id, $user_id ) ? 'restored' : 'failed';
+				return self::has_completed_row( self::enrollment_rows( $course_id, $user_id ) ) ? 'restored' : 'failed';
 			}
 
 			// The order id is 0 ON PURPOSE. Tutor treats a non-zero $order_id as an
@@ -490,11 +541,11 @@ class TR_Online {
 
 			// A PAID Tutor course makes do_enroll() create the row as 'pending',
 			// which Tutor does not treat as enrolled. Approve it, then CHECK.
-			if ( ! $tutor->is_enrolled( $course_id, $user_id ) ) {
+			if ( ! self::has_completed_row( self::enrollment_rows( $course_id, $user_id ) ) ) {
 				$tutor->update_enrollments( 'completed', [ $enrollment_id ] );
 			}
 
-			return $tutor->is_enrolled( $course_id, $user_id ) ? 'enrolled' : 'failed';
+			return self::has_completed_row( self::enrollment_rows( $course_id, $user_id ) ) ? 'enrolled' : 'failed';
 		} catch ( \Throwable $e ) {
 			// One child's error must never stop the others.
 			TR_Logger::error( 'Online enrollment: Tutor call threw', [ 'user_id' => $user_id, 'course_id' => $course_id, 'invoice_id' => $anchor_invoice_id, 'reason' => $e->getMessage() ] );
@@ -637,9 +688,9 @@ class TR_Online {
 
 	/**
 	 * Permanently removes a child's Tutor enrollment row(s), whatever their
-	 * status (a 'pending' one included) — used only by the family delete tool.
-	 * Looks the row up through Tutor's own is_enrolled( …, false ) (any status)
-	 * and deletes it with wp_delete_post(); no raw SQL.
+	 * status (pending and cancelled included) — used only by the family delete
+	 * tool. Finds them with enrollment_rows() and deletes each with
+	 * wp_delete_post(); no raw SQL delete.
 	 */
 	public static function delete_child_enrollments( object $family, int $user_id ): int {
 		if ( ! self::tutor_available() || $user_id <= 0 || empty( $family->package_id ) ) {
@@ -650,11 +701,10 @@ class TR_Online {
 		$course_id = $package ? (int) ( $package->tutor_course_id ?? 0 ) : 0;
 		$deleted   = 0;
 
-		// A few rounds: a user should have one row per course, but never leave one behind.
-		for ( $i = 0; $i < 5 && $course_id > 0; $i++ ) {
-			$row = tutor_utils()->is_enrolled( $course_id, $user_id, false );
-			if ( ! is_object( $row ) || empty( $row->ID ) || ! wp_delete_post( (int) $row->ID, true ) ) {
-				break;
+		// A child should have one row per course, but never leave one behind.
+		foreach ( self::enrollment_rows( $course_id, $user_id ) as $row ) {
+			if ( ! wp_delete_post( (int) $row->ID, true ) ) {
+				continue;
 			}
 			$deleted++;
 			do_action( 'tutor_after_enrollment_deleted', $course_id, $user_id );
