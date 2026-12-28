@@ -142,6 +142,8 @@ class Fake_WPDB {
 			usort( $rows, static fn( $a, $b ) => (int) $b->ID <=> (int) $a->ID );
 			return $rows;
 		}
+		// v0.15.0: the invoice lines. Empty unless a test sets them (an invoice without lines covers the whole family).
+		if ( false !== strpos( $sql, 'wp_tr_invoice_lines' ) ) { return $GLOBALS['LINES'] ?? []; }
 		return $this->get_results_from_test( $sql );
 	}
 	private function get_results_from_test( $sql ) { return $GLOBALS['TEST_RESULTS_FN'] ? ( $GLOBALS['TEST_RESULTS_FN'] )( $sql ) : []; }
@@ -212,7 +214,9 @@ require_once __DIR__ . '/../includes/class-tr-invoices.php';
 require_once __DIR__ . '/../includes/class-tr-family-events.php';
 require_once __DIR__ . '/../includes/class-tr-camps.php';
 require_once __DIR__ . '/../includes/class-tr-camp-registration.php';
+require_once __DIR__ . '/../includes/class-tr-invoice-lines.php';
 require_once __DIR__ . '/../includes/class-tr-online.php';
+require_once __DIR__ . '/../includes/class-tr-online-add-child.php';
 require_once __DIR__ . '/../includes/class-tr-online-registration.php';
 require_once __DIR__ . '/../includes/class-tr-online-trials.php';
 
@@ -303,7 +307,7 @@ check( isset( $v['errors']['package_id'] ), 'validate: a package not on the form
 $v = TR_Online_Registration::validate( good( [ 'consent' => false ] ) );
 check( isset( $v['errors']['consent'] ), 'validate: consent is required' );
 $v = TR_Online_Registration::validate( good( [ 'email' => 'taken@example.com' ] ) );
-check( isset( $v['errors']['email'] ) && false !== strpos( $v['errors']['email'], 'cannot register you again' ), 'validate: a repeat parent email is rejected with a clear message' );
+check( isset( $v['errors']['email'] ) && false !== strpos( $v['errors']['email'], 'This email already has an account. Please sign in to add a child.' ), 'validate: a repeat parent email is rejected with a clear message' );
 $v = TR_Online_Registration::validate( good( [ 'email' => 'x@students.tangnest.invalid' ] ) );
 check( isset( $v['errors']['email'] ), 'validate: a parent cannot use a .invalid address' );
 $v = TR_Online_Registration::validate( good( [ 'phone' => '0788123456' ] ) );
@@ -489,7 +493,7 @@ check( [ [ 901, 'waived' ] ] === ( $GLOBALS['HOOKS']['tr_invoice_paid'] ?? [] ),
 // 8. Parent dashboard: reset a child's password (ownership rules)
 // ============================================================================
 $src = file_get_contents( __DIR__ . '/../includes/class-tr-online.php' );
-check( false !== strpos( $src, 'TR_Families::get_by_user( get_current_user_id() )' ) && false !== strpos( $src, '(int) $student->family_id !== (int) $family->id' ), 'reset: the family comes from the signed-in user and the child must belong to it' );
+check( false !== strpos( $src, 'TR_Families::get_online_by_user( get_current_user_id() )' ) && false !== strpos( $src, '(int) $student->family_id !== (int) $family->id' ), 'reset: the family comes from the signed-in user and the child must belong to it' );
 check( false !== strpos( $src, 'META_CHILD_FAMILY, true ) !== (int) $family->id' ), 'reset: the account must be a child account of THIS family' );
 check( 1 === preg_match( '/wp_set_password\( \$password, \$child->ID \);/', $src ) && 0 === preg_match( '/TR_Logger::[a-z]+\([^;]*\$password/s', $src ), 'reset: sets the password via wp_set_password (no email) and never logs it' );
 check( 0 === preg_match( '/(set_transient|update_option|update_user_meta)\([^;]*\$password/s', $src ), 'reset: the new password is never persisted — it exists only for that response' );
@@ -796,6 +800,7 @@ $GLOBALS['FAM']->trial_status = 'none';
 $GLOBALS['TUTOR'] = new Tutor2();
 $GLOBALS['TEST_ROW_FN'] = static function ( $sql ) {
 	if ( false !== strpos( $sql, 'wp_tr_families' ) ) { $f = $GLOBALS['FAM']; $f->parent_user_id = 100; return $f; }
+	if ( false !== strpos( $sql, 'wp_tr_invoices' ) ) { return $GLOBALS['INVOICE']; }
 	return online_pkg( [ 'trial_days' => 8 ] );
 };
 $GLOBALS['TEST_RESULTS_FN'] = static fn( $sql ) => false !== strpos( $sql, 'wp_tr_invoices' ) ? [ $GLOBALS['INVOICE'] ] : [ online_pkg( [ 'trial_days' => 8 ] ) ];

@@ -40,22 +40,30 @@ class TR_Payment {
 		}
 
 		$current_user = wp_get_current_user();
-		$family       = TR_Families::get_by_user( $current_user->ID );
+		$families     = TR_Families::get_all_by_user( $current_user->ID );
 
-		if ( null === $family ) {
+		if ( empty( $families ) ) {
 			return self::error( __( 'No family record was found for your account.', 'tangnest-robotics' ) );
 		}
 
 		$invoice = TR_Invoices::get( $invoice_id );
 
+		// v0.15.0: a parent can have one family of each type. The invoice must
+		// belong to one of THEIR families; that family is the one that pays.
+		$family = null;
+		foreach ( $families as $candidate ) {
+			if ( null !== $invoice && (int) $invoice->family_id === (int) $candidate->id ) {
+				$family = $candidate;
+			}
+		}
+
 		// Same generic message whether the invoice doesn't exist at all or
 		// simply belongs to a different family — never confirm or deny
 		// that a given ID exists to someone who doesn't own it.
-		if ( null === $invoice || (int) $invoice->family_id !== (int) $family->id ) {
+		if ( null === $invoice || null === $family ) {
 			TR_Logger::warning( 'Payment initiation refused: invoice does not belong to this family', [
 				'invoice_id' => $invoice_id,
 				'user_id'    => $current_user->ID,
-				'family_id'  => $family->id,
 			] );
 			return self::error( __( 'Invoice not found.', 'tangnest-robotics' ) );
 		}

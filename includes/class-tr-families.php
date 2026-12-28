@@ -670,6 +670,7 @@ class TR_Families {
 		$wpdb->query( 'START TRANSACTION' );
 		TR_Enrollments::delete_by_family( $family_id );
 		TR_Students::delete_by_family( $family_id );
+		TR_Invoice_Lines::delete_non_paid_by_family( $family_id );
 		TR_Invoices::delete_non_paid_by_family( $family_id );
 		self::delete( $family_id );
 		$wpdb->query( 'COMMIT' );
@@ -752,11 +753,40 @@ class TR_Families {
 		return [ implode( ' AND ', $where ), $params ];
 	}
 
+	/** The parent's FIRST family (v0.15.0: a parent can have one of each type — see get_all_by_user()). */
 	public static function get_by_user( int $user_id ): ?object {
 		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM " . self::table() . " WHERE parent_user_id = %d", [ $user_id ] ) );
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM " . self::table() . " WHERE parent_user_id = %d ORDER BY id ASC LIMIT 1", [ $user_id ] ) );
 
 		return $row ?: null;
+	}
+
+	/** Every family of one parent, oldest first. @return object[] */
+	public static function get_all_by_user( int $user_id ): array {
+		global $wpdb;
+
+		return (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM " . self::table() . " WHERE parent_user_id = %d ORDER BY id ASC", [ $user_id ] ) );
+	}
+
+	/** The parent's online family, whichever other families they have. */
+	public static function get_online_by_user( int $user_id ): ?object {
+		foreach ( self::get_all_by_user( $user_id ) as $family ) {
+			if ( self::is_online( $family ) ) {
+				return $family;
+			}
+		}
+
+		return null;
+	}
+
+	/** v0.15.0 — a child added to an online family: its registration total grows by the new invoice. */
+	public static function add_to_amount( int $id, float $extra ): bool {
+		global $wpdb;
+
+		return false !== $wpdb->query( $wpdb->prepare(
+			"UPDATE " . self::table() . " SET monthly_amount = monthly_amount + %s, updated_at = %s WHERE id = %d",
+			[ number_format( $extra, 2, '.', '' ), current_time( 'mysql' ), $id ]
+		) );
 	}
 
 	public static function get_or_create_for_user( int $user_id ): int {

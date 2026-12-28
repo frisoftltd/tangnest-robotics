@@ -34,6 +34,12 @@ class TR_DB {
 		return $wpdb->prefix . 'tr_family_events';
 	}
 
+	/** v0.15.0 — which child each online invoice is for. */
+	public static function table_invoice_lines(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'tr_invoice_lines';
+	}
+
 	public static function maybe_upgrade(): void {
 		self::cleanup_legacy_access_token_cache();
 
@@ -47,6 +53,11 @@ class TR_DB {
 		// that already had families.
 		$pre_0120_snapshot = ( $previous_version && version_compare( $previous_version, '0.12.0', '<' ) )
 			? self::families_amount_snapshot()
+			: null;
+
+		// v0.15.0: the same idea — count before anything is altered.
+		$pre_0150_counts = ( $previous_version && version_compare( $previous_version, '0.15.0', '<' ) && version_compare( $previous_version, '0.13.0', '>=' ) )
+			? TR_Invoice_Lines::counts()
 			: null;
 
 		self::create_tables();
@@ -115,7 +126,43 @@ class TR_DB {
 			self::migrate_family_and_package_types( $pre_0120_snapshot );
 		}
 
+		// v0.15.0: a new site, or one too old to have online families, has
+		// nothing to match — the counts are then taken here, after create_tables().
+		if ( ! $previous_version || version_compare( $previous_version, '0.15.0', '<' ) ) {
+			self::migrate_to_invoice_lines( $pre_0150_counts );
+		}
+
 		update_option( self::DB_VERSION_OPTION, TANGNEST_ROBOTICS_DB_VERSION );
+	}
+
+	/**
+	 * v0.15.0 — one family per parent AND TYPE instead of one per parent, and
+	 * lines for the online invoices that already exist. create_tables() has
+	 * just added the new rule and the new table; only then is the old rule
+	 * removed (dbDelta() never removes a key). Safe to run again: staff can,
+	 * from the Online screen.
+	 */
+	public static function migrate_to_invoice_lines( ?array $before = null ): array {
+		global $wpdb;
+		$families = self::table_families();
+		$before   = $before ?? TR_Invoice_Lines::counts();
+
+		if ( self::has_unique_key( $families, 'parent_type' ) && self::has_unique_key( $families, 'parent_user_id' ) ) {
+			$wpdb->query( "ALTER TABLE {$families} DROP INDEX parent_user_id" );
+		}
+
+		$rule_ok = self::has_unique_key( $families, 'parent_type' )
+			&& ! self::has_unique_key( $families, 'parent_user_id' )
+			&& self::table_invoice_lines() === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', [ $wpdb->esc_like( self::table_invoice_lines() ) ] ) );
+
+		return TR_Invoice_Lines::finish_upgrade( $before, $rule_ok );
+	}
+
+	private static function has_unique_key( string $table, string $key ): bool {
+		global $wpdb;
+		$rows = (array) $wpdb->get_results( $wpdb->prepare( "SHOW INDEX FROM {$table} WHERE Key_name = %s", [ $key ] ) );
+
+		return ! empty( $rows ) && 0 === (int) $rows[0]->Non_unique;
 	}
 
 	/**
@@ -685,7 +732,7 @@ class TR_DB {
 			created_at               DATETIME     NOT NULL,
 			updated_at               DATETIME     NOT NULL,
 			PRIMARY KEY  (id),
-			UNIQUE KEY parent_user_id (parent_user_id),
+			UNIQUE KEY parent_type (parent_user_id, family_type),
 			UNIQUE KEY access_token_hash (access_token_hash),
 			UNIQUE KEY message_token_hash (message_token_hash),
 			KEY status (status),
@@ -807,6 +854,22 @@ class TR_DB {
 			PRIMARY KEY  (id),
 			KEY family_id (family_id),
 			KEY created_at (created_at)
+		) {$charset};" );
+
+		$invoice_lines = self::table_invoice_lines();
+		dbDelta( "CREATE TABLE {$invoice_lines} (
+			id           BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+			invoice_id   BIGINT(20) UNSIGNED NOT NULL,
+			student_id   BIGINT(20) UNSIGNED NOT NULL,
+			package_id   BIGINT(20) UNSIGNED NOT NULL,
+			course_id    BIGINT(20) UNSIGNED NOT NULL DEFAULT 0,
+			description  VARCHAR(255) NOT NULL,
+			amount       DECIMAL(12,2) NOT NULL,
+			is_trial     TINYINT(1)   NOT NULL DEFAULT 0,
+			created_at   DATETIME     NOT NULL,
+			PRIMARY KEY  (id),
+			UNIQUE KEY invoice_child_package (invoice_id, student_id, package_id),
+			KEY student_id (student_id)
 		) {$charset};" );
 	}
 }

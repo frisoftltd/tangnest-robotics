@@ -147,6 +147,7 @@ class TR_DB { public static function table_invoices() { return 'wp_tr_invoices';
 class TR_Families {
 	public static function get( int $id ) { return (object) [ 'id' => $id, 'package_id' => $GLOBALS['PACKAGE_ID'], 'parent_user_id' => 77, 'months_paid' => 0, 'family_type' => 'online', 'program_start_date' => null, 'program_end_date' => null ]; }
 	public static function get_by_user( int $u ) { return self::get( 999 ); }
+	public static function get_all_by_user( int $u ) { return [ self::get( 999 ) ]; }
 	public static function increment_months_paid( int $id ) { $GLOBALS['MONTHS'] = ( $GLOBALS['MONTHS'] ?? 0 ) + 1; }
 	public static function is_online( $f ) { return true; } public static function is_camp( $f ) { return false; }
 	public static function total_months( $i ) { return null; }
@@ -165,10 +166,17 @@ class TR_Online {
 	public static function render_dashboard_panel( $f, $s ) {}
 	public static function is_placeholder_email( $e ) { return false; }
 	public static function enrollment_failed( $i ) { return false; }
+	public static function invoices_for_family( int $id ) { return array_values( array_filter( [ TR_Invoices::get( 1 ) ] ) ); }
 	public static function has_enrolled_children( $i ) { return false; } public static function enrollment_state( $r, $i ) { return ''; } public static function failures() { return []; }
 }
 class TR_Camp_Registration { const OPTION = 'y'; public static function settings() { return array_fill_keys( [ 'enabled', 'page_id', 'notify_email' ], '' ); } }
 class TR_Camps { const PAGE = 'tangnest-robotics-camps'; public static function invoice_for_family( int $id ) { return TR_Invoices::get( 1 ); } }
+class TR_Online_Add_Child {
+	public static function user_may_add( $u ) { return true; } public static function render_tile( $f ) {} public static function render_panel( $f, $first ) {} public static function is_open() { return false; }
+}
+class TR_Invoice_Lines {
+	public static function is_trial_invoice( $i ) { return true; } public static function students_for_invoice( $f, $i, $s ) { return $s; } public static function child_name( $s ) { return ''; } public static function render_upgrade_box() {}
+}
 class TR_Reminder_Scheduler { const STAGE_LABELS = []; const STAGES = []; public static function enabled_stages() { return []; } }
 class TR_Message_Tokens { public static function get_or_generate_url( $i ) { return 'https://lms.example/p/tok'; } }
 class TR_Parent_Dashboard { const OPTION_PAGE_ID = 'z'; public static function get_url() { return 'https://lms.example/dashboard/'; } public static function consume_token_login_notice( $i ) { return false; } public static function just_paid() { return false; } public static function build_access_url( $t ) { return 'https://lms.example/p/' . $t; } }
@@ -338,7 +346,7 @@ function parent_views(): array { return [ 'dashboard' => dashboard(), 'invoice e
 function trial_views(): array {
 	$fam = (object) [ 'id' => 999, 'parent_user_id' => 77, 'trial_status' => 'suspended', 'trial_ends_at' => '2026-12-01', 'trial_days' => 7 ];
 	$GLOBALS['MAIL'] = [];
-	call( 'TR_Online_Trials', 'send_suspended_email', $fam, TR_Invoices::get( 1 ) );
+	call( 'TR_Online_Trials', 'send_suspended_email', $fam, [ TR_Invoices::get( 1 ) ] );
 	return [ 'trial email' => $GLOBALS['MAIL'][0], 'trial banner' => render( static fn() => TR_Online_Trials::render_banner( $fam ) ) ];
 }
 site( 'production' );
@@ -430,13 +438,13 @@ $_GET = [ 'tr_notice' => 'check_proxy_refused' ];
 check( false !== strpos( render( [ menu(), 'render_action_notices' ] ), 'The proxy does not allow this check yet' ), 'button: the result is shown on the Invoices screen' );
 // The same on the Online screen.
 site( 'staging', $on, [ 'irembopay_invoice_number' => 'GOOD' ] );
-$row  = (object) [ 'id' => 999, 'invoice' => TR_Invoices::get( 1 ), 'display_name' => 'Made Up', 'user_email' => 'madeup@example.com', 'active_students' => 1, 'package_name' => 'P', 'monthly_amount' => 47500, 'trial_status' => 'none', 'trial_ends_at' => null, 'trial_days' => null, 'created_at' => '2026-12-01 00:00:00' ];
+$row  = (object) [ 'id' => 999, 'invoices' => [ TR_Invoices::get( 1 ) ], 'display_name' => 'Made Up', 'user_email' => 'madeup@example.com', 'active_students' => 1, 'package_name' => 'P', 'monthly_amount' => 47500, 'trial_status' => 'none', 'trial_ends_at' => null, 'trial_days' => null, 'created_at' => '2026-12-01 00:00:00' ];
 $html = render( static fn() => call( 'TR_Online_Page', 'render_row', $row ) );
 check( false !== strpos( $html, 'Check with IremboPay' ) && false !== strpos( $html, 'tr_row_action=check&' ), 'button: offered on the Online screen' );
 $table = ( new ReflectionClass( 'TR_Invoices_Table' ) )->newInstanceWithoutConstructor(); $m = new ReflectionMethod( $table, 'row_actions_for' ); $m->setAccessible( true );
 check( isset( $m->invoke( $table, TR_Invoices::get( 1 ) )['check_irembopay'] ), 'button: offered on the Invoices screen' );
-$row->invoice->irembopay_transaction_id = 'TR-1-LIVE';
-check( false === strpos( render( static fn() => call( 'TR_Online_Page', 'render_row', $row ) ), 'Check with IremboPay' ) && ! isset( $m->invoke( $table, $row->invoice )['check_irembopay'] ), 'button: not offered for a number from the other mode' );
+$row->invoices[0]->irembopay_transaction_id = 'TR-1-LIVE';
+check( false === strpos( render( static fn() => call( 'TR_Online_Page', 'render_row', $row ) ), 'Check with IremboPay' ) && ! isset( $m->invoke( $table, $row->invoices[0] )['check_irembopay'] ), 'button: not offered for a number from the other mode' );
 $_GET = [ 'tr_row_action' => 'check', 'id' => '1', 'page' => 'tangnest-robotics-online' ]; $_REQUEST = $_GET + [ '_wpnonce' => 'wrong' ];
 try { TR_Online_Page::maybe_handle_actions(); $r = 'ran'; } catch ( DieCalled $e ) { $r = 'refused'; }
 check( 'refused' === $r && 'pending' === status(), 'button: on the Online screen a wrong nonce does nothing' );

@@ -48,7 +48,7 @@ class TR_Online_Page {
 		$row_action = sanitize_key( wp_unslash( $_GET['tr_row_action'] ) );
 		$id         = absint( $_GET['id'] );
 
-		if ( ! in_array( $row_action, [ 'rerun', 'delete', 'check' ], true ) || $id <= 0 ) {
+		if ( ! in_array( $row_action, [ 'rerun', 'delete', 'check', 'match' ], true ) || $id <= 0 ) {
 			return;
 		}
 
@@ -56,6 +56,13 @@ class TR_Online_Page {
 
 		if ( ! current_user_can( TR_Admin_Menu::CAP ) ) {
 			wp_die( esc_html__( 'You do not have permission to do that.', 'tangnest-robotics' ) );
+		}
+
+		if ( 'match' === $row_action ) {
+			// v0.15.0: the upgrade check again. Safe at any time: it only adds what is missing.
+			TR_DB::create_tables();
+			$result = TR_DB::migrate_to_invoice_lines();
+			self::redirect( [ 'tr_online_notice' => $result['ok'] ? 'match_ok' : 'match_failed' ] );
 		}
 
 		if ( 'check' === $row_action ) {
@@ -132,6 +139,8 @@ class TR_Online_Page {
 
 		$notices = TR_Payment::check_messages() + [
 			'rerun_ok'       => [ 'success', __( 'Enrollment re-run:', 'tangnest-robotics' ) . ' ' . $msg ],
+			'match_ok'       => [ 'success', __( 'The check has run again. The numbers are the same before and after.', 'tangnest-robotics' ) ],
+			'match_failed'   => [ 'error', __( 'The check has run again and something still differs. See the numbers below and the plugin log.', 'tangnest-robotics' ) ],
 			'trial_ok'       => [ 'success', $msg ],
 			'trial_failed'   => [ 'error', $msg ],
 			'rerun_failed'   => [ 'error', __( 'Enrollment could not be completed:', 'tangnest-robotics' ) . ' ' . $msg ],
@@ -200,6 +209,7 @@ class TR_Online_Page {
 				</tbody>
 			</table>
 
+			<?php TR_Invoice_Lines::render_upgrade_box(); ?>
 			<?php self::render_completed_list( TR_Online::completed_with_payment() ); ?>
 		</div>
 		<?php
@@ -235,30 +245,73 @@ class TR_Online_Page {
 		<?php
 	}
 
+	/** What the children on one invoice can do now. */
+	private static function render_enrollment( object $row, ?object $invoice, bool $many ): void {
+		$status   = $invoice ? TR_Invoices::effective_status( $invoice ) : '';
+		$enrolled = TR_Online::has_enrolled_children( (int) $row->id, $invoice ? (int) $invoice->id : 0 );
+		$state    = TR_Online::enrollment_state( $row, $invoice );
+		$failures = TR_Online::failures();
+		?>
+		<div style="margin-bottom:6px;">
+			<?php if ( $many ) : ?>#<?php echo esc_html( (string) (int) $invoice->id ); ?>: <?php endif; ?>
+			<?php if ( 'failed' === $state ) : ?>
+				<span class="tr-warning-flag"><?php esc_html_e( '⚠ Enrollment failed — access NOT granted', 'tangnest-robotics' ); ?></span>
+				<?php if ( $invoice && isset( $failures[ (int) $invoice->id ] ) ) : ?>
+					<br><span class="tr-invoice-meta"><?php echo esc_html( (string) ( $failures[ (int) $invoice->id ]['message'] ?? '' ) ); ?></span>
+				<?php endif; ?>
+				<br><span class="tr-invoice-meta"><?php esc_html_e( 'Use "Re-run enrollment" to repair it.', 'tangnest-robotics' ); ?></span>
+			<?php elseif ( 'suspended' === $state ) : ?>
+				<strong><?php esc_html_e( 'Suspended', 'tangnest-robotics' ); ?></strong>
+				<br><span class="tr-invoice-meta"><?php esc_html_e( 'Access paused; the enrollment is kept and comes back on payment.', 'tangnest-robotics' ); ?></span>
+			<?php elseif ( 'not_enrolled' === $state ) : ?>
+				<span class="tr-warning-flag"><?php esc_html_e( '⚠ Not enrolled', 'tangnest-robotics' ); ?></span>
+				<br><span class="tr-invoice-meta"><?php esc_html_e( 'Use "Re-run enrollment".', 'tangnest-robotics' ); ?></span>
+			<?php elseif ( $enrolled ) : ?>
+				<strong><?php esc_html_e( 'Enrolled', 'tangnest-robotics' ); ?></strong>
+				<?php if ( in_array( $status, [ 'cancelled', 'waived' ], true ) ) : ?>
+					<br><span class="tr-warning-flag"><?php
+					/* translators: %s: invoice status */
+					printf( esc_html__( '⚠ Invoice is %s but the children are still enrolled — access is kept; revoke it in Tutor yourself if you want to.', 'tangnest-robotics' ), esc_html( $status ) ); ?></span>
+				<?php endif; ?>
+			<?php elseif ( $invoice && 'paid' === $invoice->status ) : ?>
+				<span class="tr-warning-flag"><?php esc_html_e( '⚠ Paid, not enrolled', 'tangnest-robotics' ); ?></span>
+				<?php if ( isset( $failures[ (int) $invoice->id ] ) ) : ?>
+					<br><span class="tr-invoice-meta"><?php echo esc_html( (string) ( $failures[ (int) $invoice->id ]['message'] ?? '' ) ); ?></span>
+				<?php endif; ?>
+			<?php else : ?>
+				<?php esc_html_e( 'Waiting for payment', 'tangnest-robotics' ); ?>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+
 	private static function render_row( object $row ): void {
-		$family_id = (int) $row->id;
-		$invoice   = $row->invoice;
-		$status    = $invoice ? TR_Invoices::effective_status( $invoice ) : '';
-		$unpaid    = in_array( $status, [ 'pending', 'overdue' ], true );
-		$enrolled  = TR_Online::has_enrolled_children( $family_id );
-		$state     = TR_Online::enrollment_state( $row, $invoice );
-		$failures  = TR_Online::failures();
+		$family_id  = (int) $row->id;
+		// v0.15.0: one invoice per time children were added. With a single one the row looks as it always did.
+		$invoices   = $row->invoices;
+		$many       = count( $invoices ) > 1;
+		$students   = $many ? TR_Students::get_list( [ 'family_id' => $family_id, 'orderby' => 'id', 'per_page' => 50 ] ) : [];
+		$trial_open = TR_Online_Trials::open_invoices( $row );
 
 		$edit_url = add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'action' => 'edit', 'id' => $family_id ], admin_url( 'admin.php' ) );
 
 		$actions = [ '<a href="' . esc_url( $edit_url ) . '">' . esc_html__( 'Edit', 'tangnest-robotics' ) . '</a>' ];
 
-		if ( $unpaid ) {
-			$pay_url   = add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'action' => 'record_payment', 'id' => (int) $invoice->id ], admin_url( 'admin.php' ) );
-			if ( TR_Payment::can_check( $invoice ) ) {
-				$actions[] = '<a href="' . esc_url( self::row_action_url( 'check', (int) $invoice->id ) ) . '">' . esc_html__( 'Check with IremboPay', 'tangnest-robotics' ) . '</a>';
+		foreach ( $invoices as $invoice ) {
+			$number = $many ? ' #' . (int) $invoice->id : '';
+			$unpaid = in_array( $invoice->status, [ 'pending', 'overdue' ], true );
+			if ( $unpaid ) {
+				$pay_url   = add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'action' => 'record_payment', 'id' => (int) $invoice->id ], admin_url( 'admin.php' ) );
+				if ( TR_Payment::can_check( $invoice ) ) {
+					$actions[] = '<a href="' . esc_url( self::row_action_url( 'check', (int) $invoice->id ) ) . '">' . esc_html__( 'Check with IremboPay', 'tangnest-robotics' ) . $number . '</a>';
+				}
+				$waive_url = add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'action' => 'waive', 'id' => (int) $invoice->id ], admin_url( 'admin.php' ) );
+				$actions[] = '<a href="' . esc_url( $pay_url ) . '">' . esc_html__( 'Record payment', 'tangnest-robotics' ) . $number . '</a>';
+				$actions[] = '<a href="' . esc_url( $waive_url ) . '">' . esc_html__( 'Waive', 'tangnest-robotics' ) . $number . '</a>';
 			}
-			$waive_url = add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'action' => 'waive', 'id' => (int) $invoice->id ], admin_url( 'admin.php' ) );
-			$actions[] = '<a href="' . esc_url( $pay_url ) . '">' . esc_html__( 'Record payment', 'tangnest-robotics' ) . '</a>';
-			$actions[] = '<a href="' . esc_url( $waive_url ) . '">' . esc_html__( 'Waive', 'tangnest-robotics' ) . '</a>';
-		}
-		if ( $invoice && ( 'paid' === $invoice->status || ( TR_Online_Trials::STATUS_ACTIVE === TR_Online_Trials::status( $row ) && $unpaid ) ) ) {
-			$actions[] = '<a href="' . esc_url( self::row_action_url( 'rerun', (int) $invoice->id ) ) . '">' . esc_html__( 'Re-run enrollment', 'tangnest-robotics' ) . '</a>';
+			if ( 'paid' === $invoice->status || ( TR_Online_Trials::STATUS_ACTIVE === TR_Online_Trials::status( $row ) && in_array( $invoice, $trial_open, false ) ) ) {
+				$actions[] = '<a href="' . esc_url( self::row_action_url( 'rerun', (int) $invoice->id ) ) . '">' . esc_html__( 'Re-run enrollment', 'tangnest-robotics' ) . $number . '</a>';
+			}
 		}
 		$actions[] = '<a href="' . esc_url( self::row_action_url( 'delete', $family_id ) ) . '" class="submitdelete" onclick="return confirm(\'' . esc_js( __( 'Permanently delete this online family, its children, their learning accounts and the unpaid invoice? This cannot be undone.', 'tangnest-robotics' ) ) . '\');">' . esc_html__( 'Delete', 'tangnest-robotics' ) . '</a>';
 		?>
@@ -272,52 +325,35 @@ class TR_Online_Page {
 			<td><?php echo esc_html( $row->package_name ?? __( '(deleted package)', 'tangnest-robotics' ) ); ?></td>
 			<td><?php echo esc_html( number_format( (float) $row->monthly_amount, 0 ) ); ?> RWF</td>
 			<td>
-				<?php if ( $invoice ) : ?>
+				<?php foreach ( $invoices as $invoice ) : ?>
+					<?php $status = TR_Invoices::effective_status( $invoice ); ?>
+					<?php if ( $many ) : ?>
+						<div style="margin-bottom:6px;">
+							#<?php echo esc_html( (string) (int) $invoice->id ); ?> &middot; <?php echo esc_html( number_format( (float) $invoice->amount, 0 ) ); ?> RWF<br>
+							<span class="tr-invoice-meta"><?php echo esc_html( implode( ', ', array_map( [ 'TR_Invoice_Lines', 'child_name' ], TR_Invoice_Lines::students_for_invoice( $family_id, (int) $invoice->id, $students ) ) ) ); ?></span><br>
+					<?php endif; ?>
 					<span class="tr-badge tr-badge--<?php echo esc_attr( $status ); ?>"><?php echo esc_html( ucfirst( $status ) ); ?></span>
-				<?php else : ?>
+					<?php if ( $many ) : ?></div><?php endif; ?>
+				<?php endforeach; ?>
+				<?php if ( empty( $invoices ) ) : ?>
 					&#8212;
 				<?php endif; ?>
 			</td>
 			<td>
-				<?php if ( 'failed' === $state ) : ?>
-					<span class="tr-warning-flag"><?php esc_html_e( '⚠ Enrollment failed — access NOT granted', 'tangnest-robotics' ); ?></span>
-					<?php if ( $invoice && isset( $failures[ (int) $invoice->id ] ) ) : ?>
-						<br><span class="tr-invoice-meta"><?php echo esc_html( (string) ( $failures[ (int) $invoice->id ]['message'] ?? '' ) ); ?></span>
-					<?php endif; ?>
-					<br><span class="tr-invoice-meta"><?php esc_html_e( 'Use "Re-run enrollment" to repair it.', 'tangnest-robotics' ); ?></span>
-				<?php elseif ( 'suspended' === $state ) : ?>
-					<strong><?php esc_html_e( 'Suspended', 'tangnest-robotics' ); ?></strong>
-					<br><span class="tr-invoice-meta"><?php esc_html_e( 'Access paused; the enrollment is kept and comes back on payment.', 'tangnest-robotics' ); ?></span>
-				<?php elseif ( 'not_enrolled' === $state ) : ?>
-					<span class="tr-warning-flag"><?php esc_html_e( '⚠ Not enrolled', 'tangnest-robotics' ); ?></span>
-					<br><span class="tr-invoice-meta"><?php esc_html_e( 'Use "Re-run enrollment".', 'tangnest-robotics' ); ?></span>
-				<?php elseif ( $enrolled ) : ?>
-					<strong><?php esc_html_e( 'Enrolled', 'tangnest-robotics' ); ?></strong>
-					<?php if ( in_array( $status, [ 'cancelled', 'waived' ], true ) ) : ?>
-						<br><span class="tr-warning-flag"><?php
-						/* translators: %s: invoice status */
-						printf( esc_html__( '⚠ Invoice is %s but the children are still enrolled — access is kept; revoke it in Tutor yourself if you want to.', 'tangnest-robotics' ), esc_html( $status ) ); ?></span>
-					<?php endif; ?>
-				<?php elseif ( $invoice && 'paid' === $invoice->status ) : ?>
-					<span class="tr-warning-flag"><?php esc_html_e( '⚠ Paid, not enrolled', 'tangnest-robotics' ); ?></span>
-					<?php if ( isset( $failures[ (int) $invoice->id ] ) ) : ?>
-						<br><span class="tr-invoice-meta"><?php echo esc_html( (string) ( $failures[ (int) $invoice->id ]['message'] ?? '' ) ); ?></span>
-					<?php endif; ?>
-				<?php else : ?>
-					<?php esc_html_e( 'Waiting for payment', 'tangnest-robotics' ); ?>
-				<?php endif; ?>
+				<?php foreach ( ! empty( $invoices ) ? $invoices : [ null ] as $invoice ) { self::render_enrollment( $row, $invoice, $many ); } ?>
 			</td>
 			<td>
 				<?php
 				$trial_status = TR_Online_Trials::status( $row );
 				echo esc_html( 'none' === $trial_status ? '—' : ucfirst( $trial_status ) );
-				if ( TR_Online_Trials::STATUS_ACTIVE === $trial_status && in_array( $status, [ 'cancelled', 'waived' ], true ) ) :
+				$status = ! empty( $invoices ) ? TR_Invoices::effective_status( $invoices[0] ) : '';
+				if ( TR_Online_Trials::STATUS_ACTIVE === $trial_status && empty( $trial_open ) && in_array( $status, [ 'cancelled', 'waived' ], true ) ) :
 					?>
 					<br><span class="tr-warning-flag"><?php
 					/* translators: %s: invoice status */
 					printf( esc_html__( '⚠ Invoice is %s during a trial — nothing happens automatically. Record payment, or end the trial.', 'tangnest-robotics' ), esc_html( $status ) ); ?></span>
 				<?php endif; ?>
-				<?php if ( in_array( $trial_status, [ TR_Online_Trials::STATUS_ACTIVE, TR_Online_Trials::STATUS_SUSPENDED ], true ) && $unpaid ) : ?>
+				<?php if ( in_array( $trial_status, [ TR_Online_Trials::STATUS_ACTIVE, TR_Online_Trials::STATUS_SUSPENDED ], true ) && ! empty( $trial_open ) ) : ?>
 					<form method="post" style="margin-top:6px;">
 						<?php wp_nonce_field( 'tr_online_trial_extend_' . $family_id, 'tr_online_trial_nonce' ); ?>
 						<input type="hidden" name="tr_online_trial_action" value="extend">

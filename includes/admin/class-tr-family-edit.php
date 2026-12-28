@@ -99,6 +99,21 @@ class TR_Family_Edit {
 
 		$existing_family = $family_id > 0 ? TR_Families::get( $family_id ) : null;
 
+		// v0.15.0: a child added to an ONLINE family needs a learning account
+		// and an invoice of its own. The rows are taken out of this form's own
+		// flow, checked here before anything is written, and added after the
+		// save by the same code as the parent's "Add a child".
+		$online_children = [];
+		if ( $existing_family && TR_Families::is_online( $existing_family ) && ! empty( $valid_children ) ) {
+			$online_children = $valid_children;
+			$valid_children  = [];
+
+			$online_error = $package_id !== (int) $existing_family->package_id
+				? __( 'Save the change of package first, then add the child.', 'tangnest-robotics' )
+				: TR_Online_Add_Child::staff_error( $existing_family, $online_children );
+			$errors = array_merge( $errors, array_filter( [ TR_Online_Add_Child::staff_consent_error(), $online_error ] ) );
+		}
+
 		// v0.10.0: existing active children plus whatever's being added in
 		// this very submit (inserted as 'active' further down) — the count
 		// every price lookup below is driven by.
@@ -163,6 +178,8 @@ class TR_Family_Edit {
 		if ( null !== $package && ! $pricing_blocked ) {
 			if ( null !== $negotiated_amount_final ) {
 				$monthly_amount = $negotiated_amount_final;
+			} elseif ( 0 === $prospective_count && ! empty( $online_children ) ) {
+				$monthly_amount = 0.0; // every earlier child has left; the new invoice is added to this
 			} else {
 				$monthly_amount = TR_Families::price_for_child_count( $package_id, $prospective_count );
 				if ( null === $monthly_amount ) {
@@ -371,12 +388,21 @@ class TR_Family_Edit {
 			self::maybe_stash_invoice_offer( $family_id, $monthly_amount );
 		}
 
-		wp_safe_redirect( add_query_arg( [
-			'page'    => TR_Admin_Menu::PAGE_FAMILIES,
-			'action'  => 'edit',
-			'id'      => $family_id,
-			'updated' => 1,
-		], admin_url( 'admin.php' ) ) );
+		$done = [ 'updated' => 1 ];
+		if ( ! empty( $online_children ) ) {
+			$added = TR_Online_Add_Child::staff_add( TR_Families::get( $family_id ), $online_children, $admin_id );
+			if ( '' !== $added['error'] ) {
+				set_transient( self::state_key(), [ 'errors' => [ $added['error'] ], 'values' => [] ], MINUTE_IN_SECONDS );
+			} else {
+				$done['tr_child_invoice'] = $added['invoice_id'];
+			}
+		}
+
+		wp_safe_redirect( add_query_arg( array_merge( [
+			'page'   => TR_Admin_Menu::PAGE_FAMILIES,
+			'action' => 'edit',
+			'id'     => $family_id,
+		], $done ), admin_url( 'admin.php' ) ) );
 		exit;
 	}
 
@@ -392,6 +418,11 @@ class TR_Family_Edit {
 	 * nothing happened and why.
 	 */
 	private static function maybe_stash_invoice_offer( int $family_id, float $new_amount ): void {
+		// v0.15.0: with several invoices, none of them is the family's whole amount.
+		if ( count( TR_Online::invoices_for_family( $family_id ) ) > 1 && TR_Families::is_online( TR_Families::get( $family_id ) ) ) {
+			return;
+		}
+
 		$current_period  = current_datetime()->format( 'Y-m' );
 		$current_invoice = TR_Invoices::get_for_period( $family_id, $current_period );
 
@@ -741,6 +772,7 @@ class TR_Family_Edit {
 			<?php if ( isset( $_GET['updated'] ) ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Family saved.', 'tangnest-robotics' ); ?></p></div>
 			<?php endif; ?>
+			<?php TR_Online_Add_Child::render_staff_notice(); ?>
 
 			<?php if ( $invoice_offer && empty( $invoice_offer['unchanged'] ) ) : ?>
 				<div class="notice notice-warning">
@@ -964,6 +996,10 @@ class TR_Family_Edit {
 
 				<h3><?php esc_html_e( 'Add child', 'tangnest-robotics' ); ?></h3>
 				<p class="description"><?php esc_html_e( 'Add as many children as needed, then save once. They all share the family\'s package above.', 'tangnest-robotics' ); ?></p>
+				<?php if ( $family && TR_Families::is_online( $family ) ) : ?>
+					<p class="description"><?php esc_html_e( 'Online family: each new child gets a learning account, and the new children together get one new invoice. The usernames and passwords are emailed to the parent; staff do not see them.', 'tangnest-robotics' ); ?></p>
+					<?php TR_Online_Add_Child::render_staff_consent( true ); ?>
+				<?php endif; ?>
 				<?php
 				// v0.10.3: the TOTAL child count (existing active children
 				// plus whatever rows are shown below), not a count of new

@@ -306,7 +306,7 @@ A parent fills one public form and, in one submission, gets a parent account (si
 - **Family type `online`:** `family_type = 'online'`, `billing_day` NULL. It is absent from the invoice generator (the generator lists `billing_type()` families only) and reported separately from programme and camp money: Robotics → **Online**, and an Online block in `wp tangnest status`.
 - **Package setup:** Robotics → Packages → edit → **Show on the online course registration form** and the **Tutor course ID** (the number in the course's edit-page address). This is its own flag — `show_on_registration` belongs to the camp form. A package appears on the form only when it is active, priced for 1–3 children **and** the additional-child price (4 children = 3-child price + additional), has a product code and a Tutor course. The Packages list says why a ticked package is held back.
 - **Page and settings:** a page containing `[tangnest_course_registration]`; Robotics → Settings → Online course registration (off by default; page; notify email; editable parental-consent wording). The form has an honeypot, a signed time check, a nonce and 5 submissions per IP per hour, and validates everything again server-side (1–4 children, names, package, consent). The price is computed on the server — there is no amount field.
-- **Repeat parent email is rejected** (one family per parent). A parent who is signed in with a family is sent to their dashboard.
+- **Returning parents (v0.15.0):** a known email gets "This email already has an account. Please sign in to add a child." with a sign-in link, and nothing is created. Such tries count towards the hourly limit. A signed-in parent with a family sees links to "Add a child" and "My dashboard" instead of the form.
 - **Child accounts:** role `subscriber`, marked with user meta linking the family and child. Username = first name + number; password = three words and a number from a secure random source (WordPress stores only its hash; it is never logged, never stored in plain text, never shown in admin). The credentials are emailed **once, to the parent**, and the parent can get a new password for any child from the dashboard (shown once on that page, nothing emailed). A child email is optional; without one the account gets `child-<id>@students.tangnest.invalid` (the reserved `.invalid` TLD cannot be delivered anywhere). A child login has no family record, so it cannot reach the parent dashboard.
 - **No mail to placeholders, two layers:** WordPress's new-user / password-change / email-change notifications are switched off for child accounts, and a `pre_wp_mail` filter drops any message to a `.invalid` address (this also catches Tutor Pro's enrollment email); a mixed recipient list is re-sent to the real recipients only. Each drop logs one line. Note: Tutor Pro also emails the course instructor for each child enrolled.
 - **Enrollment:** `TR_Invoices::mark_paid()` fires `tr_invoice_paid` once per real unpaid→paid change, whichever path got there (IremboPay webhook, admin "Record payment"). For an online family's invoice each active child is enrolled with `tutor_utils()->do_enroll( $course_id, 0, $child_user_id )` unless they already have a completed enrollment, so webhook retries never double-enroll. An invoice that was **waived or cancelled** before it was paid is never auto-enrolled. If Tutor is inactive or an enrollment fails it is logged and shown as an admin notice on every plugin screen, with a **Re-run enrollment** action (Online screen) and `wp tangnest online-enroll <invoice_id>`; both refuse anything that is not a paid online invoice. Cancelled or waived **after** enrollment keeps access and shows a warning on the Online screen; revoking is a manual action in Tutor.
@@ -324,7 +324,29 @@ Set **Free trial (days)** on a package (Robotics → Packages → edit; blank or
 - **Online screen:** trial status, end date, days left; **Extend** (re-arms both reminders; reactivates a suspended trial from today) and **End trial now** (no grace). **`wp tangnest status`** gains an "Online trials" line.
 - Settings (Robotics → Settings → Online course registration): grace days, reminder days, trial limit and the wording of the separate trial tickbox (`{days}` and `{date}` are filled in). Have the wording confirmed by your adviser.
 
+### Add a child (v0.15.0)
+
+Every parent dashboard ends its children list with **+ Add another child** (`a.tr-dashboard__add-child`).
+
+- **Online family:** form, then the price and what happens next, then Confirm. The child's account, one new invoice and its line are created together or not at all. The username and password are shown once and emailed to the parent. The child takes the family's course. Up to 4 children per family.
+- **Programme or camp family:** a short request that emails the notification address and adds a family event. Nothing is created.
+- **Price:** the package price for all children together, minus what is already invoiced for the children who are there (before any staff discount). With 47,500 / 85,000 / 120,000 the 2nd child is 37,500 and the 3rd 35,000. If it cannot be worked out, the parent is asked to contact Tangnest.
+- **Each invoice opens the course only for its own children** (`wp_tr_invoice_lines`). During a running trial a new child joins at once with the same last day, if the course has a place. A trial ends only when all its invoices are paid; after the grace days only children on unpaid invoices are paused.
+- **Staff:** adding a child to an online family (family or student screen) runs the same code. Staff tick that the parent agreed, never see the password, and get a "Send access link" button.
+- **One family per parent and type:** a programme or camp parent can also have an online family.
+- **Safety:** the family always comes from the signed-in account, a form works once, one parent can add once a minute, and a child's login can never add a child.
+- **Consent:** date, wording and parent are saved with each child's account (`tr_child_consent`).
+
 ## Changelog
+
+### v0.15.0
+
+- New: **"Add a child"** for parents and staff, and a clear way back for returning parents (see above).
+- New: an online family can have several invoices. The dashboard, the Online screen, the trial job and the reports read all of them.
+- Changed: signed-in parents are no longer redirected away from the registration page.
+- **Database 0.15.0:** new table `wp_tr_invoice_lines`; one family per parent and type instead of one per parent. The upgrade runs by itself on the first page view and compares the counts and totals before and after. If they differ, "Add a child" stays off and staff see a warning. Old online invoices whose children do not match beyond doubt are listed on Robotics → Online, never guessed. **Make a database backup first.**
+- Way back: before "Add a child" has been used, installing 0.14.3 again is enough. After that, restore the backup.
+- Programme and camp families: no change except the button.
 
 ### v0.14.3
 

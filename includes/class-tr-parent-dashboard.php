@@ -191,6 +191,11 @@ class TR_Parent_Dashboard {
 			[],
 			TANGNEST_ROBOTICS_VERSION
 		);
+
+		// v0.15.0: "Add a child" uses the registration forms' look.
+		if ( TR_Online_Add_Child::is_open() ) {
+			TR_Online_Registration::enqueue_style();
+		}
 	}
 
 	public function render_shortcode(): string {

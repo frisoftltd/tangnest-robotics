@@ -380,3 +380,16 @@
 	margin-top: 12px;
 	font-size: 0.9rem;
 }
+
+/* v0.15.0 — "+ Add another child", the last tile of the children list. The theme
+   styles it; :where() keeps this fallback weaker than any theme rule. */
+:where(.tr-dashboard__add-child) {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 64px;
+	padding: 16px;
+	border: 2px dashed currentColor;
+	border-radius: 8px;
+	text-decoration: none;
+}

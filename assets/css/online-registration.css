@@ -31,6 +31,12 @@
 }
 .tr-camp-reg.tr-online-reg .tr-online-reg__consent label { margin: 0; padding: 8px 0; font-size: 15px; line-height: 1.5; }
 
+/* v0.15.0: "Add a child" / "My dashboard" / "Sign in". */
+.tr-camp-reg.tr-online-reg .tr-online-reg__link { display: inline-block; margin-right: 16px; padding: 10px 0; color: var(--tr-teal-dark); font-weight: 600; }
+
+/* v0.15.0: a hidden part of the form stays hidden whatever the theme says about fieldsets. */
+.tr-camp-reg.tr-online-reg fieldset[hidden] { display: none; }
+
 @media (min-width: 600px) {
 	.tr-camp-reg.tr-online-reg .tr-camp-reg__child { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; }
 	.tr-camp-reg.tr-online-reg .tr-camp-reg__child input { grid-column: auto; }

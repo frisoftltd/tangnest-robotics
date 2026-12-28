@@ -243,6 +243,7 @@ class TR_Programs {
 
 // v0.13.0 — the online-course data source `wp tangnest status` reads. Its
 // revenue must show up ONLY in the Online block.
+class TR_Invoice_Lines { public static function upgrade_ok(): bool { return true; } public static function unmatched(): array { return []; } }
 class TR_Online {
 	public static function summary(): array {
 		return [
@@ -467,6 +468,7 @@ check( none_contain( $lines, 'raw' ) && none_contain( $lines, 'http' ), 'status:
 check( has_line( $lines, 'Camps         3 active, 1 past' ), 'status: Camps block shows active/past camp counts' );
 check( has_line( $lines, 'Camp revenue  270,000 RWF invoiced, 180,000 collected, 90,000 outstanding' ), 'status: Camps block shows camp revenue' );
 check( has_line( $lines, 'Online trials 1 active, 1 suspended, 2 converted' ), 'status: Online block shows trial counts, apart from programme and camp' );
+check( has_line( $lines, 'Add a child   ready, 0 old invoice(s) not matched to children' ), 'status: says whether "Add a child" is ready (v0.15.0)' );
 check( ! has_substring( $lines, 'Outstanding   270' ) && ! has_substring( $lines, 'Outstanding   90,000' ), 'status: camp revenue never appears in the programme Outstanding figure' );
 
 // Family 2 is active with billing_day=24 but no package — it can never

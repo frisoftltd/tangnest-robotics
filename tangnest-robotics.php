@@ -3,7 +3,7 @@
  * Plugin Name:       Tangnest Robotics — Class & Payment Manager
  * Plugin URI:        https://github.com/frisoftltd/tangnest-robotics
  * Description:       Manages robotics class enrollment, family billing, and IremboPay payments for Tangnest. Standalone — does not require WooCommerce or Tutor LMS.
- * Version:           0.14.3
+ * Version:           0.15.0
  * Author:            Fri Soft Ltd
  * Author URI:        https://frisoft.rw
  * License:           GPL-2.0-or-later
@@ -15,8 +15,8 @@
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-define( 'TANGNEST_ROBOTICS_VERSION',     '0.14.3' );
-define( 'TANGNEST_ROBOTICS_DB_VERSION',  '0.14.0' );
+define( 'TANGNEST_ROBOTICS_VERSION',     '0.15.0' );
+define( 'TANGNEST_ROBOTICS_DB_VERSION',  '0.15.0' );
 define( 'TANGNEST_ROBOTICS_PLUGIN_FILE', __FILE__ );
 define( 'TANGNEST_ROBOTICS_PLUGIN_DIR',  plugin_dir_path( __FILE__ ) );
 define( 'TANGNEST_ROBOTICS_PLUGIN_URL',  plugin_dir_url( __FILE__ ) );
@@ -64,6 +64,7 @@ final class Tangnest_Robotics {
 		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-notifications.php';
 		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-parent-dashboard.php';
 		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-invoices.php';
+		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-invoice-lines.php';
 		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-invoice-generator.php';
 		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-reminder-scheduler.php';
 		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-cron.php';
@@ -76,6 +77,7 @@ final class Tangnest_Robotics {
 		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-online.php';
 		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-online-registration.php';
 		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-online-trials.php';
+		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-online-add-child.php';
 
 		if ( is_admin() ) {
 			require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/admin/class-tr-admin-menu.php';
@@ -115,6 +117,7 @@ final class Tangnest_Robotics {
 		new TR_Camp_Registration();
 		new TR_Online();
 		new TR_Online_Registration();
+		new TR_Online_Add_Child();
 
 		if ( is_admin() ) {
 			new TR_Admin_Menu();
@@ -182,8 +185,10 @@ tangnest_robotics();
 
 register_activation_hook( TANGNEST_ROBOTICS_PLUGIN_FILE, function() {
 	require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-db.php';
+	// v0.15.0: through the version check, so that switching the plugin off and
+	// on after a manual upload can never skip a migration.
+	TR_DB::maybe_upgrade();
 	TR_DB::create_tables();
-	update_option( TR_DB::DB_VERSION_OPTION, TANGNEST_ROBOTICS_DB_VERSION );
 
 	require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-cron.php';
 	TR_Cron::maybe_schedule();

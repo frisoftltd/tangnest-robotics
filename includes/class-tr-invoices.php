@@ -369,7 +369,12 @@ class TR_Invoices {
 
 		$sql = $wpdb->prepare( "DELETE FROM " . self::table() . " WHERE id = %d", [ $id ] );
 
-		return false !== $wpdb->query( $sql );
+		if ( false === $wpdb->query( $sql ) ) {
+			return false;
+		}
+		TR_Invoice_Lines::delete_by_invoice( $id );
+
+		return true;
 	}
 
 	/**

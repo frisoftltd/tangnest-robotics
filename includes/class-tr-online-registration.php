@@ -35,7 +35,6 @@ class TR_Online_Registration {
 
 	public function __construct() {
 		add_shortcode( self::SHORTCODE, [ $this, 'render_shortcode' ] );
-		add_action( 'template_redirect', [ $this, 'maybe_redirect_signed_in_parent' ], 5 );
 		add_action( 'template_redirect', [ $this, 'maybe_handle_submit' ], 6 );
 		add_action( 'wp_enqueue_scripts', [ $this, 'maybe_enqueue_assets' ] );
 	}
@@ -74,29 +73,10 @@ class TR_Online_Registration {
 		}
 	}
 
-	private static function enqueue_style(): void {
+	public static function enqueue_style(): void {
 		// The camp form's stylesheet carries the shared look; the second file only adds what this form needs on top.
 		wp_enqueue_style( 'tangnest-robotics-camp-registration', TANGNEST_ROBOTICS_PLUGIN_URL . 'assets/css/camp-registration.css', [], TANGNEST_ROBOTICS_VERSION );
 		wp_enqueue_style( 'tangnest-robotics-online-registration', TANGNEST_ROBOTICS_PLUGIN_URL . 'assets/css/online-registration.css', [ 'tangnest-robotics-camp-registration' ], TANGNEST_ROBOTICS_VERSION );
-	}
-
-	/** A signed-in parent who already has a family has nothing to register — straight to the dashboard. */
-	public function maybe_redirect_signed_in_parent(): void {
-		if ( ! self::is_enabled() || ! $this->is_registration_page() || ! is_user_logged_in() ) {
-			return;
-		}
-
-		if ( null === TR_Families::get_by_user( get_current_user_id() ) ) {
-			return;
-		}
-
-		$dashboard_url = TR_Parent_Dashboard::get_url();
-		if ( '' === $dashboard_url ) {
-			return;
-		}
-
-		wp_safe_redirect( $dashboard_url );
-		exit;
 	}
 
 	// ------------------------------------------------------------ abuse protection
@@ -200,7 +180,11 @@ class TR_Online_Registration {
 
 		if ( ! empty( $result['errors'] ) ) {
 			self::log_submission( 'rejected_validation', [ 'fields' => implode( ',', array_keys( $result['errors'] ) ) ] );
-			self::$state = [ 'errors' => $result['errors'], 'values' => self::posted_values() ];
+			// v0.15.0: otherwise the form would answer "is this email known?" without limit.
+			if ( ! empty( $result['known_email'] ) ) {
+				self::record_submission_for_rate_limit();
+			}
+			self::$state = [ 'errors' => $result['errors'], 'values' => self::posted_values(), 'known_email' => ! empty( $result['known_email'] ) ];
 			return;
 		}
 
@@ -255,11 +239,12 @@ class TR_Online_Registration {
 	 * Server-side validation of EVERYTHING — nothing the browser enforced is
 	 * trusted, and no amount is ever read from the request.
 	 *
-	 * @return array{errors: array<string,string>, clean: array}
+	 * @return array{errors: array<string,string>, clean: array, known_email: bool}
 	 */
 	public static function validate( array $values ): array {
-		$errors = [];
-		$clean  = [];
+		$errors      = [];
+		$clean       = [];
+		$known_email = false;
 
 		$clean['first_name'] = trim( (string) ( $values['first_name'] ?? '' ) );
 		$clean['last_name']  = trim( (string) ( $values['last_name'] ?? '' ) );
@@ -273,8 +258,9 @@ class TR_Online_Registration {
 		if ( ! is_email( $clean['email'] ) || TR_Online::is_placeholder_email( $clean['email'] ) ) {
 			$errors['email'] = __( 'Please enter a valid email address.', 'tangnest-robotics' );
 		} elseif ( email_exists( $clean['email'] ) ) {
-			// Rejected, never merged: one family per parent. Says nothing about what kind of account it is.
-			$errors['email'] = __( 'An account already exists for this email address, so we cannot register you again here. Please sign in, or contact Tangnest and we will help.', 'tangnest-robotics' );
+			// Rejected, never merged: a returning parent signs in and uses "Add a child". Says nothing about what kind of account it is.
+			$errors['email'] = __( 'This email already has an account. Please sign in to add a child.', 'tangnest-robotics' );
+			$known_email     = true;
 		}
 
 		$clean['phone'] = TR_Camp_Registration::normalize_phone( (string) ( $values['phone'] ?? '' ) );
@@ -282,38 +268,7 @@ class TR_Online_Registration {
 			$errors['phone'] = __( 'Phone must be the full international number, starting with + and the country code — e.g. +250788123456.', 'tangnest-robotics' );
 		}
 
-		$clean['children'] = [];
-		$child_error       = '';
-		$seen_emails       = [ strtolower( $clean['email'] ) => true ];
-		foreach ( (array) ( $values['children'] ?? [] ) as $row ) {
-			$first = trim( (string) ( $row['first_name'] ?? '' ) );
-			$last  = trim( (string) ( $row['last_name'] ?? '' ) );
-			$email = trim( (string) ( $row['email'] ?? '' ) );
-
-			if ( '' === $first && '' === $last && '' === $email ) {
-				continue;
-			}
-			if ( '' === $first || '' === $last ) {
-				$child_error = __( 'Each child needs both a first and a last name.', 'tangnest-robotics' );
-				continue;
-			}
-			if ( mb_strlen( $first ) > 60 || mb_strlen( $last ) > 60 ) {
-				$child_error = __( 'Names must be 60 characters or fewer.', 'tangnest-robotics' );
-				continue;
-			}
-
-			// The email is optional — the normal case is none. If given it must be real and unused.
-			if ( '' !== $email ) {
-				$key = strtolower( $email );
-				if ( ! is_email( $email ) || TR_Online::is_placeholder_email( $email ) || isset( $seen_emails[ $key ] ) || email_exists( $email ) ) {
-					$child_error = __( 'A child\'s email address could not be used (it may be invalid or already in use). Leave it blank to give the child a username and password instead.', 'tangnest-robotics' );
-					continue;
-				}
-				$seen_emails[ $key ] = true;
-			}
-
-			$clean['children'][] = [ 'first_name' => $first, 'last_name' => $last, 'email' => $email ];
-		}
+		[ $clean['children'], $child_error ] = self::clean_children( (array) ( $values['children'] ?? [] ), [ strtolower( $clean['email'] ) => true ] );
 
 		if ( '' !== $child_error ) {
 			$errors['children'] = $child_error;
@@ -372,7 +327,50 @@ class TR_Online_Registration {
 			}
 		}
 
-		return [ 'errors' => $errors, 'clean' => $clean ];
+		return [ 'errors' => $errors, 'clean' => $clean, 'known_email' => $known_email ];
+	}
+
+	/**
+	 * The children rows of this form and of "Add a child" (v0.15.0: one check for both).
+	 *
+	 * @param array<string,bool> $seen_emails Lower-case addresses a child may not use.
+	 * @return array{0: array, 1: string} [ valid children, last error or '' ]
+	 */
+	public static function clean_children( array $rows, array $seen_emails ): array {
+		$children    = [];
+		$child_error = '';
+
+		foreach ( $rows as $row ) {
+			$first = trim( (string) ( $row['first_name'] ?? '' ) );
+			$last  = trim( (string) ( $row['last_name'] ?? '' ) );
+			$email = trim( (string) ( $row['email'] ?? '' ) );
+
+			if ( '' === $first && '' === $last && '' === $email ) {
+				continue;
+			}
+			if ( '' === $first || '' === $last ) {
+				$child_error = __( 'Each child needs both a first and a last name.', 'tangnest-robotics' );
+				continue;
+			}
+			if ( mb_strlen( $first ) > 60 || mb_strlen( $last ) > 60 ) {
+				$child_error = __( 'Names must be 60 characters or fewer.', 'tangnest-robotics' );
+				continue;
+			}
+
+			// The email is optional — the normal case is none. If given it must be real and unused.
+			if ( '' !== $email ) {
+				$key = strtolower( $email );
+				if ( ! is_email( $email ) || TR_Online::is_placeholder_email( $email ) || isset( $seen_emails[ $key ] ) || email_exists( $email ) ) {
+					$child_error = __( 'A child\'s email address could not be used (it may be invalid or already in use). Leave it blank to give the child a username and password instead.', 'tangnest-robotics' );
+					continue;
+				}
+				$seen_emails[ $key ] = true;
+			}
+
+			$children[] = [ 'first_name' => $first, 'last_name' => $last, 'email' => $email ];
+		}
+
+		return [ $children, $child_error ];
 	}
 
 	// ---------------------------------------------------------------- creation
@@ -383,7 +381,7 @@ class TR_Online_Registration {
 	public static function process( array $values ): array {
 		$validated = self::validate( $values );
 		if ( ! empty( $validated['errors'] ) ) {
-			return [ 'errors' => $validated['errors'], 'family_id' => 0, 'user_id' => 0, 'invoice_id' => 0 ];
+			return [ 'errors' => $validated['errors'], 'known_email' => $validated['known_email'], 'family_id' => 0, 'user_id' => 0, 'invoice_id' => 0 ];
 		}
 
 		$created = self::create_registration( $validated['clean'] );
@@ -463,56 +461,25 @@ class TR_Online_Registration {
 				throw new RuntimeException( 'trial not recorded' );
 			}
 
-			$snapshot = [];
-			foreach ( $clean['children'] as $child ) {
-				$student_id = TR_Students::insert( [
-					'family_id'  => $family_id,
-					'first_name' => $child['first_name'],
-					'last_name'  => $child['last_name'],
-					'status'     => 'active',
-				] );
-				if ( $student_id <= 0 ) {
-					throw new RuntimeException( 'child insert failed' );
-				}
-
-				$account = TR_Online::create_child_user( $child['first_name'], $child['last_name'], $child['email'] );
-				$child_users[ $account['user_id'] ] = true;
-
-				if ( ! TR_Students::set_wp_user_id( $student_id, $account['user_id'] ) ) {
-					throw new RuntimeException( 'child link failed' );
-				}
-				TR_Online::link_child_user( $account['user_id'], $family_id, $student_id );
-
-				$credentials[] = [
-					'name'     => trim( $child['first_name'] . ' ' . $child['last_name'] ),
-					'username' => $account['username'],
-					'password' => $account['password'],
-				];
-
-				$snapshot[] = [
-					'student_name' => trim( $child['first_name'] . ' ' . $child['last_name'] ),
-					'package_name' => $package->name,
-					'month_number' => null,
-					'months_total' => null,
-				];
-			}
-
-			$invoice_id = TR_Invoices::insert( [
-				'family_id'        => $family_id,
-				'period'           => substr( $end_date, 0, 7 ),
-				'period_start'     => $start_date,
-				'period_end'       => $end_date,
-				'amount'           => $amount,
-				'currency'         => 'RWF',
-				'status'           => 'pending',
-				// A trial family's invoice is due on the last trial day; otherwise due now, as before.
-				'due_date'         => ! empty( $clean['trial'] ) ? (string) $clean['trial']['end_date'] : $today,
-				'issued_at'        => current_time( 'mysql' ),
-				'student_snapshot' => $snapshot,
-			] );
-			if ( $invoice_id <= 0 ) {
-				throw new RuntimeException( 'invoice insert failed' );
-			}
+			// v0.15.0: shared with "Add a child". Also writes the invoice's lines and the parent's consent.
+			$made = TR_Online::create_children_with_invoice(
+				$family_id,
+				$package,
+				$clean['children'],
+				TR_Invoice_Lines::split( (int) $package->id, count( $clean['children'] ), $amount ),
+				[
+					'amount'   => $amount,
+					'start'    => $start_date,
+					'end'      => $end_date,
+					// A trial family's invoice is due on the last trial day; otherwise due now, as before.
+					'due'      => ! empty( $clean['trial'] ) ? (string) $clean['trial']['end_date'] : $today,
+					'is_trial' => ! empty( $clean['trial'] ),
+				],
+				[ 'text' => TR_Online::settings()['consent_text'], 'source' => 'registration form', 'parent_user_id' => $user_id ],
+				$child_users
+			);
+			$invoice_id  = $made['invoice_id'];
+			$credentials = $made['credentials'];
 
 			TR_Family_Events::record(
 				$family_id,
@@ -628,7 +595,7 @@ class TR_Online_Registration {
 	 * email to the PARENT. Every value is escaped; nothing here is logged
 	 * (TR_Notifications::send() logs recipient and subject only).
 	 */
-	private static function send_credentials_email( WP_User $parent, object $package, array $credentials, string $trial_end = '', bool $access_pending = false ): void {
+	public static function send_credentials_email( WP_User $parent, object $package, array $credentials, string $trial_end = '', bool $access_pending = false ): void {
 		$course_id = (int) ( $package->tutor_course_id ?? 0 );
 		$link      = $course_id > 0 && get_permalink( $course_id ) ? wp_login_url( get_permalink( $course_id ) ) : wp_login_url();
 
@@ -699,10 +666,9 @@ class TR_Online_Registration {
 				. '</p></div>';
 		}
 
-		if ( is_user_logged_in() && null !== TR_Families::get_by_user( get_current_user_id() ) ) {
-			return '<div class="tr-camp-reg tr-online-reg"><p class="tr-camp-reg__notice">'
-				. esc_html__( 'You already have a Tangnest account — please use your parent dashboard.', 'tangnest-robotics' )
-				. '</p></div>';
+		// v0.15.0: a signed-in parent is no longer sent away. Staff and a child's login still see the form, as before.
+		if ( is_user_logged_in() && TR_Online_Add_Child::user_may_add( get_current_user_id() ) ) {
+			return self::signed_in_message();
 		}
 
 		$packages = TR_Programs::get_online_packages();
@@ -713,6 +679,18 @@ class TR_Online_Registration {
 		ob_start();
 		self::render_form( $packages, self::$state );
 		return ob_get_clean();
+	}
+
+	private static function signed_in_message(): string {
+		$dashboard = TR_Parent_Dashboard::get_url();
+		$html      = '<div class="tr-camp-reg tr-online-reg"><div class="tr-camp-reg__card"><p class="tr-camp-reg__notice">'
+			. esc_html__( 'You are already signed in to your Tangnest account. You can add a child to it.', 'tangnest-robotics' ) . '</p>';
+		if ( '' !== $dashboard ) {
+			$html .= '<p><a class="tr-online-reg__link" href="' . esc_url( TR_Online_Add_Child::url( 'online' ) ) . '">' . esc_html__( 'Add a child', 'tangnest-robotics' ) . '</a> '
+				. '<a class="tr-online-reg__link" href="' . esc_url( $dashboard ) . '">' . esc_html__( 'My dashboard', 'tangnest-robotics' ) . '</a></p>';
+		}
+
+		return $html . '</div></div>';
 	}
 
 	private static function closed_message( string $admin_reason ): string {
@@ -825,6 +803,9 @@ class TR_Online_Registration {
 						<label for="tr-online-email"><?php esc_html_e( 'Email', 'tangnest-robotics' ); ?></label>
 						<input type="email" id="tr-online-email" name="email"<?php echo $invalid( 'email' ); ?> required autocomplete="email" value="<?php echo esc_attr( $values['email'] ?? '' ); ?>">
 						<?php $field_error( 'email' ); ?>
+						<?php if ( ! empty( $state['known_email'] ) && '' !== TR_Parent_Dashboard::get_url() ) : ?>
+							<a class="tr-online-reg__link" href="<?php echo esc_url( wp_login_url( TR_Parent_Dashboard::get_url() ) ); ?>"><?php esc_html_e( 'Sign in', 'tangnest-robotics' ); ?></a>
+						<?php endif; ?>
 					</p>
 					<p>
 						<label for="tr-online-phone"><?php esc_html_e( 'Phone (with country code)', 'tangnest-robotics' ); ?></label>

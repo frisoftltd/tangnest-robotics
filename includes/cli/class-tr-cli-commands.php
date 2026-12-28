@@ -216,6 +216,8 @@ class TR_CLI_Command {
 			'online_trials_active'        => (int) ( $online['trials']['active'] ?? 0 ),
 			'online_trials_suspended'     => (int) ( $online['trials']['suspended'] ?? 0 ),
 			'online_trials_converted'     => (int) ( $online['trials']['converted'] ?? 0 ),
+			'online_add_child_ready'      => TR_Invoice_Lines::upgrade_ok(),
+			'online_invoices_unmatched'   => count( TR_Invoice_Lines::unmatched() ),
 			'currency'                    => 'RWF',
 			'next_billing_date'           => $next_billing_date,
 			'next_billing_family_count'   => $next_billing_count,
@@ -2147,6 +2149,7 @@ class TR_CLI_Command {
 			number_format( $data['online_outstanding'], 0 )
 		) );
 		WP_CLI::line( sprintf( 'Online trials %d active, %d suspended, %d converted', $data['online_trials_active'], $data['online_trials_suspended'], $data['online_trials_converted'] ) );
+		WP_CLI::line( sprintf( 'Add a child   %s, %d old invoice(s) not matched to children', $data['online_add_child_ready'] ? 'ready' : 'OFF: the 0.15.0 upgrade check differs', $data['online_invoices_unmatched'] ) );
 		WP_CLI::line( '' );
 
 		if ( $data['next_billing_date'] ) {

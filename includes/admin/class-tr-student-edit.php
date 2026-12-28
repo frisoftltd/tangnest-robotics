@@ -67,6 +67,28 @@ class TR_Student_Edit {
 			$errors[] = __( 'First and last name are required.', 'tangnest-robotics' );
 		}
 
+		// v0.15.0: a new child of an ONLINE family goes through the same code
+		// as the parent's "Add a child": account, invoice, email to the parent.
+		$online_family = 0 === $student_id && $family_id > 0 && empty( $errors ) ? TR_Families::get( $family_id ) : null;
+		if ( null !== $online_family && TR_Families::is_online( $online_family ) ) {
+			$child  = [ 'first_name' => $first_name, 'last_name' => $last_name ];
+			$errors = array_values( array_filter( [ TR_Online_Add_Child::staff_consent_error(), TR_Online_Add_Child::staff_error( $online_family, [ $child ] ) ] ) );
+			if ( empty( $errors ) ) {
+				$added = TR_Online_Add_Child::staff_add( $online_family, [ $child ], get_current_user_id() );
+				if ( '' === $added['error'] ) {
+					// The family screen: it has the notice with "Send access link".
+					wp_safe_redirect( add_query_arg( [
+						'page'             => TR_Admin_Menu::PAGE_FAMILIES,
+						'action'           => 'edit',
+						'id'               => $family_id,
+						'tr_child_invoice' => $added['invoice_id'],
+					], admin_url( 'admin.php' ) ) );
+					exit;
+				}
+				$errors[] = $added['error'];
+			}
+		}
+
 		if ( ! empty( $errors ) ) {
 			set_transient( self::state_key(), [ 'errors' => $errors, 'values' => wp_unslash( $_POST ) ], MINUTE_IN_SECONDS );
 			wp_safe_redirect( self::edit_url( $student_id ) );
@@ -277,6 +299,7 @@ class TR_Student_Edit {
 						<td><input type="text" id="tr-last-name" name="last_name" class="regular-text" required value="<?php echo esc_attr( $posted['last_name'] ?? ( $student->last_name ?? '' ) ); ?>"></td>
 					</tr>
 				</table>
+				<?php if ( ! $student ) { TR_Online_Add_Child::render_staff_consent( false ); } ?>
 
 				<?php submit_button( $student ? __( 'Update Student', 'tangnest-robotics' ) : __( 'Add Student', 'tangnest-robotics' ) ); ?>
 				<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . TR_Admin_Menu::PAGE_STUDENTS ) ); ?>"><?php esc_html_e( 'Cancel', 'tangnest-robotics' ); ?></a>

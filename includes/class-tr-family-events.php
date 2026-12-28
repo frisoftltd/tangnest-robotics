@@ -34,6 +34,7 @@ class TR_Family_Events {
 		'online_trial_suspended',
 		'online_trial_converted',
 		'online_trial_extended',
+		'child_requested',
 		'moved_to_programme',
 	];
 
