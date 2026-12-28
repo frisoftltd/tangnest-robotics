@@ -352,7 +352,7 @@ The parent dashboard always shows each child's username and password, with copy 
 ### v0.15.1
 
 - New: each child's username and password are always on the parent dashboard, with **Copy** and **Copy both** buttons. Needs `TR_CHILD_PASSWORD_KEY` in `wp-config.php` (see above).
-- New: both parent forms and the credentials email say that Tangnest keeps the children's login details. The sentence is part of the recorded consent.
+- New: both parent forms, the box staff tick for a parent and the credentials email say that Tangnest keeps the children's login details. The sentence is part of the recorded consent.
 - New: a parent who came in through an access link sees a reminder not to forward it, until they sign in with a password.
 - Changed: new child passwords are one short word and two digits, for example `lion42`. Existing passwords stay as they are; the parent presses "Get a new password" once to see one on the dashboard.
 - No database table change (DB stays 0.15.0).

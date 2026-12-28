@@ -1032,7 +1032,7 @@ class TR_Online_Add_Child {
 			return [ 'error' => self::staff_reason( 'busy' ), 'invoice_id' => 0 ];
 		}
 
-		$result = self::create( (int) $family->parent_user_id, $family, $package, $children, [ 'text' => TR_Online::settings()['consent_text'], 'source' => 'staff, for the parent' ], '', '', max( 1, $staff_id ) );
+		$result = self::create( (int) $family->parent_user_id, $family, $package, $children, [ 'text' => TR_Online::parent_consent_text(), 'source' => 'staff, for the parent' ], '', '', max( 1, $staff_id ) );
 		if ( ! $result['ok'] ) {
 			self::release( $lock );
 			return [ 'error' => self::staff_reason( $result['reason'] ), 'invoice_id' => 0 ];
@@ -1047,7 +1047,7 @@ class TR_Online_Add_Child {
 		<p>
 			<label>
 				<input type="checkbox" name="online_child_consent" value="1">
-				<?php echo esc_html( ( $online_only ? '' : __( 'Online families:', 'tangnest-robotics' ) . ' ' ) . __( 'the parent has agreed to this:', 'tangnest-robotics' ) . ' “' . TR_Online::settings()['consent_text'] . '”' ); ?>
+				<?php echo esc_html( ( $online_only ? '' : __( 'Online families:', 'tangnest-robotics' ) . ' ' ) . __( 'the parent has agreed to this:', 'tangnest-robotics' ) . ' “' . TR_Online::parent_consent_text() . '”' ); ?>
 			</label>
 		</p>
 		<?php

@@ -183,7 +183,7 @@ class TR_Online {
 		return __( 'Tangnest keeps your children\'s login details so that you can see them on your parent dashboard at any time.', 'tangnest-robotics' );
 	}
 
-	/** What a parent agrees to on both forms (v0.15.1): the text from Settings and the sentence above. Also what is recorded. */
+	/** What a parent agrees to, on both forms and when staff tick it for them (v0.15.1): the text from Settings and the sentence above. Also what is recorded. */
 	public static function parent_consent_text(): string {
 		return self::settings()['consent_text'] . ' ' . self::login_details_sentence();
 	}

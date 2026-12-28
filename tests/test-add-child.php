@@ -440,6 +440,10 @@ check( 0 === count( array_filter( $GLOBALS['MAIL'], static fn( $m ) => false !==
 a_minute_later(); $r = TR_Online_Add_Child::staff_add( TR_Families::get( 1 ), [ [ 'first_name' => 'Staff', 'last_name' => 'Kid' ] ], 1 ); $kid = child_id( 2 ); $pw = $GLOBALS['PASSWORDS'][ $kid ];
 check( $pw === $read( $kid ) && false === strpos( json_encode( $r ) . implode( '', $GLOBALS['LOG'] ), $pw ), 'staff add a child: stored for the parent; staff and the log get nothing' );
 
+check( $both === get_user_meta( $kid, TR_Online::META_CONSENT )['text'], 'staff add a child: the recorded consent ends with the login-details sentence' );
+$boxes = []; foreach ( [ true, false ] as $online_only ) { ob_start(); TR_Online_Add_Child::render_staff_consent( $online_only ); $boxes[] = html_entity_decode( ob_get_clean(), ENT_QUOTES ); }
+check( 2 === count( array_filter( $boxes, static fn( $x ) => false !== strpos( $x, '“' . $both . '”' ) ) ), 'staff add a child: so does the text they tick, on both staff screens' );
+
 // Only one's own children.
 start( 1 ); $kid = child_id(); $pw = $GLOBALS['PASSWORDS'][ $kid ]; $sealed = copy_of( $kid ); family( 1 ); $h = dashboard();
 check( false === strpos( $h, $pw ) && false !== strpos( $h, $GLOBALS['PASSWORDS'][ child_id( 1 ) ] ), 'another parent sees only their own child' );
