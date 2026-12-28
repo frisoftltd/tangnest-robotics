@@ -307,7 +307,7 @@ A parent fills one public form and, in one submission, gets a parent account (si
 - **Package setup:** Robotics → Packages → edit → **Show on the online course registration form** and the **Tutor course ID** (the number in the course's edit-page address). This is its own flag — `show_on_registration` belongs to the camp form. A package appears on the form only when it is active, priced for 1–3 children **and** the additional-child price (4 children = 3-child price + additional), has a product code and a Tutor course. The Packages list says why a ticked package is held back.
 - **Page and settings:** a page containing `[tangnest_course_registration]`; Robotics → Settings → Online course registration (off by default; page; notify email; editable parental-consent wording). The form has an honeypot, a signed time check, a nonce and 5 submissions per IP per hour, and validates everything again server-side (1–4 children, names, package, consent). The price is computed on the server — there is no amount field.
 - **Returning parents (v0.15.0):** a known email gets "This email already has an account. Please sign in to add a child." with a sign-in link, and nothing is created. Such tries count towards the hourly limit. A signed-in parent with a family sees links to "Add a child" and "My dashboard" instead of the form.
-- **Child accounts:** role `subscriber`, marked with user meta linking the family and child. Username = first name + number; password = three words and a number from a secure random source (WordPress stores only its hash; it is never logged, never stored in plain text, never shown in admin). The credentials are emailed **once, to the parent**, and the parent can get a new password for any child from the dashboard (shown once on that page, nothing emailed). A child email is optional; without one the account gets `child-<id>@students.tangnest.invalid` (the reserved `.invalid` TLD cannot be delivered anywhere). A child login has no family record, so it cannot reach the parent dashboard.
+- **Child accounts:** role `subscriber`, marked with user meta linking the family and child. Username = first name + number; password = one short word and two digits (v0.15.1, for example `lion42`) from a secure random source; it is never logged, never stored in plain text and never shown in admin. The credentials are emailed **once, to the parent**; the parent sees them on the dashboard (see "Children's passwords") and can get a new password for any child there (nothing emailed). A child email is optional; without one the account gets `child-<id>@students.tangnest.invalid` (the reserved `.invalid` TLD cannot be delivered anywhere). A child login has no family record, so it cannot reach the parent dashboard.
 - **No mail to placeholders, two layers:** WordPress's new-user / password-change / email-change notifications are switched off for child accounts, and a `pre_wp_mail` filter drops any message to a `.invalid` address (this also catches Tutor Pro's enrollment email); a mixed recipient list is re-sent to the real recipients only. Each drop logs one line. Note: Tutor Pro also emails the course instructor for each child enrolled.
 - **Enrollment:** `TR_Invoices::mark_paid()` fires `tr_invoice_paid` once per real unpaid→paid change, whichever path got there (IremboPay webhook, admin "Record payment"). For an online family's invoice each active child is enrolled with `tutor_utils()->do_enroll( $course_id, 0, $child_user_id )` unless they already have a completed enrollment, so webhook retries never double-enroll. An invoice that was **waived or cancelled** before it was paid is never auto-enrolled. If Tutor is inactive or an enrollment fails it is logged and shown as an admin notice on every plugin screen, with a **Re-run enrollment** action (Online screen) and `wp tangnest online-enroll <invoice_id>`; both refuse anything that is not a paid online invoice. Cancelled or waived **after** enrollment keeps access and shows a warning on the Online screen; revoking is a manual action in Tutor.
 - **Atomic:** parent, family, children, child users and invoice are written in one transaction; any failure rolls back all of it, WordPress users included. Emails go out after the commit.
@@ -337,7 +337,25 @@ Every parent dashboard ends its children list with **+ Add another child** (`a.t
 - **Safety:** the family always comes from the signed-in account, a form works once, one parent can add once a minute, and a child's login can never add a child.
 - **Consent:** date, wording and parent are saved with each child's account (`tr_child_consent`).
 
+### Children's passwords (v0.15.1)
+
+The parent dashboard always shows each child's username and password, with copy buttons. For that the plugin keeps an **encrypted** copy in the child's user meta (sodium secretbox, or AES-256-GCM when sodium is missing).
+
+- **The key** is `TR_CHILD_PASSWORD_KEY` in `wp-config.php`: 32 random bytes, base64. Robotics → Settings shows the line to add and makes a key in the browser. The plugin never writes `wp-config.php`. Use another key on staging than on the live site, and keep it: with another key the saved copies cannot be read.
+- **Without the key** nothing is stored and a new password is shown once, as before 0.15.1.
+- Only accounts this plugin made for a child get a copy, and only the child's signed-in parent sees it: never staff screens, logs or later emails.
+- A password changed elsewhere (Tutor profile, WordPress reset) replaces the copy. A copy that no longer opens the account is deleted, never shown.
+- Simple passwords are easy to guess by trying. Limit login attempts on the site.
+
 ## Changelog
+
+### v0.15.1
+
+- New: each child's username and password are always on the parent dashboard, with **Copy** and **Copy both** buttons. Needs `TR_CHILD_PASSWORD_KEY` in `wp-config.php` (see above).
+- New: both parent forms and the credentials email say that Tangnest keeps the children's login details. The sentence is part of the recorded consent.
+- New: a parent who came in through an access link sees a reminder not to forward it, until they sign in with a password.
+- Changed: new child passwords are one short word and two digits, for example `lion42`. Existing passwords stay as they are; the parent presses "Get a new password" once to see one on the dashboard.
+- No database table change (DB stays 0.15.0).
 
 ### v0.15.0
 

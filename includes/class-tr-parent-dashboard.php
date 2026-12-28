@@ -32,6 +32,7 @@ class TR_Parent_Dashboard {
 		add_action( 'wp_enqueue_scripts', [ $this, 'maybe_enqueue_assets' ] );
 		add_filter( 'login_redirect', [ $this, 'login_redirect' ], 10, 3 );
 		add_action( 'template_redirect', [ $this, 'maybe_handle_access_token' ] );
+		add_action( 'template_redirect', [ __CLASS__, 'forbid_caching' ], 6 );
 		add_action( 'after_password_reset', [ $this, 'maybe_auto_login_after_reset' ], 10, 2 );
 		add_action( 'login_init', [ $this, 'maybe_handle_reset_link_fallback' ] );
 
@@ -177,6 +178,18 @@ class TR_Parent_Dashboard {
 		}
 
 		return home_url( '/' . self::short_link_base() . '/' . $token );
+	}
+
+	/** v0.15.1: the page shows children's passwords, so no browser or cache may keep it. */
+	public static function forbid_caching(): void {
+		$page_id = (int) get_option( self::OPTION_PAGE_ID, 0 );
+		if ( $page_id <= 0 || ! is_user_logged_in() || ! is_page( $page_id ) ) {
+			return;
+		}
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+		nocache_headers();
 	}
 
 	public function maybe_enqueue_assets(): void {

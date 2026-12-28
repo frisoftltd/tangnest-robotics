@@ -19,7 +19,8 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  *   - a form works once (a refresh creates nothing), and one parent can add
  *     once a minute;
  *   - the child's password is on the page that answers "Confirm" and in one
- *     email to the parent. It is never stored, logged or shown to staff.
+ *     email to the parent. It is never logged or shown to staff; the encrypted
+ *     copy for the parent's dashboard is TR_Child_Passwords (v0.15.1).
  */
 class TR_Online_Add_Child {
 	const QUERY_ARG    = 'tr_add_child';
@@ -575,7 +576,7 @@ class TR_Online_Add_Child {
 			return array_merge( $state, [ 'step' => 'quote', 'general' => __( 'A child was added a moment ago. Please wait one minute, then press Confirm again.', 'tangnest-robotics' ) ] );
 		}
 
-		$result = self::create( $user_id, $family, $package, $children, [ 'text' => TR_Online::settings()['consent_text'], 'source' => 'parent dashboard' ], $quote['key'], $phone, 0 );
+		$result = self::create( $user_id, $family, $package, $children, [ 'text' => TR_Online::parent_consent_text(), 'source' => 'parent dashboard' ], $quote['key'], $phone, 0 );
 		if ( ! $result['ok'] ) {
 			self::release( self::LOCK_PREFIX . $user_id );
 			if ( 'price_changed' === $result['reason'] ) {
@@ -838,7 +839,7 @@ class TR_Online_Add_Child {
 				<legend><?php esc_html_e( 'Consent', 'tangnest-robotics' ); ?></legend>
 				<p class="tr-online-reg__consent">
 					<input type="checkbox" id="tr-add-consent" name="consent" value="1"<?php echo self::invalid( $errors, 'consent' ); ?> required <?php checked( ! empty( $values['consent'] ) ); ?>>
-					<label for="tr-add-consent"><?php echo esc_html( TR_Online::settings()['consent_text'] ); ?></label>
+					<label for="tr-add-consent"><?php echo esc_html( TR_Online::parent_consent_text() ); ?></label>
 				</p>
 				<?php self::error( $errors, 'consent' ); ?>
 			</fieldset>
@@ -920,7 +921,7 @@ class TR_Online_Add_Child {
 		<?php
 	}
 
-	/** The only page that ever shows the new password. */
+	/** The answer to "Confirm", with the new username and password. */
 	private static function render_done( array $state ): void {
 		$result  = $state['result'];
 		$account = $result['credentials'][0];
@@ -929,7 +930,7 @@ class TR_Online_Add_Child {
 		self::header( sprintf( /* translators: %s: child's name */ __( '%s has been added', 'tangnest-robotics' ), $account['name'] ), '', '' );
 		?>
 		<div class="tr-camp-reg__notice tr-camp-reg__notice--ok" role="status">
-			<p><?php esc_html_e( 'Username and password — shown only this once, please write them down. We also emailed them to you.', 'tangnest-robotics' ); ?></p>
+			<p><?php echo esc_html( TR_Child_Passwords::is_ready() ? __( 'Username and password — you can always see them on your dashboard. We also emailed them to you.', 'tangnest-robotics' ) : __( 'Username and password — shown only this once, please write them down. We also emailed them to you.', 'tangnest-robotics' ) ); ?></p>
 			<p>
 				<?php esc_html_e( 'Username:', 'tangnest-robotics' ); ?> <strong><?php echo esc_html( $account['username'] ); ?></strong><br>
 				<?php esc_html_e( 'Password:', 'tangnest-robotics' ); ?> <strong><?php echo esc_html( $account['password'] ); ?></strong>

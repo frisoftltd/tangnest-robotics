@@ -393,7 +393,22 @@ class TR_Access_Tokens {
 
 	private static function sign_in( WP_User $user ): void {
 		wp_set_current_user( $user->ID );
+		// v0.15.1: the session remembers that a link opened it. Signing in with a password starts another session.
+		add_filter( 'attach_session_information', [ __CLASS__, 'mark_link_session' ] );
 		wp_set_auth_cookie( $user->ID, true );
+		remove_filter( 'attach_session_information', [ __CLASS__, 'mark_link_session' ] );
+	}
+
+	public static function mark_link_session( $session ): array {
+		return [ 'tr_access_link' => 1 ] + (array) $session;
+	}
+
+	/** Is the visitor here through an access link, without having signed in with a password? */
+	public static function is_link_session(): bool {
+		$token   = wp_get_session_token();
+		$session = '' !== $token ? WP_Session_Tokens::get_instance( get_current_user_id() )->get( $token ) : null;
+
+		return ! empty( $session['tr_access_link'] );
 	}
 
 	/**

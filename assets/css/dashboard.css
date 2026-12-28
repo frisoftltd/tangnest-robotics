@@ -393,3 +393,11 @@
 	border-radius: 8px;
 	text-decoration: none;
 }
+
+/* v0.15.1 — username and password with copy buttons. :where() keeps these
+   fallbacks weaker than any theme rule. */
+:where(.tr-dashboard__login-row) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+:where(.tr-dashboard__login-value) { font-size: 1.1em; user-select: all; overflow-wrap: anywhere; }
+:where(.tr-dashboard__copy) { min-height: 44px; padding: 0 14px; border: 1px solid currentColor; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.tr-dashboard__login-both { white-space: pre-line; }
+.tr-dashboard__login-both[hidden] { display: none; }

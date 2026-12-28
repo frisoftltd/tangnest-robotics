@@ -194,6 +194,7 @@ function get_post_type( $id ) { return 'courses'; }
 function user_can( $u, $c ) { return false; }
 function get_current_user_id() { return $GLOBALS['CURRENT_USER'] ?? 0; }
 function check_admin_referer( $a, $n = '_wpnonce' ) { return true; }
+function delete_user_meta( $id, $k ) { unset( $GLOBALS['USERMETA'][ $id ][ $k ] ); return true; }
 function wp_set_password( $p, $id ) { $GLOBALS['CALLS']['wp_set_password'][] = $id; }
 function esc_textarea( $t ) { return htmlspecialchars( (string) $t ); }
 function checked( $a, $b = true ) { echo $a == $b ? 'checked="checked"' : ''; }
@@ -215,6 +216,7 @@ require_once __DIR__ . '/../includes/class-tr-family-events.php';
 require_once __DIR__ . '/../includes/class-tr-camps.php';
 require_once __DIR__ . '/../includes/class-tr-camp-registration.php';
 require_once __DIR__ . '/../includes/class-tr-invoice-lines.php';
+require_once __DIR__ . '/../includes/class-tr-child-passwords.php';
 require_once __DIR__ . '/../includes/class-tr-online.php';
 require_once __DIR__ . '/../includes/class-tr-online-add-child.php';
 require_once __DIR__ . '/../includes/class-tr-online-registration.php';
@@ -336,7 +338,7 @@ check( 'subscriber' === $inserts[1]['role'] && 'subscriber' === $inserts[2]['rol
 check( 'byron@example.com' === $inserts[1]['user_email'], 'process: a given child email is used' );
 check( 1 === preg_match( '/^child-[0-9a-f]{12}@students\.tangnest\.invalid$/', $inserts[2]['user_email'] ), 'process: a missing child email becomes child-<id>@students.tangnest.invalid' );
 check( 1 === preg_match( '/^[a-z]+[0-9]+$/', $inserts[1]['user_login'] ) && $inserts[1]['user_login'] !== $inserts[2]['user_login'], 'process: usernames are readable (first name + number) and unique' );
-check( 1 === preg_match( '/^[a-z]+-[a-z]+-[a-z]+-[0-9]{3}$/', $inserts[2]['user_pass'] ), 'process: child passwords are readable, word-based' );
+check( 1 === preg_match( '/^[a-z]{4,6}[0-9]{2}$/', $inserts[2]['user_pass'] ), 'process: child passwords are one short word and two digits' );
 check( 1 === count( wpdb()->sql_matching( 'INSERT INTO wp_tr_invoices' ) ) && false !== strpos( wpdb()->sql_matching( 'INSERT INTO wp_tr_invoices' )[0], "'100.00'" ), 'process: exactly one invoice, 100.00 (50 x 2 children)' );
 check( false !== strpos( wpdb()->sql_matching( 'INSERT INTO wp_tr_families' )[0], "'online'" ), 'process: the family is written as online' );
 check( 2 === count( wpdb()->sql_matching( 'SET wp_user_id' ) ), 'process: each child row is linked to its WordPress user' );
@@ -391,9 +393,10 @@ check( false === TR_Online::filter_child_user_email( true, $child ) && true === 
 // 6. Passwords and usernames
 // ============================================================================
 $seen = [];
-for ( $i = 0; $i < 200; $i++ ) { $seen[ TR_Online::generate_password() ] = true; }
-check( count( $seen ) > 195, 'password: 200 generated passwords are (virtually) all different' );
-check( 1 === preg_match( '/^[a-z]+(-[a-z]+){2}-[0-9]{3}$/', (string) array_key_first( $seen ) ), 'password: three words and a number' );
+for ( $i = 0; $i < 2000; $i++ ) { $seen[] = TR_Online::generate_password(); }
+check( 2000 === count( preg_grep( '/^[a-z]{4,6}[0-9]{2}$/', $seen ) ), 'password: always a word of 4 to 6 letters and two digits' );
+$words = array_unique( array_map( static fn( $p ) => substr( $p, 0, -2 ), $seen ) ); $ends = array_unique( array_map( static fn( $p ) => substr( $p, -2 ), $seen ) );
+check( [] === array_diff( $words, ( new ReflectionClassConstant( TR_Online::class, 'WORDS' ) )->getValue() ) && count( $words ) > 70 && count( $ends ) > 90, 'password: words from the plugin\'s own list, and the whole range is used' );
 check( 1 === preg_match( '/^student[0-9]+$/', TR_Online::generate_username( '!!!' ) ), 'username: an unusable first name falls back to "student"' );
 check( 1 === preg_match( '/^[a-z]{1,14}[0-9]+$/', TR_Online::generate_username( 'Byron-Alexander The Great' ) ), 'username: lower case, letters only, capped' );
 
@@ -496,7 +499,7 @@ $src = file_get_contents( __DIR__ . '/../includes/class-tr-online.php' );
 check( false !== strpos( $src, 'TR_Families::get_online_by_user( get_current_user_id() )' ) && false !== strpos( $src, '(int) $student->family_id !== (int) $family->id' ), 'reset: the family comes from the signed-in user and the child must belong to it' );
 check( false !== strpos( $src, 'META_CHILD_FAMILY, true ) !== (int) $family->id' ), 'reset: the account must be a child account of THIS family' );
 check( 1 === preg_match( '/wp_set_password\( \$password, \$child->ID \);/', $src ) && 0 === preg_match( '/TR_Logger::[a-z]+\([^;]*\$password/s', $src ), 'reset: sets the password via wp_set_password (no email) and never logs it' );
-check( 0 === preg_match( '/(set_transient|update_option|update_user_meta)\([^;]*\$password/s', $src ), 'reset: the new password is never persisted — it exists only for that response' );
+check( 0 === preg_match( '/(set_transient|update_option|update_user_meta)\([^;]*\$password/s', $src ), 'reset: never written anywhere by this class; only TR_Child_Passwords keeps an (encrypted) copy' );
 
 // ============================================================================
 // 9. Settings: the checkbox saves, on its own option

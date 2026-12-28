@@ -300,6 +300,7 @@ class TR_Settings_Page {
 		?>
 		<div class="wrap tr-admin-wrap">
 			<h1><?php esc_html_e( 'Robotics Settings', 'tangnest-robotics' ); ?></h1>
+			<?php TR_Child_Passwords::render_settings_notice(); ?>
 
 			<?php if ( isset( $_GET['updated'] ) ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Settings saved.', 'tangnest-robotics' ); ?></p></div>

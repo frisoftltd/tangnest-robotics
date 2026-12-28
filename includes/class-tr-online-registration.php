@@ -475,7 +475,7 @@ class TR_Online_Registration {
 					'due'      => ! empty( $clean['trial'] ) ? (string) $clean['trial']['end_date'] : $today,
 					'is_trial' => ! empty( $clean['trial'] ),
 				],
-				[ 'text' => TR_Online::settings()['consent_text'], 'source' => 'registration form', 'parent_user_id' => $user_id ],
+				[ 'text' => TR_Online::parent_consent_text(), 'source' => 'registration form', 'parent_user_id' => $user_id ],
 				$child_users
 			);
 			$invoice_id  = $made['invoice_id'];
@@ -617,7 +617,9 @@ class TR_Online_Registration {
 			: esc_html__( 'The course opens as soon as your payment is confirmed — pay from your parent dashboard. Then each child signs in here:', 'tangnest-robotics' );
 		}
 		$body .= '<p>' . $open_line . ' <a href="' . esc_url( $link ) . '">' . esc_html__( 'Open the course', 'tangnest-robotics' ) . '</a></p>';
-		$body .= '<p>' . esc_html__( 'Please keep this email safe — we do not store the passwords and will not send them again. If one is lost, you can get a new password for each child from your parent dashboard.', 'tangnest-robotics' ) . '</p>';
+		$body .= '<p>' . ( TR_Child_Passwords::is_ready()
+			? esc_html__( 'You can always see the usernames and passwords on your parent dashboard, and get a new password for each child there.', 'tangnest-robotics' ) . ' ' . esc_html( TR_Online::login_details_sentence() )
+			: esc_html__( 'Please keep this email safe — we do not store the passwords and will not send them again. If one is lost, you can get a new password for each child from your parent dashboard.', 'tangnest-robotics' ) ) . '</p>';
 
 		TR_Notifications::send( $parent->user_email, __( 'Your children\'s learning accounts — Tangnest', 'tangnest-robotics' ), $body );
 	}
@@ -874,7 +876,7 @@ class TR_Online_Registration {
 					<legend><?php esc_html_e( 'Consent', 'tangnest-robotics' ); ?></legend>
 					<p class="tr-online-reg__consent">
 						<input type="checkbox" id="tr-online-consent" name="consent" value="1"<?php echo $invalid( 'consent' ); ?> required <?php checked( ! empty( $values['consent'] ) ); ?>>
-						<label for="tr-online-consent"><?php echo esc_html( TR_Online::settings()['consent_text'] ); ?></label>
+						<label for="tr-online-consent"><?php echo esc_html( TR_Online::parent_consent_text() ); ?></label>
 					</p>
 					<?php $field_error( 'consent' ); ?>
 				</fieldset>

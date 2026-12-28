@@ -16,7 +16,7 @@ define( 'TANGNEST_ROBOTICS_VERSION', '0.15.0' ); define( 'TANGNEST_ROBOTICS_DB_V
 // ------------------------------------------------------------ WP stand-ins
 class DieCalled extends Exception {}
 class WP_Error { private string $m; public function __construct( $c = '', $m = '' ) { $this->m = $m; } public function get_error_message() { return $this->m; } }
-class WP_User { public $ID = 0; public $user_email = ''; public $user_login = ''; public $display_name = ''; public $first_name = ''; public $role = 'subscriber'; }
+class WP_User { public $ID = 0; public $user_email = ''; public $user_login = ''; public $display_name = ''; public $first_name = ''; public $user_pass = ''; public $role = 'subscriber'; }
 
 function current_time( $t ) { return [ 'mysql' => '2026-12-11 09:00:00', 'Y-m-d' => '2026-12-11', 'Y-m' => '2026-12' ][ $t ] ?? time(); }
 function current_datetime() { return new DateTimeImmutable( '2026-12-11 09:00:00' ); }
@@ -61,7 +61,7 @@ function wp_insert_user( $d ) {
 	if ( ! empty( $GLOBALS['FAIL_USER'] ) ) { return new WP_Error( 'x', 'made-up failure' ); }
 	$u = new WP_User(); $u->ID = ++$GLOBALS['NEXT_USER'];
 	foreach ( [ 'user_email', 'user_login', 'display_name', 'first_name', 'role' ] as $k ) { $u->$k = $d[ $k ] ?? ''; }
-	$GLOBALS['USERS'][ $u->ID ] = $u; $GLOBALS['PASSWORDS'][ $u->ID ] = $d['user_pass'];
+	$GLOBALS['USERS'][ $u->ID ] = $u; $GLOBALS['PASSWORDS'][ $u->ID ] = $d['user_pass']; $u->user_pass = password_hash( $d['user_pass'], PASSWORD_BCRYPT, [ 'cost' => 4 ] );
 	return $u->ID;
 }
 function get_userdata( $id ) { return $GLOBALS['USERS'][ (int) $id ] ?? false; }
@@ -69,6 +69,9 @@ function get_user_meta( $id, $k, $s = false ) { return $GLOBALS['USERMETA'][ $id
 function update_user_meta( $id, $k, $v ) { $GLOBALS['USERMETA'][ $id ][ $k ] = $v; return true; }
 function delete_user_meta( $id, $k ) { unset( $GLOBALS['USERMETA'][ $id ][ $k ] ); return true; }
 function clean_user_cache( $id ) {}
+function wp_check_password( $p, $hash, $id = '' ) { return '' !== $hash && password_verify( $p, $hash ); }
+/** As WordPress 7.2: writes the hash, then says so with the plain password. */
+function wp_set_password( $p, $id ) { $GLOBALS['PASSWORDS'][ $id ] = $p; $GLOBALS['USERS'][ $id ]->user_pass = password_hash( $p, PASSWORD_BCRYPT, [ 'cost' => 4 ] ); foreach ( $GLOBALS['ACTIONS']['wp_set_password'] ?? [] as $cb ) { $cb( $p, $id ); } }
 function get_current_user_id() { return $GLOBALS['ME']; } function is_user_logged_in() { return $GLOBALS['ME'] > 0; }
 function wp_get_current_user() { return get_userdata( $GLOBALS['ME'] ) ?: new WP_User(); }
 function user_can( $u, $c ) { $u = $u instanceof WP_User ? $u : get_userdata( $u ); return $u && 'editor' === $u->role; }
@@ -78,7 +81,7 @@ function get_post_type( $id ) { return 'courses'; } function get_bloginfo() { re
 function wp_login_form( $a = [] ) { echo 'LOGIN FORM'; }
 function nocache_headers() {}
 function add_action( $h, $cb, $p = 10, $n = 1 ) { $GLOBALS['ACTIONS'][ $h ][] = $cb; }
-function add_filter() {} function apply_filters( $h, $v ) { return $v; } function add_shortcode() {} function wp_enqueue_style() {} function wp_register_style() {}
+function add_filter( $h, $cb, $p = 10, $n = 1 ) { $GLOBALS['FILTERS'][ $h ][] = $cb; } function remove_filter( $h, $cb ) { $GLOBALS['FILTERS'][ $h ] = array_filter( $GLOBALS['FILTERS'][ $h ] ?? [], static fn( $x ) => $x !== $cb ); } function apply_filters( $h, $v ) { return $v; } function add_shortcode() {} function wp_enqueue_style() {} function wp_register_style() {}
 function do_action( $h, ...$a ) { foreach ( $GLOBALS['ACTIONS'][ $h ] ?? [] as $cb ) { $cb( ...$a ); } }
 function wp_mail( ...$a ) { return true; }
 
@@ -182,7 +185,7 @@ class Memory_DB {
 	}
 }
 
-foreach ( [ 'db', 'programs', 'families', 'students', 'invoices', 'family-events', 'camps', 'camp-registration', 'invoice-lines', 'online', 'online-registration', 'online-trials', 'online-add-child' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
+foreach ( [ 'db', 'programs', 'families', 'students', 'invoices', 'family-events', 'camps', 'camp-registration', 'invoice-lines', 'child-passwords', 'access-tokens', 'online', 'online-registration', 'online-trials', 'online-add-child' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
 
 $failures = 0; $passes = 0;
 function check( bool $ok, string $label ): void { global $failures, $passes; if ( $ok ) { $passes++; echo "PASS: $label\n"; } else { $failures++; echo "FAIL: $label\n"; } }
@@ -207,7 +210,11 @@ function family( int $children, bool $trial = false ): int {
 	if ( $r['errors'] ) { throw new Error( json_encode( $r['errors'] ) ); }
 	return $GLOBALS['ME'] = $r['user_id'];
 }
-function wp_set_current_user( $id ) {} function wp_set_auth_cookie( ...$a ) {}
+function wp_set_current_user( $id ) {}
+/** As WordPress: signing in starts a session, with whatever 'attach_session_information' adds. */
+function wp_set_auth_cookie( $id, $r = false ) { $s = []; foreach ( $GLOBALS['FILTERS']['attach_session_information'] ?? [] as $cb ) { $s = $cb( $s, $id ); } $GLOBALS['SESSION'] = $s; }
+function wp_get_session_token() { return isset( $GLOBALS['SESSION'] ) ? 'token' : ''; }
+class WP_Session_Tokens { public static function get_instance( $id ) { return new self(); } public function get( $t ) { return $GLOBALS['SESSION']; } public function destroy_all() {} }
 function wp_generate_password( $n = 12, $a = true, $b = false ) { return str_repeat( 'x', $n ); }
 function open_tab(): void { ( function () { $p = new ReflectionProperty( 'TR_Online_Add_Child', 'state' ); $p->setAccessible( true ); $p->setValue( null, [] ); } )(); }
 function dashboard(): string { ob_start(); include ROOT . 'templates/parent-dashboard.php'; return ob_get_clean(); }
@@ -256,7 +263,7 @@ check( false !== strpos( $h, $pw ) && false !== strpos( $h, $GLOBALS['USERS'][ $
 $to = array_column( array_filter( $GLOBALS['MAIL'], static fn( $m ) => false !== strpos( $m[2], $pw ) ), 0 );
 check( [ get_userdata( $GLOBALS['ME'] )->user_email ] === array_values( $to ) && in_array( 'office@example.test', array_column( $GLOBALS['MAIL'], 0 ), true ), 'email: the password goes to the parent only; the office is told without it' );
 check( false === strpos( implode( '', $GLOBALS['LOG'] ) . json_encode( $GLOBALS['USERMETA'] ) . json_encode( db()->t ), $pw ), 'the password is not in the log or the database' );
-$consent = get_user_meta( $kid, TR_Online::META_CONSENT ); check( $consent['parent_user_id'] === $GLOBALS['ME'] && TR_Online::settings()['consent_text'] === $consent['text'] && '2026-12-11 09:00:00' === $consent['date'], 'consent: date, exact wording and parent are saved with the child' );
+$consent = get_user_meta( $kid, TR_Online::META_CONSENT ); check( $consent['parent_user_id'] === $GLOBALS['ME'] && TR_Online::parent_consent_text() === $consent['text'] && '2026-12-11 09:00:00' === $consent['date'], 'consent: date, exact wording and parent are saved with the child' );
 $h = page( $form ); check( [ 1, 1, 1, 1, 0 ] === grew( $b ) && false !== strpos( $h, 'already sent' ) && false === strpos( $h, $pw ), 'double submission: the second creates nothing and does not show the password' );
 a_minute_later(); $h = page( $form ); check( [ 1, 1, 1, 1, 0 ] === grew( $b ) && false !== strpos( $h, 'already sent' ), 'refresh after more than a minute: still nothing' );
 site(); family( 1 ); $one = yes( page( ask( 'One' ) ), 'One' ); $two = yes( page( ask( 'Two' ) ), 'Two' ); page( $one ); $b = size(); $h = page( $two );
@@ -348,6 +355,113 @@ $r = TR_Invoice_Lines::backfill(); $lines = array_map( static fn( $l ) => [ (int
 check( [ 'matched' => 2, 'unmatched' => 1, 'errors' => 0 ] === $r && [ [ 1, 47500.0 ], [ 1, 37500.0 ], [ 3, 47500.0 ] ] === $lines, 'upgrade: lines for clear cases, from the amount before discount; a changed name is left for staff' );
 $again = TR_Invoice_Lines::backfill(); check( 0 === $again['matched'] && 3 === count( rows( 'invoice_lines' ) ) && [ 2 ] === array_column( TR_Invoice_Lines::unmatched(), 'id' ), 'upgrade: a second run changes nothing' );
 pay( 2 ); check( 'completed' === access()['Renamed'], 'upgrade: paying an invoice without lines still opens the course, as before' );
+
+// ============================================================================
+// 9. v0.15.1 — children's passwords on the parent dashboard
+//    Run also with "-d extension=sodium": the same checks with the other cipher.
+// ============================================================================
+function check_admin_referer( $a, $n = '' ) { if ( 'good' !== ( $_POST[ $n ] ?? '' ) ) { throw new DieCalled(); } return 1; }
+function wp_safe_redirect( $u ) { throw new DieCalled( $u ); }
+function start( int $children ): int { site(); new TR_Child_Passwords(); return family( $children ); }
+function child_id( int $n = 0 ): int { return (int) rows( 'students' )[ $n ]->wp_user_id; }
+function copy_of( int $id ): string { return get_user_meta( $id, TR_Child_Passwords::META ); }
+/** The parent presses "Get a new password". Returns where the page redirects to ('' = it does not). */
+function press_reset( int $student ): string {
+	$_POST = [ 'tr_online_reset_student' => (string) $student, 'tr_online_reset_nonce' => 'good' ]; $_SERVER['REQUEST_METHOD'] = 'POST'; $to = '';
+	try { TR_Online::maybe_handle_password_reset(); } catch ( DieCalled $e ) { $to = $e->getMessage(); }
+	$_POST = []; $_SERVER['REQUEST_METHOD'] = 'GET'; return $to;
+}
+function settings_notice(): string { ob_start(); TR_Child_Passwords::render_settings_notice(); return ob_get_clean(); }
+
+// Without the key: as before.
+start( 1 ); $kid = child_id(); $pw = $GLOBALS['PASSWORDS'][ $kid ]; $h = dashboard();
+check( 'missing' === TR_Child_Passwords::state() && '' === copy_of( $kid ) && false === strpos( $h, $pw ), 'no key: nothing is stored and the dashboard does not show the password' );
+check( '' === press_reset( 1 ) && $pw !== $GLOBALS['PASSWORDS'][ $kid ], 'no key: "Get a new password" works' );
+$pw = $GLOBALS['PASSWORDS'][ $kid ]; $h = dashboard();
+check( false !== strpos( $h, 'shown only this once' ) && false !== strpos( $h, $pw ) && '' === copy_of( $kid ), 'no key: the new password is shown once and not stored' );
+( function () { $p = new ReflectionProperty( 'TR_Online', 'just_reset' ); $p->setAccessible( true ); $p->setValue( null, null ); } )();
+check( false === strpos( dashboard(), $pw ), 'no key: gone on the next page view' );
+$old_family = [ $GLOBALS['wpdb'], $GLOBALS['USERS'], $GLOBALS['USERMETA'], $GLOBALS['PASSWORDS'], $GLOBALS['ME'] ]; // a child from before the upgrade
+check( '' === settings_notice(), 'settings: the notice is for administrators only' );
+
+$made_up_key = base64_encode( random_bytes( 32 ) );
+define( 'TR_CHILD_PASSWORD_KEY', $made_up_key );
+echo 'Cipher in this run: ' . ( function_exists( 'sodium_crypto_secretbox' ) ? 'sodium' : 'openssl' ) . "\n";
+check( TR_Child_Passwords::is_ready(), 'key: 32 random bytes in base64 are accepted' );
+$bad = []; foreach ( [ 'short', base64_encode( 'too short' ), base64_encode( str_repeat( 'x', 33 ) ), str_repeat( '!', 44 ) ] as $value ) {
+	$bad[] = shell_exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( "define('ABSPATH',1);define('TR_CHILD_PASSWORD_KEY','$value');require '" . str_replace( '\\', '/', ROOT ) . "includes/class-tr-child-passwords.php';echo TR_Child_Passwords::state();" ) );
+}
+check( [ 'invalid' ] === array_unique( $bad ), 'key: anything else counts as not valid' );
+
+// The upgrade.
+[ $GLOBALS['wpdb'], $GLOBALS['USERS'], $GLOBALS['USERMETA'], $GLOBALS['PASSWORDS'], $GLOBALS['ME'] ] = $old_family; $kid = child_id(); $before = $GLOBALS['PASSWORDS'][ $kid ]; $h = dashboard();
+check( $before === $GLOBALS['PASSWORDS'][ $kid ] && false !== strpos( $h, 'Get a new password' ) && false === strpos( $h, 'Password:' ) && false === strpos( $h, 'Copy both' ), 'upgrade: a child without a copy sees "Get a new password"; nothing is reset by itself' );
+check( 'http://example.test/dashboard/#tr-child-1' === press_reset( 1 ) && false !== strpos( dashboard(), $GLOBALS['PASSWORDS'][ $kid ] ), 'upgrade: pressed once, the password is there from then on' );
+
+// Registration, and the card.
+$me = start( 2 ); $kid = child_id(); $pw = $GLOBALS['PASSWORDS'][ $kid ]; $login = get_userdata( $kid )->user_login; $h = dashboard();
+check( 1 === preg_match( '/^[a-z]{4,6}[0-9]{2}$/', $pw ) && false !== strpos( $h, $pw ) && false !== strpos( $h, $GLOBALS['PASSWORDS'][ child_id( 1 ) ] ) && false !== strpos( dashboard(), $pw ), 'dashboard: both children\'s passwords, on every view' );
+check( 6 === substr_count( $h, 'class="tr-dashboard__copy"' ) && 2 === substr_count( $h, '>Copy both</button>' ) && false !== strpos( $h, "Username: $login\nPassword: $pw</span>" ), 'dashboard: Copy, Copy and Copy both per child; "Copy both" is two lines' );
+check( 2 === substr_count( $h, '<div class="tr-dashboard__card" id="tr-child-' ) && 2 === substr_count( $h, 'name="tr_online_reset_student"' ), 'dashboard: the card and "Get a new password" are still there' );
+check( [ '', '' ] === [ copy_of( $me ), copy_of( 99999 ) ] && 2 === count( array_filter( $GLOBALS['USERMETA'], static fn( $m ) => isset( $m[ TR_Child_Passwords::META ] ) ) ), 'stored: a copy for the children, none for the parent' );
+check( false === strpos( json_encode( $GLOBALS['USERMETA'] ) . json_encode( db()->t ) . json_encode( $GLOBALS['OPTIONS'] ) . json_encode( $GLOBALS['TRANSIENTS'] ) . implode( '', $GLOBALS['LOG'] ), $pw ), 'stored: never readable in the database or the log' );
+check( ! in_array( $made_up_key, $GLOBALS['OPTIONS'], true ) && false === strpos( json_encode( $GLOBALS['USERMETA'] ) . implode( '', $GLOBALS['LOG'] ) . $h, $made_up_key ), 'the key itself is in none of them, nor on the page' );
+
+// The sentence about login details, and the access-link line.
+$sentence = "Tangnest keeps your children's login details so that you can see them on your parent dashboard at any time.";
+$label = static function ( string $h, string $id ): string { return preg_match( '#<legend>Consent</legend>.*<label for="' . $id . '">(.*?)</label>#s', $h, $m ) ? html_entity_decode( $m[1], ENT_QUOTES ) : ''; };
+$render = new ReflectionMethod( TR_Online_Registration::class, 'render_form' ); $render->setAccessible( true ); ob_start(); $render->invoke( null, [ TR_Programs::get( 1 ) ], [] ); $form = ob_get_clean();
+$both = TR_Online::settings()['consent_text'] . ' ' . $sentence;
+check( $both === $label( $form, 'tr-online-consent' ), 'consent: the sentence follows the consent text on the registration form' );
+check( $both === $label( page( [], [ 'tr_add_child' => 'online' ] ), 'tr-add-consent' ), 'consent: and on the "Add a child" form' );
+check( $both === get_user_meta( $kid, TR_Online::META_CONSENT )['text'], 'consent: what is recorded is what the parent saw' );
+$cred = array_values( array_filter( $GLOBALS['MAIL'], static fn( $m ) => false !== strpos( $m[2], $pw ) ) ); check( 1 === count( $cred ) && false !== strpos( html_entity_decode( $cred[0][2], ENT_QUOTES ), "for each child there. $sentence" ), 'email: the sentence is there' );
+$line = 'You are viewing this page through your access link. Do not forward the link.';
+$GLOBALS['SESSION'] = null; wp_set_auth_cookie( $me ); check( false === strpos( dashboard(), $line ), 'signed in with a password: no access-link line' );
+$sign_in = new ReflectionMethod( TR_Access_Tokens::class, 'sign_in' ); $sign_in->setAccessible( true ); $sign_in->invoke( null, get_userdata( $me ) ); $h = dashboard();
+check( 1 === substr_count( $h, $line ) && strpos( $h, $line ) < strpos( $h, 'learning accounts</h3>' ) && false !== strpos( $h, $pw ), 'access link: the line is above the children\'s accounts, and the passwords are still shown' );
+wp_set_auth_cookie( $me ); check( false === strpos( dashboard(), $line ), 'signing in with a password afterwards: the line is gone' );
+
+// Encryption.
+$read = static fn( int $id ) => TR_Child_Passwords::readable( get_userdata( $id ) );
+$first = copy_of( $kid ); TR_Child_Passwords::store( $kid, $pw );
+check( $pw === $read( $kid ) && $first !== copy_of( $kid ), 'encryption: there and back; the same password never looks the same twice' );
+$raw = base64_decode( substr( $first, 3 ) ); $raw[ strlen( $raw ) - 1 ] = chr( ord( $raw[ strlen( $raw ) - 1 ] ) ^ 1 );
+update_user_meta( $kid, TR_Child_Passwords::META, substr( $first, 0, 3 ) . base64_encode( $raw ) ); check( null === $read( $kid ), 'encryption: a changed copy is refused' );
+foreach ( [ 'x', 's1:', 'o1:', 'o1:!!', $pw ] as $junk ) { update_user_meta( $kid, TR_Child_Passwords::META, $junk ); if ( null !== $read( $kid ) ) { check( false, "encryption: junk accepted: $junk" ); } }
+$GLOBALS['USERS'][ child_id( 1 ) ]->user_pass = get_userdata( $kid )->user_pass; update_user_meta( child_id( 1 ), TR_Child_Passwords::META, $first ); check( null === $read( child_id( 1 ) ), 'encryption: a copy moved to another account is refused, even with the same password' );
+$iv = random_bytes( 12 ); $tag = ''; $c = openssl_encrypt( "$kid|$pw", 'aes-256-gcm', random_bytes( 32 ), OPENSSL_RAW_DATA, $iv, $tag ); update_user_meta( $kid, TR_Child_Passwords::META, 'o1:' . base64_encode( $iv . $tag . $c ) );
+$h = dashboard(); check( false === strpos( $h, 'Password:' ) && false !== strpos( $h, 'Get a new password' ), 'another key: the card asks for a new password, no error' );
+
+// Add a child, by the parent and by staff.
+start( 1 ); $h = page( yes( page( ask() ) ) ); $kid = child_id( 1 ); $pw = $GLOBALS['PASSWORDS'][ $kid ];
+check( $pw === $read( $kid ) && false === strpos( $h, 'shown only this once' ) && false !== strpos( dashboard(), $pw ), 'add a child: stored, and the page no longer says "only once"' );
+check( 0 === count( array_filter( $GLOBALS['MAIL'], static fn( $m ) => false !== strpos( $m[2], 'do not store' ) ) ), 'email: no longer says that passwords are not stored' );
+a_minute_later(); $r = TR_Online_Add_Child::staff_add( TR_Families::get( 1 ), [ [ 'first_name' => 'Staff', 'last_name' => 'Kid' ] ], 1 ); $kid = child_id( 2 ); $pw = $GLOBALS['PASSWORDS'][ $kid ];
+check( $pw === $read( $kid ) && false === strpos( json_encode( $r ) . implode( '', $GLOBALS['LOG'] ), $pw ), 'staff add a child: stored for the parent; staff and the log get nothing' );
+
+// Only one's own children.
+start( 1 ); $kid = child_id(); $pw = $GLOBALS['PASSWORDS'][ $kid ]; $sealed = copy_of( $kid ); family( 1 ); $h = dashboard();
+check( false === strpos( $h, $pw ) && false !== strpos( $h, $GLOBALS['PASSWORDS'][ child_id( 1 ) ] ), 'another parent sees only their own child' );
+check( '' === press_reset( 1 ) && $sealed === copy_of( $kid ) && $pw === $GLOBALS['PASSWORDS'][ $kid ], 'another parent cannot reset this child' );
+$row = db()->t['wp_tr_students'][2]; $own = $row->wp_user_id; $row->wp_user_id = $kid; check( false === strpos( dashboard(), $pw ), 'a child account of another family linked by mistake shows no password' ); $row->wp_user_id = $own;
+$GLOBALS['ME'] = $kid; check( false === strpos( dashboard(), $pw ), 'a signed-in child sees no password' );
+$GLOBALS['ME'] = 0; check( false === strpos( dashboard(), $pw ), 'signed out: no password' );
+
+// Changed somewhere else.
+$me = start( 1 ); $kid = child_id(); wp_set_password( 'chosen by child', $kid );
+check( 'chosen by child' === $read( $kid ), 'changed in Tutor or by a WordPress reset: the copy follows' );
+wp_set_password( 'x', $me ); $staff = parent_account( 'teacher' ); $GLOBALS['USERS'][ $staff ]->role = 'editor'; update_user_meta( $staff, TR_Online::META_CHILD_FAMILY, 1 ); update_user_meta( $staff, TR_Online::META_CHILD_STUDENT, 1 ); wp_set_password( 'x', $staff );
+check( '' === copy_of( $me ) && '' === copy_of( $staff ), 'a parent\'s or staff member\'s own password is never stored' );
+$old = clone get_userdata( $kid ); $GLOBALS['USERS'][ $kid ]->user_pass = password_hash( 'unknown', PASSWORD_BCRYPT, [ 'cost' => 4 ] ); do_action( 'profile_update', $kid, $old );
+check( '' === copy_of( $kid ), 'changed without telling us the new one: the wrong copy is deleted' );
+press_reset( 1 ); $pw = $GLOBALS['PASSWORDS'][ $kid ]; $GLOBALS['USERS'][ $kid ]->user_pass = password_hash( 'unknown', PASSWORD_BCRYPT, [ 'cost' => 4 ] ); $h = dashboard();
+check( false === strpos( $h, $pw ) && '' === copy_of( $kid ) && false !== strpos( $h, 'Get a new password' ), 'changed straight in the database: the wrong password is not shown either' );
+press_reset( 1 ); $was = copy_of( $kid ); do_action( 'delete_user', $kid ); check( '' !== $was && '' === copy_of( $kid ), 'account deleted: the copy goes with it' );
+
+// Nobody else reads it.
+$users = []; foreach ( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( ROOT, FilesystemIterator::SKIP_DOTS ) ) as $f ) { $path = str_replace( '\\', '/', (string) $f ); if ( 'php' === $f->getExtension() && false === strpos( $path, '/tests/' ) && preg_match( '/TR_Child_Passwords::(readable|META)|_tr_child_password/', file_get_contents( $path ) ) ) { $users[] = basename( $path ); } }
+sort( $users ); check( [ 'class-tr-child-passwords.php', 'class-tr-online.php' ] === $users && 1 === substr_count( file_get_contents( ROOT . 'includes/class-tr-online.php' ), 'TR_Child_Passwords::readable(' ), 'only the parent dashboard panel reads a copy: no staff screen, email or command' );
 
 echo "\n" . ( $failures ? "{$failures} failure(s), {$passes} passed.\n" : "All {$passes} tests passed.\n" );
 exit( $failures ? 1 : 0 );

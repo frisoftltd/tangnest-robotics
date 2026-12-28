@@ -169,6 +169,7 @@ class TR_Online {
 	public static function invoices_for_family( int $id ) { return array_values( array_filter( [ TR_Invoices::get( 1 ) ] ) ); }
 	public static function has_enrolled_children( $i ) { return false; } public static function enrollment_state( $r, $i ) { return ''; } public static function failures() { return []; }
 }
+class TR_Child_Passwords { public static function render_settings_notice() {} }
 class TR_Camp_Registration { const OPTION = 'y'; public static function settings() { return array_fill_keys( [ 'enabled', 'page_id', 'notify_email' ], '' ); } }
 class TR_Camps { const PAGE = 'tangnest-robotics-camps'; public static function invoice_for_family( int $id ) { return TR_Invoices::get( 1 ); } }
 class TR_Online_Add_Child {
