@@ -278,6 +278,12 @@ Would create 12 invoices, total 1,032,500 RWF
 No changes made. Re-run with --execute to apply.
 ```
 
+### `wp tangnest test-notice <invoice_id> [--amount=<amount>] [--yes]`
+
+Staging only: posts a made-up, correctly signed PAID notice to the site's own
+IremboPay callback address. The invoice really becomes paid there and its
+parent is emailed, so use a made-up family. Refuses to run on the live site.
+
 ## Holiday camps (v0.12.0)
 
 Camps are a separate product: paid once, no billing day, never touched by the monthly billing engine. A camp family has `wp_tr_families.family_type = 'camp'` and `billing_day` NULL. Every billing and reporting query goes through `TR_Families::billing_type()`; camp lists ask for camps by name.
@@ -319,6 +325,20 @@ Set **Free trial (days)** on a package (Robotics → Packages → edit; blank or
 - Settings (Robotics → Settings → Online course registration): grace days, reminder days, trial limit and the wording of the separate trial tickbox (`{days}` and `{date}` are filled in). Have the wording confirmed by your adviser.
 
 ## Changelog
+
+### v0.14.3
+
+- New: **IremboPay test mode** (Robotics → Settings → IremboPay) with its own sandbox address, optional sandbox proxy address, keys, payment account and product code. On a site whose `WP_ENVIRONMENT_TYPE` is not `production` it is always on and the live keys are never used. A copy of the live site at another address has live payments paused until an administrator confirms. Live keys are refused in sandbox fields. Test payments carry their own reference (`TRT-`), and a number from the other mode is never reused, paid or looked up.
+- While test mode is on at the live site, parents see no Pay button. Staff see a red notice on every plugin screen.
+- New: **"Check with IremboPay"** on unpaid invoices (Invoices and Online screens). Same amount check, payment, receipt and enrollment as a notice. If the proxy refuses GET, staff see "The proxy does not allow this check yet".
+- New: notice signatures are read as IremboPay documents them (`irembopay-signature: t=..., s=...`), with the older form kept for one release. **Observe** (default) logs which header, method and key matched; **Enforce** refuses a wrong, missing or old signature and needs a saved webhook secret. Before, a saved secret refused every documented notice.
+- New: a payment whose amount or currency differs from the invoice is held: the invoice stays unpaid and staff see it on every plugin screen.
+- Fix: a notice and a staff action at the same moment can no longer count one payment twice.
+- Fix: calls to IremboPay stop after 20 seconds. The trial emails and banner no longer show a Pay button that cannot work.
+- New: `wp tangnest test-notice <invoice_id>` (refused on the live site).
+- Product codes starting with `PI-` are accepted as well as `PC-`. The dashboard uses the theme's font. The online form's introduction follows the chosen course's trial.
+- Removed: the "webhook secret mismatch" warning.
+- No schema change (DB stays 0.14.0).
 
 ### v0.14.2
 

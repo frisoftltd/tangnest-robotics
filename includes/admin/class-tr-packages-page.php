@@ -69,8 +69,8 @@ class TR_Packages_Page {
 		$status = isset( $_POST['status'] ) && in_array( $_POST['status'], TR_Programs::STATUSES, true ) ? $_POST['status'] : 'active';
 
 		$product_code = isset( $_POST['irembopay_product_code'] ) ? sanitize_text_field( wp_unslash( $_POST['irembopay_product_code'] ) ) : '';
-		if ( '' !== $product_code && ! preg_match( '/^PC-[A-Za-z0-9]+$/', $product_code ) ) {
-			$errors[] = __( 'IremboPay product code must look like PC- followed by letters/numbers.', 'tangnest-robotics' );
+		if ( '' !== $product_code && ! TR_IremboPay_Settings::is_valid_product_code( $product_code ) ) {
+			$errors[] = __( 'IremboPay product code must look like PC- or PI- followed by letters/numbers.', 'tangnest-robotics' );
 		}
 
 		// course/child_count are v0.10.0 labels only (no longer used to

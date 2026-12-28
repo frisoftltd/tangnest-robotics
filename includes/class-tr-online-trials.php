@@ -483,10 +483,15 @@ class TR_Online_Trials {
 	}
 
 	private static function wrap( WP_User $user, string $inner ): string {
-		return '<p>' . sprintf( /* translators: %s: parent name */ esc_html__( 'Hello %s,', 'tangnest-robotics' ), esc_html( $user->display_name ) ) . '</p>' . $inner;
+		return TR_IremboPay_Settings::test_label_html() . '<p>' . sprintf( /* translators: %s: parent name */ esc_html__( 'Hello %s,', 'tangnest-robotics' ), esc_html( $user->display_name ) ) . '</p>' . $inner;
 	}
 
 	private static function pay_button( ?object $invoice ): string {
+		// v0.14.3: no button that cannot work (payments off, paused, or test mode on the live site).
+		if ( ! TR_IremboPay_Settings::is_enabled() || ( $invoice && ! TR_Payment::is_payable( $invoice ) ) ) {
+			return '<p>' . esc_html__( 'Please contact Tangnest to pay.', 'tangnest-robotics' ) . '</p>';
+		}
+
 		return '<p><a href="' . esc_url( self::pay_link( $invoice ) ) . '" style="display:inline-block;padding:12px 22px;background:#0a7c86;color:#fff;text-decoration:none;border-radius:6px;">' . esc_html__( 'Pay now', 'tangnest-robotics' ) . '</a></p>';
 	}
 
@@ -581,7 +586,9 @@ class TR_Online_Trials {
 		?>
 		<div class="tr-dashboard__notice tr-online-trial-banner" role="status">
 			<strong><?php echo esc_html( $text ); ?></strong>
-			<a class="tr-payment-button tr-payment-button--dashboard" href="<?php echo esc_url( TR_Payment::payment_page_url( (int) $invoice->id ) ); ?>"><?php esc_html_e( 'Pay now', 'tangnest-robotics' ); ?></a>
+			<?php if ( TR_Payment::parents_can_pay( $invoice ) ) : ?>
+				<a class="tr-payment-button tr-payment-button--dashboard" href="<?php echo esc_url( TR_Payment::payment_page_url( (int) $invoice->id ) ); ?>"><?php esc_html_e( 'Pay now', 'tangnest-robotics' ); ?></a>
+			<?php endif; ?>
 		</div>
 		<?php
 	}

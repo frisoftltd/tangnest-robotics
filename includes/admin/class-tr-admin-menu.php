@@ -24,7 +24,8 @@ class TR_Admin_Menu {
 		add_action( 'admin_notices', [ $this, 'render_composition_notices' ] );
 		add_action( 'admin_notices', [ $this, 'render_dashboard_page_notice' ] );
 		add_action( 'admin_notices', [ $this, 'render_short_link_base_notice' ] );
-		add_action( 'admin_notices', [ $this, 'render_webhook_secret_mismatch_notice' ] );
+		add_action( 'admin_notices', [ $this, 'render_payment_mode_notice' ] );
+		add_action( 'admin_notices', [ $this, 'render_held_payments_notice' ] );
 		add_action( 'admin_notices', [ $this, 'render_families_without_package_notice' ] );
 		add_action( 'admin_notices', [ $this, 'render_action_notices' ] );
 
@@ -479,7 +480,7 @@ class TR_Admin_Menu {
 		}
 
 		$notice   = sanitize_key( wp_unslash( $_GET['tr_notice'] ) );
-		$messages = [
+		$messages = TR_Payment::check_messages() + [
 			'welcome_sent'            => [ 'success', __( 'Welcome email sent.', 'tangnest-robotics' ) ],
 			'welcome_failed'          => [ 'error', __( 'Welcome email failed to send. Check WP Mail SMTP → Email Log.', 'tangnest-robotics' ) ],
 			'access_email_sent'       => [ 'success', __( 'Access link email sent.', 'tangnest-robotics' ) ],
@@ -541,13 +542,11 @@ class TR_Admin_Menu {
 	}
 
 	/**
-	 * Warns rather than silently overriding anything — clearing this
-	 * plugin's webhook secret (so the reused signature check is skipped
-	 * entirely, matching what IremboPay is actually sending) is a
-	 * deliberate admin action taken under Settings, not something the
-	 * code should decide on its own.
+	 * v0.14.3 — red, not dismissible, on every plugin screen: either test
+	 * mode is on, or live payments are paused because this looks like a copy
+	 * of the live site.
 	 */
-	public function render_webhook_secret_mismatch_notice(): void {
+	public function render_payment_mode_notice(): void {
 		if ( ! current_user_can( self::CAP ) ) {
 			return;
 		}
@@ -557,22 +556,41 @@ class TR_Admin_Menu {
 			return;
 		}
 
-		if ( ! TR_IremboPay_Settings::has_webhook_secret_mismatch() ) {
+		if ( TR_IremboPay_Settings::is_test_mode() ) {
+			$title = __( 'TEST MODE is on.', 'tangnest-robotics' );
+			$text  = TR_IremboPay_Settings::is_production_site()
+				? __( 'Parents see no Pay button and cannot pay online. Switch test mode off to take real payments again.', 'tangnest-robotics' )
+				: __( 'This is not the live site, so only the IremboPay sandbox is used. No real money can be taken here.', 'tangnest-robotics' );
+		} elseif ( TR_IremboPay_Settings::is_live_paused() && ! empty( TR_IremboPay_Settings::get()['enabled'] ) ) {
+			$title = __( 'Online payments are paused.', 'tangnest-robotics' );
+			$text  = __( 'This site has a different address from the one where live payments were set up, so it may be a copy. Parents cannot pay online until an administrator confirms the address.', 'tangnest-robotics' );
+		} else {
 			return;
 		}
-		?>
-		<div class="notice notice-warning">
-			<p>
-				<?php
-				printf(
-					/* translators: %s: link to the settings page */
-					esc_html__( 'IremboPay webhook secret mismatch: this plugin has a webhook secret saved, but the WooCommerce IremboPay plugin — which owns the only callback URL IremboPay is actually configured to call — has none. IremboPay is therefore not sending a signature, and every real webhook will be rejected with a 401 until you clear the secret under %s.', 'tangnest-robotics' ),
-					'<a href="' . esc_url( admin_url( 'admin.php?page=' . self::PAGE_SETTINGS ) ) . '">' . esc_html__( 'Robotics → Settings', 'tangnest-robotics' ) . '</a>'
-				);
-				?>
-			</p>
-		</div>
-		<?php
+
+		printf(
+			'<div class="notice notice-error"><p><strong>%s</strong> %s <a href="%s">%s</a></p></div>',
+			esc_html( $title ),
+			esc_html( $text ),
+			esc_url( admin_url( 'admin.php?page=' . self::PAGE_SETTINGS ) . '#tr-irembopay' ),
+			esc_html__( 'Settings > IremboPay', 'tangnest-robotics' )
+		);
+	}
+
+	/** v0.14.3 — payments IremboPay reported that could not be accepted, until each invoice is settled. */
+	public function render_held_payments_notice(): void {
+		if ( ! current_user_can( self::CAP ) ) {
+			return;
+		}
+
+		$screen = get_current_screen();
+		if ( null === $screen || false === strpos( $screen->id, 'tangnest-robotics' ) ) {
+			return;
+		}
+
+		foreach ( TR_Payment::hold_messages() as $message ) {
+			printf( '<div class="notice notice-error"><p>%s</p></div>', esc_html( $message ) );
+		}
 	}
 
 	/**

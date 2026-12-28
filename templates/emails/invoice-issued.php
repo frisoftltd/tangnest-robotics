@@ -30,6 +30,7 @@ $due_date   = date_i18n( get_option( 'date_format' ), strtotime( $invoice->due_d
 				</tr>
 				<tr>
 					<td style="padding:32px;">
+						<?php echo TR_IremboPay_Settings::test_label_html(); // Escaped where it is built. ?>
 						<p style="font-size:16px;margin:0 0 16px;">
 							<?php
 							printf(
@@ -90,7 +91,7 @@ $due_date   = date_i18n( get_option( 'date_format' ), strtotime( $invoice->due_d
 							</ul>
 						<?php endif; ?>
 
-						<?php if ( '' !== $pay_url && TR_IremboPay_Settings::is_enabled() && TR_Payment::is_payable( $invoice ) ) : ?>
+						<?php if ( '' !== $pay_url && TR_Payment::parents_can_pay( $invoice ) ) : ?>
 							<p style="font-size:15px;line-height:1.6;margin:0 0 16px;">
 								<?php esc_html_e( 'You can pay online right now with IremboPay, or keep paying cash, bank transfer or mobile money as usual — just let us know once you\'ve paid so we can mark it.', 'tangnest-robotics' ); ?>
 							</p>

@@ -21,6 +21,8 @@ $dashboard_url = TR_Parent_Dashboard::get_url();
 ?>
 <div class="tr-dashboard tr-payment-page">
 
+	<?php echo TR_IremboPay_Settings::test_label_html(); // Escaped where it is built. ?>
+
 	<?php if ( empty( $payment_result['success'] ) ) : ?>
 
 		<div class="tr-dashboard__empty">
@@ -59,7 +61,7 @@ $dashboard_url = TR_Parent_Dashboard::get_url();
 			<p class="tr-payment-back"><a href="<?php echo esc_url( $dashboard_url ); ?>">&larr; <?php esc_html_e( 'Back to your dashboard', 'tangnest-robotics' ); ?></a></p>
 		</div>
 
-		<script src="https://dashboard.irembopay.com/assets/payment/inline.js"></script>
+		<script src="<?php echo esc_url( TR_IremboPay_Settings::widget_url() ); ?>"></script>
 		<script>
 		( function() {
 			var publicKey     = <?php echo wp_json_encode( TR_IremboPay_Settings::public_key() ); ?>;

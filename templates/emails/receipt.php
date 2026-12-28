@@ -25,6 +25,7 @@ $paid_date  = $invoice->paid_at ? date_i18n( get_option( 'date_format' ), strtot
 				</tr>
 				<tr>
 					<td style="padding:32px;">
+						<?php echo TR_IremboPay_Settings::test_label_html(); // Escaped where it is built. ?>
 						<p style="font-size:16px;margin:0 0 16px;">
 							<?php
 							printf(

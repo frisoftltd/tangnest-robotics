@@ -2,10 +2,12 @@
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 /**
- * Thin client over the IremboPay REST API, routed through a Cloudflare
- * Worker proxy — the Namecheap server firewall blocks direct outbound
- * calls to api.irembopay.com, so every request goes to the proxy with the
- * real endpoint path carried in X-Target-Path instead of in the URL.
+ * Thin client over the IremboPay REST API. LIVE calls are routed through a
+ * Cloudflare Worker proxy — the Namecheap server firewall blocks direct
+ * outbound calls to api.irembopay.com, so every request goes to the proxy
+ * with the real endpoint path carried in X-Target-Path instead of in the
+ * URL. SANDBOX calls (v0.14.3) go straight to the sandbox address, or, when
+ * a sandbox proxy address is saved, to that proxy in the same way.
  *
  * Uses cURL directly rather than wp_remote_post(), and matches the sibling
  * woocommerce-irembopay plugin's IremboPay_API class field-for-field — that
@@ -13,12 +15,13 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  * particular the response shape below is IremboPay's own decoded JSON
  * merged flat with 'http_code' — there is no wrapper key, and 'success' is
  * whatever IremboPay's payload says it is, never derived from the HTTP
- * status. Only create_invoice() exists; there is no invoice-status lookup
- * anywhere in the sibling plugin, so none is implemented here either —
- * payment confirmation comes from the webhook only.
+ * status.
  */
 class TR_IremboPay_API {
 	const PROXY_URL = 'https://irembopay-proxy.info-tangnest.workers.dev';
+
+	/** Seconds. A parent or a staff member is waiting for the page. */
+	const TIMEOUT = 20;
 
 	private string $secret_key;
 
@@ -31,38 +34,67 @@ class TR_IremboPay_API {
 	 * @return array IremboPay's decoded response merged with 'http_code'.
 	 */
 	public function create_invoice( array $invoice_data ): array {
-		return $this->post( '/payments/invoices', $invoice_data );
+		return $this->request( 'POST', '/payments/invoices', $invoice_data );
 	}
 
-	private function post( string $endpoint, array $body ): array {
-		$headers = [
+	/**
+	 * Read-only (v0.14.3). Documented statuses: NEW and PAID. 405 means the
+	 * proxy itself does not allow GET.
+	 */
+	public function get_invoice( string $invoice_number ): array {
+		return $this->request( 'GET', '/payments/invoices/' . rawurlencode( $invoice_number ) );
+	}
+
+	/** @return array{0:string, 1:string[]} The URL to call and the routing headers, for the current mode. */
+	private static function target( string $endpoint ): array {
+		if ( ! TR_IremboPay_Settings::is_test_mode() ) {
+			return [ self::PROXY_URL, [ 'X-Target-Path: ' . $endpoint ] ];
+		}
+
+		$proxy = TR_IremboPay_Settings::sandbox_proxy_address();
+		if ( '' !== $proxy ) {
+			return [ $proxy, [ 'X-Target-Path: ' . $endpoint ] ];
+		}
+
+		return [ TR_IremboPay_Settings::sandbox_address() . $endpoint, [] ];
+	}
+
+	private function request( string $method, string $endpoint, ?array $body = null ): array {
+		[ $url, $routing ] = self::target( $endpoint );
+
+		$headers = array_merge( [
 			'irembopay-secretkey: ' . $this->secret_key,
 			'Content-Type: application/json',
 			'X-API-Version: 2',
-			'X-Target-Path: ' . $endpoint,
-		];
+		], $routing );
 
 		// Never log $this->secret_key or the raw $headers array (it
 		// contains the secret key) — only the endpoint and body, which
 		// carries customer/payment details but never the credential itself.
 		TR_Logger::debug( 'IremboPay API request', [
-			'endpoint' => $endpoint,
-			'body'     => $body,
+			'method'    => $method,
+			'endpoint'  => $endpoint,
+			'test_mode' => TR_IremboPay_Settings::is_test_mode(),
+			'body'      => $body,
 		] );
 
-		$curl = curl_init();
-		curl_setopt_array( $curl, [
-			CURLOPT_URL            => self::PROXY_URL,
+		$options = [
+			CURLOPT_URL            => $url,
 			CURLOPT_RETURNTRANSFER => true,
 			CURLOPT_ENCODING       => '',
 			CURLOPT_MAXREDIRS      => 10,
-			CURLOPT_TIMEOUT        => 0,
+			CURLOPT_TIMEOUT        => static::TIMEOUT,
 			CURLOPT_FOLLOWLOCATION => true,
 			CURLOPT_HTTP_VERSION   => CURL_HTTP_VERSION_1_1,
-			CURLOPT_CUSTOMREQUEST  => 'POST',
-			CURLOPT_POSTFIELDS     => wp_json_encode( $body ),
+			CURLOPT_CUSTOMREQUEST  => $method,
 			CURLOPT_HTTPHEADER     => $headers,
-		] );
+		];
+		if ( null !== $body ) {
+			$options[ CURLOPT_POSTFIELDS ] = wp_json_encode( $body );
+		}
+
+		$curl = curl_init();
+		curl_setopt_array( $curl, $options );
 
 		$response   = curl_exec( $curl );
 		$http_code  = curl_getinfo( $curl, CURLINFO_HTTP_CODE );

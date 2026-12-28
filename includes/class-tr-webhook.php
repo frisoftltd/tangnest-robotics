@@ -18,8 +18,10 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  * the merchant account ever allows a second callback URL.
  *
  * permission_callback is '__return_true' on purpose: authenticity comes
- * from the HMAC signature (when a webhook secret is configured), not from
- * WordPress auth — IremboPay's servers have no WP session to present.
+ * from the HMAC signature, not from WordPress auth — IremboPay's servers
+ * have no WP session to present. v0.14.3: the signature is always checked
+ * and the result logged, but a notice is refused for it only when
+ * Settings > IremboPay > Signature check says "Enforce".
  *
  * Payload field names (paymentStatus, the "data" wrapper, invoiceNumber,
  * transactionId) match the sibling woocommerce-irembopay plugin's
@@ -39,6 +41,12 @@ class TR_Webhook {
 	// slash, e.g. "/irembopay/v1/webhook".
 	const INTERCEPT_ROUTE_PATH = '/irembopay/v1/webhook';
 
+	/** The documented header first, then the one this plugin used to read. */
+	const SIGNATURE_HEADERS = [ 'irembopay-signature', 'x-irembopay-signature' ];
+
+	/** Seconds a signed notice stays fresh. */
+	const MAX_AGE = 300;
+
 	public function __construct() {
 		add_action( 'rest_api_init', [ $this, 'register_routes' ] );
 		add_filter( 'rest_pre_dispatch', [ $this, 'maybe_intercept' ], 10, 3 );
@@ -53,7 +61,93 @@ class TR_Webhook {
 	}
 
 	public function handle( WP_REST_Request $request ): WP_REST_Response {
-		return self::process( $request->get_body(), $request->get_header( 'x-irembopay-signature' ) );
+		return self::process( $request->get_body(), self::signature_headers( $request ) );
+	}
+
+	/** @return array<string,string> Header name => value, only the ones that arrived. */
+	private static function signature_headers( WP_REST_Request $request ): array {
+		$found = [];
+		foreach ( self::SIGNATURE_HEADERS as $name ) {
+			$value = $request->get_header( $name );
+			if ( is_string( $value ) && '' !== trim( $value ) ) {
+				$found[ $name ] = trim( $value );
+			}
+		}
+
+		return $found;
+	}
+
+	/**
+	 * Tries every header, method and saved key, and says what matched — by
+	 * name only. No key, signature or part of one is ever in the result.
+	 *
+	 * Methods: "documented" signs timestamp + "#" + body and sends
+	 * "t=..., s=..."; "old" signs the body alone and is kept for one release.
+	 *
+	 * IremboPay's own example has the timestamp in milliseconds; seconds are
+	 * accepted too, and the result says which one it was.
+	 *
+	 * @return array{arrived:bool, valid:bool, reason:string, header:string, method:string, key:string, timestamp_unit:string, fresh:?bool}
+	 */
+	public static function check_signature( string $raw_body, array $headers ): array {
+		$result = [
+			'arrived'        => [] !== $headers,
+			'valid'          => false,
+			'reason'         => 'no_signature',
+			'header'         => '',
+			'method'         => '',
+			'key'            => '',
+			'timestamp_unit' => '',
+			'fresh'          => null,
+		];
+		if ( ! $result['arrived'] ) {
+			return $result;
+		}
+
+		$keys = array_filter( [
+			'webhook_secret' => TR_IremboPay_Settings::webhook_secret(),
+			'api_secret_key' => TR_IremboPay_Settings::secret_key(),
+		], static fn( $key ) => '' !== $key );
+		if ( [] === $keys ) {
+			$result['reason'] = 'no_key_saved';
+			return $result;
+		}
+
+		$result['reason'] = 'no_match';
+
+		foreach ( $headers as $name => $value ) {
+			$timestamp = 1 === preg_match( '/(?:^|,)\s*t\s*=\s*(\d{1,16})\s*(?:,|$)/', $value, $m ) ? $m[1] : '';
+			$signature = strtolower( 1 === preg_match( '/(?:^|,)\s*s\s*=\s*([0-9a-f]+)\s*(?:,|$)/i', $value, $m ) ? $m[1] : $value );
+
+			$signed_texts = [ 'old' => $raw_body ];
+			if ( '' !== $timestamp ) {
+				$signed_texts = [ 'documented' => $timestamp . '#' . $raw_body ] + $signed_texts;
+			}
+
+			foreach ( $signed_texts as $method => $text ) {
+				foreach ( $keys as $key_name => $key ) {
+					if ( ! hash_equals( hash_hmac( 'sha256', $text, $key ), $signature ) ) {
+						continue;
+					}
+
+					$result = array_merge( $result, [ 'valid' => true, 'reason' => 'ok', 'header' => $name, 'method' => $method, 'key' => $key_name ] );
+
+					if ( 'documented' === $method ) {
+						$is_ms                    = (float) $timestamp >= 100000000000;
+						$sent_at                  = $is_ms ? (float) $timestamp / 1000 : (float) $timestamp;
+						$result['timestamp_unit'] = $is_ms ? 'milliseconds' : 'seconds';
+						$result['fresh']          = abs( time() - $sent_at ) <= self::MAX_AGE;
+						if ( ! $result['fresh'] ) {
+							$result['reason'] = 'too_old';
+						}
+					}
+
+					return $result;
+				}
+			}
+		}
+
+		return $result;
 	}
 
 	/**
@@ -108,7 +202,7 @@ class TR_Webhook {
 			}
 
 			$claimed  = true;
-			$response = self::process( $raw_body, $request->get_header( 'x-irembopay-signature' ) );
+			$response = self::process( $raw_body, self::signature_headers( $request ) );
 			$outcome  = 'http_' . $response->get_status();
 
 			return $response;
@@ -141,20 +235,22 @@ class TR_Webhook {
 	 * and the interception path above — one place that knows how to turn
 	 * a raw IremboPay payload into an invoice update, so neither call site
 	 * duplicates the idempotency check or the mark_paid_and_advance() call.
+	 *
+	 * @param array<string,string> $signatures See signature_headers().
 	 */
-	public static function process( string $raw_body, ?string $signature ): WP_REST_Response {
+	public static function process( string $raw_body, array $signatures = [] ): WP_REST_Response {
 		// Logged first, before any parsing — this is the line you want at
 		// 2am when this misbehaves.
 		TR_Logger::debug( 'IremboPay webhook received', [ 'raw_body' => $raw_body ] );
 
-		$webhook_secret = TR_IremboPay_Settings::webhook_secret();
-		if ( '' !== $webhook_secret ) {
-			$expected = hash_hmac( 'sha256', $raw_body, $webhook_secret );
+		$check   = self::check_signature( $raw_body, $signatures );
+		$enforce = TR_IremboPay_Settings::enforces_signatures();
+		$refuse  = $enforce && ( ! $check['valid'] || false === $check['fresh'] );
 
-			if ( ! $signature || ! hash_equals( $expected, $signature ) ) {
-				TR_Logger::error( 'IremboPay webhook rejected: signature mismatch', [] );
-				return new WP_REST_Response( [ 'error' => 'invalid_signature' ], 401 );
-			}
+		TR_Logger::log( 'IremboPay webhook signature', $refuse ? 'error' : 'info', $check + [ 'mode' => $enforce ? 'enforce' : 'observe', 'refused' => $refuse ] );
+
+		if ( $refuse ) {
+			return new WP_REST_Response( [ 'error' => 'invalid_signature' ], 401 );
 		}
 
 		$payload = json_decode( $raw_body, true );
@@ -164,11 +260,9 @@ class TR_Webhook {
 		}
 
 		$data           = $payload['data'] ?? $payload;
-		$invoice_number = $data['invoiceNumber'] ?? '';
-		$status         = $data['paymentStatus'] ?? '';
-		$transaction_id = $data['transactionId'] ?? '';
+		$invoice_number = is_array( $data ) ? ( $data['invoiceNumber'] ?? '' ) : '';
 
-		if ( '' === $invoice_number ) {
+		if ( ! is_string( $invoice_number ) || '' === $invoice_number ) {
 			TR_Logger::error( 'IremboPay webhook rejected: no invoiceNumber in payload', [] );
 			return new WP_REST_Response( [ 'error' => 'missing_invoice_number' ], 400 );
 		}
@@ -179,41 +273,25 @@ class TR_Webhook {
 			return new WP_REST_Response( [ 'error' => 'invoice_not_found' ], 404 );
 		}
 
-		// Idempotency: IremboPay retries webhook delivery. If this invoice
-		// is already paid, change nothing and still return 200 — a
-		// double-increment of months_paid would corrupt every parent's
-		// progress, and there is no undo for that.
-		if ( 'paid' === $invoice->status ) {
-			TR_Logger::info( 'IremboPay webhook: invoice already paid, no action taken', [
-				'invoice_id'               => $invoice->id,
-				'irembopay_invoice_number' => $invoice_number,
-			] );
-			return new WP_REST_Response( [ 'status' => 'already_processed' ], 200 );
+		// Idempotency: IremboPay retries webhook delivery. confirm() changes
+		// an already-paid invoice in no way — a double-increment of
+		// months_paid would corrupt every parent's progress, and there is no
+		// undo for that. Same code as the staff "Check with IremboPay".
+		$result = TR_Payment::confirm( $invoice, $data, 'notice' );
+
+		// Everything we have dealt with is answered with 200, a held payment
+		// included: repeating the notice would not change the answer. Only a
+		// payment that could not be saved is worth sending again.
+		$answers = [
+			'paid'         => 'processed',
+			'already_paid' => 'already_processed',
+			'not_paid'     => 'acknowledged',
+			'held'         => 'held',
+		];
+		if ( ! isset( $answers[ $result ] ) ) {
+			return new WP_REST_Response( [ 'error' => 'not_saved' ], 500 );
 		}
 
-		if ( 'PAID' !== $status ) {
-			// An expired or failed IremboPay invoice does not mean the
-			// family stopped owing money — never mark anything failed here.
-			TR_Logger::info( 'IremboPay webhook: non-PAID status, acknowledged only', [
-				'invoice_id' => $invoice->id,
-				'status'     => $status,
-			] );
-			return new WP_REST_Response( [ 'status' => 'acknowledged' ], 200 );
-		}
-
-		// Same code path the admin "Record payment" action and the
-		// defensive reuse-check reconciliation both use — one place that
-		// knows how to mark an invoice paid and advance progress.
-		TR_Payment::mark_paid_and_advance( (int) $invoice->id, (int) $invoice->family_id, $transaction_id );
-
-		TR_Notifications::send_receipt_email( (int) $invoice->id );
-
-		TR_Logger::info( 'IremboPay webhook: invoice marked paid', [
-			'invoice_id' => $invoice->id,
-			'family_id'  => $invoice->family_id,
-			'amount'     => $invoice->amount,
-		] );
-
-		return new WP_REST_Response( [ 'status' => 'processed' ], 200 );
+		return new WP_REST_Response( [ 'status' => $answers[ $result ] ], 200 );
 	}
 }

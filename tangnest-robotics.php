@@ -3,7 +3,7 @@
  * Plugin Name:       Tangnest Robotics — Class & Payment Manager
  * Plugin URI:        https://github.com/frisoftltd/tangnest-robotics
  * Description:       Manages robotics class enrollment, family billing, and IremboPay payments for Tangnest. Standalone — does not require WooCommerce or Tutor LMS.
- * Version:           0.14.2
+ * Version:           0.14.3
  * Author:            Fri Soft Ltd
  * Author URI:        https://frisoft.rw
  * License:           GPL-2.0-or-later
@@ -15,7 +15,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-define( 'TANGNEST_ROBOTICS_VERSION',     '0.14.2' );
+define( 'TANGNEST_ROBOTICS_VERSION',     '0.14.3' );
 define( 'TANGNEST_ROBOTICS_DB_VERSION',  '0.14.0' );
 define( 'TANGNEST_ROBOTICS_PLUGIN_FILE', __FILE__ );
 define( 'TANGNEST_ROBOTICS_PLUGIN_DIR',  plugin_dir_path( __FILE__ ) );
@@ -105,6 +105,8 @@ final class Tangnest_Robotics {
 		add_action( 'plugins_loaded', [ $this, 'maybe_upgrade' ], 5 );
 		add_action( 'init', [ $this, 'load_textdomain' ] );
 		add_action( 'admin_init', [ $this, 'admin_init' ] );
+		add_action( 'init', [ 'TR_IremboPay_Settings', 'remember_address_once' ] );
+		add_action( 'tr_invoice_paid', [ 'TR_Payment', 'clear_hold' ] );
 		add_filter( 'plugin_action_links_' . plugin_basename( TANGNEST_ROBOTICS_PLUGIN_FILE ), [ $this, 'plugin_action_links' ] );
 
 		new TR_Parent_Dashboard();

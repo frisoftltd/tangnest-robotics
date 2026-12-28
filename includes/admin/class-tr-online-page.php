@@ -48,7 +48,7 @@ class TR_Online_Page {
 		$row_action = sanitize_key( wp_unslash( $_GET['tr_row_action'] ) );
 		$id         = absint( $_GET['id'] );
 
-		if ( ! in_array( $row_action, [ 'rerun', 'delete' ], true ) || $id <= 0 ) {
+		if ( ! in_array( $row_action, [ 'rerun', 'delete', 'check' ], true ) || $id <= 0 ) {
 			return;
 		}
 
@@ -56,6 +56,11 @@ class TR_Online_Page {
 
 		if ( ! current_user_can( TR_Admin_Menu::CAP ) ) {
 			wp_die( esc_html__( 'You do not have permission to do that.', 'tangnest-robotics' ) );
+		}
+
+		if ( 'check' === $row_action ) {
+			// $id is an INVOICE id.
+			self::redirect( [ 'tr_online_notice' => TR_Payment::check_with_irembopay( $id ) ] );
 		}
 
 		if ( 'rerun' === $row_action ) {
@@ -125,7 +130,7 @@ class TR_Online_Page {
 		$notice = isset( $_GET['tr_online_notice'] ) ? sanitize_key( wp_unslash( $_GET['tr_online_notice'] ) ) : '';
 		$msg    = isset( $_GET['tr_online_msg'] ) ? sanitize_text_field( rawurldecode( wp_unslash( $_GET['tr_online_msg'] ) ) ) : '';
 
-		$notices = [
+		$notices = TR_Payment::check_messages() + [
 			'rerun_ok'       => [ 'success', __( 'Enrollment re-run:', 'tangnest-robotics' ) . ' ' . $msg ],
 			'trial_ok'       => [ 'success', $msg ],
 			'trial_failed'   => [ 'error', $msg ],
@@ -245,6 +250,9 @@ class TR_Online_Page {
 
 		if ( $unpaid ) {
 			$pay_url   = add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'action' => 'record_payment', 'id' => (int) $invoice->id ], admin_url( 'admin.php' ) );
+			if ( TR_Payment::can_check( $invoice ) ) {
+				$actions[] = '<a href="' . esc_url( self::row_action_url( 'check', (int) $invoice->id ) ) . '">' . esc_html__( 'Check with IremboPay', 'tangnest-robotics' ) . '</a>';
+			}
 			$waive_url = add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'action' => 'waive', 'id' => (int) $invoice->id ], admin_url( 'admin.php' ) );
 			$actions[] = '<a href="' . esc_url( $pay_url ) . '">' . esc_html__( 'Record payment', 'tangnest-robotics' ) . '</a>';
 			$actions[] = '<a href="' . esc_url( $waive_url ) . '">' . esc_html__( 'Waive', 'tangnest-robotics' ) . '</a>';

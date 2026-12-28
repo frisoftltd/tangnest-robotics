@@ -183,8 +183,11 @@ class TR_CLI_Command {
 		if ( false === $cron_next_ts ) {
 			$issues[] = sprintf( 'cron event "%s" is not scheduled', TR_Cron::HOOK );
 		}
-		if ( $online_pay_enabled && '' === $irembopay['secret_key'] ) {
+		$online_pay_state = TR_IremboPay_Settings::state();
+		if ( 'no_key' === $online_pay_state ) {
 			$issues[] = 'online payments are enabled but no IremboPay secret key is configured';
+		} elseif ( 'paused' === $online_pay_state ) {
+			$issues[] = 'live payments are paused: this site has a different address from the live one — see Settings > IremboPay';
 		}
 
 		$data = [
@@ -221,6 +224,8 @@ class TR_CLI_Command {
 			'cron_next_run_ts'            => $cron_next_ts ?: null,
 			'online_pay_enabled'          => $online_pay_enabled,
 			'online_pay_ready'            => $online_pay_ready,
+			'online_pay_state'            => $online_pay_state,
+			'online_pay_mode'             => TR_IremboPay_Settings::is_test_mode() ? 'test' : 'live',
 			'online_pay_default_code_set' => '' !== $default_product_code,
 			'debug_log'                   => $debug_on,
 			'issues'                      => $issues,
@@ -1115,7 +1120,7 @@ class TR_CLI_Command {
 	 * @when after_wp_load
 	 */
 	public function test_product_amount( $args, $assoc_args ): void {
-		if ( ! TR_IremboPay_Settings::is_enabled() ) {
+		if ( ! TR_IremboPay_Settings::is_ready() ) {
 			WP_CLI::error( 'Online payments are not enabled, or no IremboPay secret key is configured — set both in Robotics → Settings first.' );
 		}
 
@@ -1170,7 +1175,11 @@ class TR_CLI_Command {
 			return;
 		}
 
-		WP_CLI::warning( 'This creates a real invoice at IremboPay. Unpaid test invoices expire and can be ignored.' );
+		if ( TR_IremboPay_Settings::is_test_mode() ) {
+			WP_CLI::line( 'TEST MODE: this uses the IremboPay sandbox.' );
+		} else {
+			WP_CLI::warning( 'This creates a real invoice at IremboPay. Unpaid test invoices expire and can be ignored.' );
+		}
 
 		// Same client, same proxy, same headers as the real payment flow
 		// (TR_Payment::create_new()) — a test that built its own request
@@ -1203,6 +1212,105 @@ class TR_CLI_Command {
 		WP_CLI::line( '' );
 		WP_CLI::line( 'Full response:' );
 		WP_CLI::line( wp_json_encode( $result, JSON_PRETTY_PRINT ) );
+	}
+
+	/**
+	 * Staging only: post a made-up "PAID" notice for one invoice to this
+	 * site's own IremboPay callback address, signed the documented way. It
+	 * travels the same road as a real notice (web server, REST API,
+	 * interception), so it proves notices arrive even with the WooCommerce
+	 * plugins switched off. Contacts nothing but this site.
+	 *
+	 * The invoice really becomes PAID here, its parent gets a receipt by
+	 * email and online children are enrolled. Use a made-up family.
+	 *
+	 * Never prints a key or a secret. Refuses to run on the live site.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <invoice_id>
+	 * : A pending or overdue invoice of a made-up family.
+	 *
+	 * [--amount=<amount>]
+	 * : Report this amount instead of the invoice's own, to see a mismatch held.
+	 *
+	 * [--yes]
+	 * : Skip the confirmation question.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp tangnest test-notice 12
+	 *     wp tangnest test-notice 12 --amount=1
+	 *
+	 * @subcommand test-notice
+	 * @when after_wp_load
+	 */
+	public function test_notice( $args, $assoc_args ): void {
+		if ( TR_IremboPay_Settings::is_production_site() ) {
+			WP_CLI::error( 'Refused: WordPress says this is the live site. On staging, set WP_ENVIRONMENT_TYPE to "staging" in wp-config.php first.' );
+		}
+
+		$invoice_id = absint( $args[0] ?? 0 );
+		$invoice    = $invoice_id > 0 ? TR_Invoices::get( $invoice_id ) : null;
+		if ( null === $invoice ) {
+			WP_CLI::error( 'Usage: wp tangnest test-notice <invoice_id> — no invoice with that number was found.' );
+		}
+		if ( ! in_array( $invoice->status, [ 'pending', 'overdue' ], true ) ) {
+			WP_CLI::error( "Invoice {$invoice_id} is \"{$invoice->status}\". Only a pending or overdue invoice can be tested." );
+		}
+
+		$amount = $assoc_args['amount'] ?? null;
+		if ( null !== $amount && ! is_numeric( $amount ) ) {
+			WP_CLI::error( 'Amount must be a number.' );
+		}
+
+		WP_CLI::confirm( "This marks invoice {$invoice_id} as PAID on this test site and emails its parent a receipt. Is it a made-up family?", $assoc_args );
+
+		// A copy of the live invoices carries live numbers, and a notice for one of those is refused. Give this
+		// invoice a made-up test number unless it already has a sandbox one. Already expired, so no Pay button reuses it.
+		if ( ! TR_Payment::can_check( $invoice ) ) {
+			$number = 'NOTICE-' . $invoice_id . '-' . strtoupper( wp_generate_password( 6, false, false ) );
+			TR_Invoices::set_irembopay_reference( $invoice_id, $number, TR_Payment::TEST_PREFIX . $invoice_id . '-NOTICE', current_time( 'mysql' ) );
+			$invoice = TR_Invoices::get( $invoice_id );
+		}
+
+		$body = wp_json_encode( [
+			'success' => true,
+			'message' => 'Made-up test notice',
+			'data'    => [
+				'invoiceNumber' => $invoice->irembopay_invoice_number,
+				'transactionId' => $invoice->irembopay_transaction_id,
+				'amount'        => null !== $amount ? (float) $amount : (float) $invoice->amount,
+				'currency'      => $invoice->currency,
+				'paymentStatus' => 'PAID',
+			],
+		] );
+
+		$key = '' !== TR_IremboPay_Settings::webhook_secret() ? TR_IremboPay_Settings::webhook_secret() : TR_IremboPay_Settings::secret_key();
+		if ( '' === $key ) {
+			WP_CLI::line( 'No webhook secret or sandbox key is saved, so the log will say "no_key_saved" for the signature.' );
+			$key = wp_generate_password( 32, false, false );
+		}
+		$timestamp = (string) (int) round( microtime( true ) * 1000 );
+
+		$response = wp_remote_post( rest_url( 'irembopay/v1/webhook' ), [
+			'timeout' => 30,
+			'headers' => [
+				'Content-Type'        => 'application/json',
+				'irembopay-signature' => 't=' . $timestamp . ', s=' . hash_hmac( 'sha256', $timestamp . '#' . $body, $key ),
+			],
+			'body'    => $body,
+		] );
+
+		if ( is_wp_error( $response ) ) {
+			WP_CLI::error( 'This site could not call itself: ' . $response->get_error_message() );
+		}
+
+		$after = TR_Invoices::get( $invoice_id );
+		WP_CLI::line( 'Notice sent to:  ' . rest_url( 'irembopay/v1/webhook' ) );
+		WP_CLI::line( 'Answer:          HTTP ' . (int) wp_remote_retrieve_response_code( $response ) . ' ' . substr( wp_strip_all_tags( (string) wp_remote_retrieve_body( $response ) ), 0, 200 ) );
+		WP_CLI::line( 'Invoice is now:  ' . ( $after ? $after->status : 'missing' ) );
+		WP_CLI::line( 'Signature check: see "IremboPay webhook signature" in today\'s plugin log.' );
 	}
 
 	/**
@@ -2060,7 +2168,10 @@ class TR_CLI_Command {
 
 		$pay_state = $data['online_pay_ready']
 			? 'enabled'
-			: ( $data['online_pay_enabled'] ? 'enabled (no secret key)' : 'disabled' );
+			: ( [ 'off' => 'disabled', 'no_key' => 'enabled (no secret key)', 'paused' => 'paused (site address not confirmed)' ][ $data['online_pay_state'] ] ?? 'no Pay button for parents' );
+		if ( 'test' === $data['online_pay_mode'] ) {
+			$pay_state = 'TEST MODE, ' . $pay_state;
+		}
 		WP_CLI::line( sprintf(
 			'Online pay    %s, %s',
 			$pay_state,

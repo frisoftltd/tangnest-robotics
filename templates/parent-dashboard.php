@@ -70,6 +70,8 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 				</p>
 			<?php endif; ?>
 
+			<?php echo TR_IremboPay_Settings::test_label_html(); // Escaped where it is built. ?>
+
 			<div class="tr-dashboard__header">
 				<h2>
 					<?php
@@ -339,7 +341,9 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 			<?php endif; ?>
 
-			<?php if ( ! TR_IremboPay_Settings::is_enabled() ) : ?>
+			<?php if ( TR_IremboPay_Settings::is_live_paused() || ( TR_IremboPay_Settings::is_test_mode() && ! TR_IremboPay_Settings::is_enabled() ) ) : ?>
+				<p class="tr-dashboard__footer"><?php esc_html_e( 'Online payment is not available right now. Please contact Tangnest to pay.', 'tangnest-robotics' ); ?></p>
+			<?php elseif ( ! TR_IremboPay_Settings::is_enabled() ) : ?>
 				<p class="tr-dashboard__footer"><?php esc_html_e( 'Online payment is coming soon. For now, payments are recorded by Tangnest directly.', 'tangnest-robotics' ); ?></p>
 			<?php endif; ?>
 

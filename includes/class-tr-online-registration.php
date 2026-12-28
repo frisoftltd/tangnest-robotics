@@ -776,12 +776,22 @@ class TR_Online_Registration {
 		};
 
 		$general = $state['general'] ?? ( $errors['general'] ?? '' );
+
+		// v0.14.3: what happens after registering depends on the chosen course. The script below keeps it in step.
+		$lead_pay   = __( 'Fill in your details and your children\'s names. We create a learning account for each child, and you go straight to your dashboard to pay. The course opens when your payment is confirmed.', 'tangnest-robotics' );
+		$lead_trial = __( 'Fill in your details and your children\'s names. We create a learning account for each child, the course opens at once and your invoice is due on the last trial day.', 'tangnest-robotics' );
+		$lead       = $lead_pay;
+		foreach ( $packages as $package ) {
+			if ( (int) $package->id === $selected && $trial_on_offer && TR_Online_Trials::package_trial_days( $package ) > 0 ) {
+				$lead = $lead_trial;
+			}
+		}
 		?>
 		<div class="tr-camp-reg tr-online-reg">
 			<div class="tr-camp-reg__card">
 			<header class="tr-camp-reg__header">
 				<h2 class="tr-camp-reg__title"><?php esc_html_e( 'Register for an online course', 'tangnest-robotics' ); ?></h2>
-				<p class="tr-camp-reg__lead"><?php esc_html_e( 'Fill in your details and your children\'s names. We create a learning account for each child, and you go straight to your dashboard to pay. The course opens when your payment is confirmed.', 'tangnest-robotics' ); ?></p>
+				<p class="tr-camp-reg__lead" id="tr-online-lead" data-lead-pay="<?php echo esc_attr( $lead_pay ); ?>" data-lead-trial="<?php echo esc_attr( $lead_trial ); ?>"><?php echo esc_html( $lead ); ?></p>
 			</header>
 
 			<?php if ( '' !== $general ) : ?>
@@ -921,6 +931,8 @@ class TR_Online_Registration {
 				var cb = document.getElementById('tr-online-trial-terms');
 				var opt = select.options[select.selectedIndex];
 				var days = opt ? parseInt(opt.getAttribute('data-trial-days') || '0', 10) : 0;
+				var lead = document.getElementById('tr-online-lead');
+				lead.textContent = lead.getAttribute(days ? 'data-lead-trial' : 'data-lead-pay');
 				if (!days) { box.hidden = true; cb.required = false; return; }
 				var prices = {};
 				try { prices = JSON.parse(opt.getAttribute('data-prices') || '{}'); } catch (e) {}

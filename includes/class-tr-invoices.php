@@ -287,9 +287,16 @@ class TR_Invoices {
 	 * Idempotent: calling this on an invoice that is already 'paid' changes
 	 * nothing and still returns true. Matters for admin double-clicks now,
 	 * and for a webhook that fires twice later.
+	 *
+	 * v0.14.3: $changed tells the caller whether THIS call made the change.
+	 * The database decides (the UPDATE only matches an unpaid row), so when
+	 * an IremboPay notice and a staff check arrive at the same moment only
+	 * one of them may advance the family and send the receipt.
 	 */
-	public static function mark_paid( int $id, array $payment ): bool {
+	public static function mark_paid( int $id, array $payment, ?bool &$changed = null ): bool {
 		global $wpdb;
+
+		$changed = false;
 
 		$invoice = self::get( $id );
 		if ( null === $invoice ) {
@@ -303,7 +310,7 @@ class TR_Invoices {
 		$now = current_time( 'mysql' );
 
 		$sql = $wpdb->prepare(
-			"UPDATE " . self::table() . " SET status = %s, paid_at = %s, payment_method = %s, payment_reference = %s, recorded_by = %d, updated_at = %s WHERE id = %d",
+			"UPDATE " . self::table() . " SET status = %s, paid_at = %s, payment_method = %s, payment_reference = %s, recorded_by = %d, updated_at = %s WHERE id = %d AND status <> %s",
 			[
 				'paid',
 				( $payment['paid_at'] ?? '' ) !== '' ? $payment['paid_at'] : $now,
@@ -312,17 +319,19 @@ class TR_Invoices {
 				absint( $payment['recorded_by'] ?? 0 ),
 				$now,
 				$id,
+				'paid',
 			]
 		);
 
 		$updated = false !== $wpdb->query( $sql );
+		$changed = $updated && 1 === (int) $wpdb->rows_affected;
 
 		// v0.13.0 — fires exactly once per real unpaid→paid transition, from
 		// whichever path got here (IremboPay webhook, admin "Record payment").
 		// The online-course module listens to enroll children. The previous
 		// status is passed so a listener can refuse a waived/cancelled one.
 		// Behaviour-neutral for everything else: nothing else listens.
-		if ( $updated && 1 === (int) $wpdb->rows_affected ) {
+		if ( $changed ) {
 			do_action( 'tr_invoice_paid', $id, (string) $invoice->status );
 		}
 
@@ -458,8 +467,7 @@ class TR_Invoices {
 	 * $expires_at is the same expiry moment we sent IremboPay in the
 	 * create-invoice request (see TR_Payment::create_new()), stored so a
 	 * later "should we reuse this invoice" decision can be made from our
-	 * own row — there is no IremboPay endpoint to ask for an invoice's
-	 * current status.
+	 * own row, without asking IremboPay on every page.
 	 */
 	public static function set_irembopay_reference( int $id, string $invoice_number, string $transaction_id, string $expires_at ): void {
 		global $wpdb;

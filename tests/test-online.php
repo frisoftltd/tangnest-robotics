@@ -646,7 +646,17 @@ class Tutor2 {
 function _n( $s, $p, $n, $d = '' ) { return 1 === (int) $n ? $s : $p; }
 function current_datetime() { return new DateTimeImmutable( '2026-12-16 10:00:00', new DateTimeZone( 'Africa/Kigali' ) ); }
 function wp_timezone() { return new DateTimeZone( 'Africa/Kigali' ); }
-if ( ! class_exists( 'TR_Payment' ) ) { class TR_Payment { public static function payment_page_url( int $id ): string { return 'http://example.test/pay/' . $id; } } }
+if ( ! class_exists( 'TR_IremboPay_Settings' ) ) { class TR_IremboPay_Settings {
+	public static function is_enabled(): bool { return true; }
+	public static function test_label_html(): string { return ''; }
+} }
+if ( ! class_exists( 'TR_Payment' ) ) { class TR_Payment {
+	public static function payment_page_url( int $id ): string { return 'http://example.test/pay/' . $id; }
+	public static function is_payable( object $invoice ): bool { return true; }
+	public static function parents_can_pay( object $invoice ): bool { return true; }
+	public static function can_check( object $invoice ): bool { return false; }
+	public static function check_messages(): array { return []; }
+} }
 
 $GLOBALS['TUTOR'] = new Tutor2();
 $GLOBALS['TV']    = [ 'phones' => [], 'active' => 0 ]; // get_var model
@@ -1211,6 +1221,28 @@ check( false !== strpos( $html, '<td>999</td>' ) && false !== strpos( $html, 'Ro
 check( 0 === preg_match( '/<(a|form|button|input)\b/', $html ), 'completed list: no link or button, nothing can be repaired from it' );
 ob_start(); $render->invoke( null, [] ); $html = ob_get_clean();
 check( false !== strpos( $html, 'None.' ), 'completed list: says "None." when empty' );
+
+// ============================================================================
+// 15. v0.14.3 — the form's introduction follows the chosen course
+// ============================================================================
+$render = new ReflectionMethod( TR_Online_Registration::class, 'render_form' );
+$render->setAccessible( true );
+$GLOBALS['TEST_ROW_FN'] = null; $GLOBALS['TEST_RESULTS_FN'] = static fn( $sql ) => []; $GLOBALS['TEST_VAR_FN'] = null;
+$lead = static function ( array $packages, array $values = [] ) use ( $render ): array {
+	ob_start(); $render->invoke( null, $packages, [ 'values' => $values ] ); $html = ob_get_clean();
+	preg_match( '#<p class="tr-camp-reg__lead"[^>]*>(.*?)</p>#s', $html, $m );
+	return [ $m[1] ?? '', $html ];
+};
+$with = online_pkg( [ 'trial_days' => 7 ] ); $without = online_pkg( [ 'id' => 42, 'trial_days' => 0 ] );
+[ $text, $html ] = $lead( [ $with ] );
+check( false !== strpos( $text, 'the course opens at once and your invoice is due on the last trial day' ), 'intro: a course with a trial says it opens at once' );
+check( 1 === preg_match( '/<legend>Parent.*<legend>Course.*<legend>Children.*<legend>Free trial.*<legend>Consent/s', $html ) && 5 === substr_count( $html, '<fieldset' ) && false !== strpos( $html, 'class="tr-camp-reg tr-online-reg"' ), 'intro: the five fieldsets, their order and the class names are unchanged' );
+[ $text ] = $lead( [ $without ] );
+check( false !== strpos( $text, 'The course opens when your payment is confirmed.' ), 'intro: a course without a trial keeps today\'s words' );
+[ $text ] = $lead( [ $with, $without ] );
+check( false !== strpos( $text, 'when your payment is confirmed' ), 'intro: nothing chosen yet => today\'s words' );
+[ $text ] = $lead( [ $with, $without ], [ 'package_id' => 41 ] );
+check( false !== strpos( $text, 'opens at once' ), 'intro: a form shown again after a mistake keeps the chosen course\'s words' );
 
 echo "\n" . ( $failures > 0 ? "{$failures} failure(s).\n" : "All tests passed.\n" );
 exit( $failures > 0 ? 1 : 0 );

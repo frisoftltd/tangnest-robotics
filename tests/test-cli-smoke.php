@@ -356,6 +356,10 @@ class TR_IremboPay_Settings {
 	// `status` tests below; the test-product-amount tests flip this on via
 	// $GLOBALS['TEST_IREMBOPAY_ENABLED'] to exercise its guarded path.
 	public static function is_enabled(): bool { return $GLOBALS['TEST_IREMBOPAY_ENABLED'] ?? false; }
+	public static function is_ready(): bool { return self::is_enabled(); }
+	public static function state(): string { return self::is_enabled() ? 'ready' : 'no_key'; }
+	public static function is_test_mode(): bool { return false; }
+	public static function is_production_site(): bool { return true; }
 	public static function default_product_code(): string { return ''; }
 	public static function secret_key(): string { return 'sk_test_SHOULD_NEVER_BE_PRINTED'; }
 	public static function payment_account_identifier(): string { return 'TANGNEST_RWF'; }

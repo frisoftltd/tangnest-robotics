@@ -390,21 +390,18 @@ class TR_Invoice_Actions {
 			exit;
 		}
 
-		// Captured BEFORE mark_paid() runs — this is what stops a
-		// double-submitted form (or a retried webhook later) from
-		// incrementing months_paid a second time on an invoice that was
-		// already paid. mark_paid() itself is a no-op in that case, but the
-		// months_paid increment below only ever runs on the transition.
-		$already_paid = 'paid' === $invoice->status;
-
+		// $changed is what stops a double-submitted form, or an IremboPay
+		// notice arriving at the same moment, from incrementing months_paid
+		// a second time: it is true only for the one request that really
+		// moved the invoice to paid (v0.14.3).
 		TR_Invoices::mark_paid( $invoice_id, [
 			'payment_method'    => $method,
 			'payment_reference' => $reference,
 			'paid_at'           => $paid_at,
 			'recorded_by'       => get_current_user_id(),
-		] );
+		], $changed );
 
-		if ( ! $already_paid ) {
+		if ( $changed ) {
 			// Exactly once per family per payment (v0.8.0) — every child on
 			// a package finishes together, so there is one figure to
 			// advance, not one per enrollment.
@@ -465,7 +462,7 @@ class TR_Invoice_Actions {
 
 		$row_action    = sanitize_key( wp_unslash( $_GET['tr_row_action'] ) );
 		$invoice_id    = absint( $_GET['id'] );
-		$valid_actions = [ 'cancel', 'send_reminder_email', 'send_reminder_whatsapp', 'delete' ];
+		$valid_actions = [ 'cancel', 'send_reminder_email', 'send_reminder_whatsapp', 'delete', 'check_irembopay' ];
 
 		if ( ! in_array( $row_action, $valid_actions, true ) || $invoice_id <= 0 ) {
 			return;
@@ -484,6 +481,10 @@ class TR_Invoice_Actions {
 				TR_Invoices::set_status( $invoice_id, 'cancelled' );
 			}
 			self::redirect_with_notice( 'invoice_cancelled' );
+		}
+
+		if ( 'check_irembopay' === $row_action ) {
+			self::redirect_with_notice( TR_Payment::check_with_irembopay( $invoice_id ) );
 		}
 
 		if ( 'send_reminder_email' === $row_action ) {

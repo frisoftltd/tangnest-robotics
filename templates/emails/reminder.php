@@ -29,6 +29,7 @@ $is_overdue = $days_overdue > 0;
 				</tr>
 				<tr>
 					<td style="padding:32px;">
+						<?php echo TR_IremboPay_Settings::test_label_html(); // Escaped where it is built. ?>
 						<p style="font-size:16px;margin:0 0 16px;">
 							<?php
 							printf(
@@ -74,7 +75,7 @@ $is_overdue = $days_overdue > 0;
 							</tr>
 						</table>
 
-						<?php if ( '' !== $pay_url && TR_IremboPay_Settings::is_enabled() && TR_Payment::is_payable( $invoice ) ) : ?>
+						<?php if ( '' !== $pay_url && TR_Payment::parents_can_pay( $invoice ) ) : ?>
 							<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0;">
 								<tr>
 									<td style="border-radius:6px;background:#12c4c4;">

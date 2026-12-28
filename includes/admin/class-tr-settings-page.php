@@ -14,6 +14,7 @@ class TR_Settings_Page {
 	const IREMBOPAY_NONCE  = 'tr_irembopay_save';
 	const CAMP_NONCE       = 'tr_camp_settings_save';
 	const ONLINE_NONCE     = 'tr_online_settings_save';
+	const ADDRESS_NONCE    = 'tr_irembopay_confirm_address';
 
 	public static function maybe_handle_submit(): void {
 		if ( isset( $_POST['tr_settings_nonce'] ) ) {
@@ -28,6 +29,11 @@ class TR_Settings_Page {
 
 		if ( isset( $_POST['tr_reminders_nonce'] ) ) {
 			self::handle_reminders_save();
+			return;
+		}
+
+		if ( isset( $_POST['tr_irembopay_address_nonce'] ) ) {
+			self::handle_address_confirm();
 			return;
 		}
 
@@ -170,6 +176,28 @@ class TR_Settings_Page {
 		exit;
 	}
 
+	/** v0.14.3 — "yes, this is the live site": live payments may start again at this address. */
+	private static function handle_address_confirm(): void {
+		check_admin_referer( self::ADDRESS_NONCE, 'tr_irembopay_address_nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do that.', 'tangnest-robotics' ) );
+		}
+
+		TR_IremboPay_Settings::confirm_address();
+		TR_Logger::warning( 'Live IremboPay payments confirmed for this address', [ 'confirmed_by' => wp_get_current_user()->user_login ] );
+
+		wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE, 'irembopay_updated' => 1 ], admin_url( 'admin.php' ) ) );
+		exit;
+	}
+
+	/** Nothing is saved when anything is wrong, so a form is never half stored. */
+	private static function irembopay_fail( array $errors ): void {
+		set_transient( self::error_key(), $errors, MINUTE_IN_SECONDS );
+		wp_safe_redirect( admin_url( 'admin.php?page=' . self::PAGE ) );
+		exit;
+	}
+
 	/**
 	 * Secret-key fields are rendered empty (never pre-filled with the real
 	 * value — only a placeholder showing the last 4 characters), so a blank
@@ -188,23 +216,65 @@ class TR_Settings_Page {
 		$new_webhook_secret = isset( $_POST['irembopay_webhook_secret'] ) ? trim( wp_unslash( $_POST['irembopay_webhook_secret'] ) ) : '';
 
 		$product_code = isset( $_POST['irembopay_default_product_code'] ) ? sanitize_text_field( wp_unslash( $_POST['irembopay_default_product_code'] ) ) : '';
-		if ( '' !== $product_code && ! preg_match( '/^PC-[A-Za-z0-9]+$/', $product_code ) ) {
-			set_transient( self::error_key(), [ __( 'Default product code must look like PC- followed by letters/numbers.', 'tangnest-robotics' ) ], MINUTE_IN_SECONDS );
-			wp_safe_redirect( admin_url( 'admin.php?page=' . self::PAGE ) );
-			exit;
+		if ( '' !== $product_code && ! TR_IremboPay_Settings::is_valid_product_code( $product_code ) ) {
+			self::irembopay_fail( [ __( 'Default product code must look like PC- or PI- followed by letters/numbers.', 'tangnest-robotics' ) ] );
 		}
+
+		$new_public = isset( $_POST['irembopay_public_key'] ) ? sanitize_text_field( wp_unslash( $_POST['irembopay_public_key'] ) ) : '';
+
+		$sandbox = [];
+		foreach ( [ 'sandbox_address', 'sandbox_proxy_address', 'sandbox_secret_key', 'sandbox_public_key', 'sandbox_payment_account', 'sandbox_product_code' ] as $field ) {
+			$value = isset( $_POST[ 'irembopay_' . $field ] ) ? sanitize_text_field( wp_unslash( $_POST[ 'irembopay_' . $field ] ) ) : '';
+			if ( TR_IremboPay_Settings::is_live_value( $value ) ) {
+				// The value itself is never repeated.
+				self::irembopay_fail( [ __( 'A sandbox field contains a live key ("_live_"). Nothing was saved. Use only the sandbox keys there.', 'tangnest-robotics' ) ] );
+			}
+			$sandbox[ $field ] = $value;
+		}
+		// Blank keeps the saved key, as for the live keys.
+		foreach ( [ 'sandbox_secret_key', 'sandbox_public_key' ] as $field ) {
+			if ( '' === $sandbox[ $field ] ) {
+				$sandbox[ $field ] = $existing[ $field ];
+			}
+		}
+		if ( '' === $sandbox['sandbox_address'] ) {
+			$sandbox['sandbox_address'] = TR_IremboPay_Settings::SANDBOX_API;
+		}
+		foreach ( [ 'sandbox_address', 'sandbox_proxy_address' ] as $field ) {
+			if ( '' !== $sandbox[ $field ] && ! TR_IremboPay_Settings::is_valid_sandbox_address( $sandbox[ $field ] ) ) {
+				self::irembopay_fail( [ __( 'The sandbox addresses must start with https:// and must not be the live IremboPay address or the live proxy. Nothing was saved.', 'tangnest-robotics' ) ] );
+			}
+		}
+		if ( '' !== $sandbox['sandbox_product_code'] && ! TR_IremboPay_Settings::is_valid_product_code( $sandbox['sandbox_product_code'] ) ) {
+			self::irembopay_fail( [ __( 'Sandbox product code must look like PC- or PI- followed by letters/numbers.', 'tangnest-robotics' ) ] );
+		}
+
+		$webhook_secret = '' !== $new_webhook_secret ? $new_webhook_secret : $existing['webhook_secret'];
+		$signature_mode = isset( $_POST['irembopay_signature_mode'] ) && 'enforce' === $_POST['irembopay_signature_mode'] ? 'enforce' : 'observe';
+		if ( 'enforce' === $signature_mode && '' === $webhook_secret ) {
+			self::irembopay_fail( [ __( 'Signature check can be set to Enforce only when a webhook secret is saved. Nothing was saved.', 'tangnest-robotics' ) ] );
+		}
+
+		// Away from the live site the box is locked on, so the form says nothing about it: keep what is stored.
+		$test_mode = TR_IremboPay_Settings::is_production_site() ? ! empty( $_POST['irembopay_test_mode'] ) : ! empty( $existing['test_mode'] );
 
 		$expiry_hours = isset( $_POST['irembopay_expiry_hours'] ) ? absint( $_POST['irembopay_expiry_hours'] ) : $existing['expiry_hours'];
 
-		TR_IremboPay_Settings::save( [
+		TR_IremboPay_Settings::save( $sandbox + [
 			'enabled'                    => ! empty( $_POST['irembopay_enabled'] ),
 			'secret_key'                 => '' !== $new_secret ? $new_secret : $existing['secret_key'],
-			'public_key'                 => isset( $_POST['irembopay_public_key'] ) ? sanitize_text_field( wp_unslash( $_POST['irembopay_public_key'] ) ) : $existing['public_key'],
+			'public_key'                 => '' !== $new_public ? $new_public : $existing['public_key'],
 			'payment_account_identifier' => isset( $_POST['irembopay_account_identifier'] ) ? sanitize_text_field( wp_unslash( $_POST['irembopay_account_identifier'] ) ) : $existing['payment_account_identifier'],
 			'default_product_code'       => $product_code,
 			'expiry_hours'               => $expiry_hours > 0 ? $expiry_hours : 24,
-			'webhook_secret'             => '' !== $new_webhook_secret ? $new_webhook_secret : $existing['webhook_secret'],
+			'webhook_secret'             => $webhook_secret,
+			'test_mode'                  => $test_mode,
+			'signature_mode'             => $signature_mode,
 		] );
+
+		if ( $test_mode !== ! empty( $existing['test_mode'] ) ) {
+			TR_Logger::warning( $test_mode ? 'IremboPay test mode switched ON' : 'IremboPay test mode switched OFF', [ 'by' => wp_get_current_user()->user_login ] );
+		}
 
 		wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE, 'irembopay_updated' => 1 ], admin_url( 'admin.php' ) ) );
 		exit;
@@ -318,10 +388,39 @@ class TR_Settings_Page {
 
 			<hr>
 
-			<h2><?php esc_html_e( 'IremboPay', 'tangnest-robotics' ); ?></h2>
+			<h2 id="tr-irembopay"><?php esc_html_e( 'IremboPay', 'tangnest-robotics' ); ?></h2>
+
+			<?php if ( TR_IremboPay_Settings::is_live_paused() ) : ?>
+				<div class="notice notice-error inline">
+					<p><strong><?php esc_html_e( 'Live payments are paused on this site.', 'tangnest-robotics' ); ?></strong></p>
+					<p><?php esc_html_e( 'The plugin remembers the address of the live site. This site has a different address, so it may be a copy made for testing. A copy must never take real money, so parents cannot pay online here.', 'tangnest-robotics' ); ?></p>
+					<p><?php esc_html_e( 'Press the button only if this is now the real, live site (for example, after moving to a new address). If this is a test copy, do not press it: switch test mode on instead.', 'tangnest-robotics' ); ?></p>
+					<form method="post">
+						<?php wp_nonce_field( self::ADDRESS_NONCE, 'tr_irembopay_address_nonce' ); ?>
+						<p><button type="submit" class="button"><?php esc_html_e( 'This is the live site: allow live payments here', 'tangnest-robotics' ); ?></button></p>
+					</form>
+				</div>
+			<?php endif; ?>
+
 			<form method="post">
 				<?php wp_nonce_field( self::IREMBOPAY_NONCE, 'tr_irembopay_nonce' ); ?>
 				<table class="form-table" role="presentation">
+					<tr>
+						<th><?php esc_html_e( 'Test mode', 'tangnest-robotics' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="irembopay_test_mode" value="1" <?php checked( TR_IremboPay_Settings::is_test_mode() ); ?> <?php echo TR_IremboPay_Settings::is_production_site() ? '' : 'disabled'; ?>>
+								<?php esc_html_e( 'Use the IremboPay sandbox instead of real payments', 'tangnest-robotics' ); ?>
+							</label>
+							<p class="description">
+								<?php
+								echo TR_IremboPay_Settings::is_production_site()
+									? esc_html__( 'While this is on, parents see no Pay button and nobody can pay online.', 'tangnest-robotics' )
+									: esc_html__( 'Always on here: WordPress says this is not the live site. The live keys are never used on it.', 'tangnest-robotics' );
+								?>
+							</p>
+						</td>
+					</tr>
 					<tr>
 						<th><?php esc_html_e( 'Enable online payments', 'tangnest-robotics' ); ?></th>
 						<td>
@@ -335,13 +434,16 @@ class TR_Settings_Page {
 					<tr>
 						<th><label for="tr-irembopay-secret"><?php esc_html_e( 'Secret key', 'tangnest-robotics' ); ?></label></th>
 						<td>
-							<input type="password" id="tr-irembopay-secret" name="irembopay_secret_key" class="regular-text" autocomplete="new-password" placeholder="<?php echo esc_attr( '' !== $irembopay['secret_key'] ? TR_IremboPay_Settings::masked_secret_key() : __( 'Not set', 'tangnest-robotics' ) ); ?>">
+							<input type="password" id="tr-irembopay-secret" name="irembopay_secret_key" class="regular-text" autocomplete="new-password" placeholder="<?php echo esc_attr( TR_IremboPay_Settings::masked( 'secret_key' ) ); ?>">
 							<p class="description"><?php esc_html_e( 'Never displayed again in full once saved. Leave blank to keep the current key.', 'tangnest-robotics' ); ?></p>
 						</td>
 					</tr>
 					<tr>
 						<th><label for="tr-irembopay-public"><?php esc_html_e( 'Public key', 'tangnest-robotics' ); ?></label></th>
-						<td><input type="text" id="tr-irembopay-public" name="irembopay_public_key" class="regular-text" value="<?php echo esc_attr( $irembopay['public_key'] ); ?>"></td>
+						<td>
+							<input type="text" id="tr-irembopay-public" name="irembopay_public_key" class="regular-text" autocomplete="off" placeholder="<?php echo esc_attr( TR_IremboPay_Settings::masked( 'public_key' ) ); ?>">
+							<p class="description"><?php esc_html_e( 'Leave blank to keep the current key.', 'tangnest-robotics' ); ?></p>
+						</td>
 					</tr>
 					<tr>
 						<th><label for="tr-irembopay-account"><?php esc_html_e( 'Payment account identifier', 'tangnest-robotics' ); ?></label></th>
@@ -366,10 +468,61 @@ class TR_Settings_Page {
 						</td>
 					</tr>
 					<tr>
-						<th><label for="tr-irembopay-webhook-secret"><?php esc_html_e( 'Webhook secret (optional)', 'tangnest-robotics' ); ?></label></th>
+						<th><label for="tr-irembopay-webhook-secret"><?php esc_html_e( 'Webhook secret', 'tangnest-robotics' ); ?></label></th>
 						<td>
-							<input type="password" id="tr-irembopay-webhook-secret" name="irembopay_webhook_secret" class="regular-text" autocomplete="new-password" placeholder="<?php echo esc_attr( '' !== $irembopay['webhook_secret'] ? TR_IremboPay_Settings::masked_webhook_secret() : __( 'Not set', 'tangnest-robotics' ) ); ?>">
-							<p class="description"><?php esc_html_e( 'If set, incoming webhooks must carry a matching signature or they are rejected.', 'tangnest-robotics' ); ?></p>
+							<input type="password" id="tr-irembopay-webhook-secret" name="irembopay_webhook_secret" class="regular-text" autocomplete="new-password" placeholder="<?php esc_attr_e( 'Leave blank to keep the current one', 'tangnest-robotics' ); ?>">
+							<strong><?php echo '' !== $irembopay['webhook_secret'] ? esc_html__( 'Webhook secret: set', 'tangnest-robotics' ) : esc_html__( 'Webhook secret: not set', 'tangnest-robotics' ); ?></strong>
+							<p class="description"><?php esc_html_e( 'IremboPay signs notices with the secret set in the IremboPay portal for the callback address, which is the WooCommerce plugin\'s. Observe mode shows in the log whether the saved secret matches.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th><label for="tr-irembopay-signature"><?php esc_html_e( 'Signature check', 'tangnest-robotics' ); ?></label></th>
+						<td>
+							<select id="tr-irembopay-signature" name="irembopay_signature_mode">
+								<option value="observe" <?php selected( $irembopay['signature_mode'], 'observe' ); ?>><?php esc_html_e( 'Observe: write the result in the log, accept the notice', 'tangnest-robotics' ); ?></option>
+								<option value="enforce" <?php selected( $irembopay['signature_mode'], 'enforce' ); ?> <?php echo '' === $irembopay['webhook_secret'] ? 'disabled' : ''; ?>><?php esc_html_e( 'Enforce: refuse a notice with a wrong, missing or old signature', 'tangnest-robotics' ); ?></option>
+							</select>
+							<p class="description"><?php esc_html_e( 'Choose Enforce only after the log shows real notices as valid. It needs a saved webhook secret.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+				</table>
+
+				<h3><?php esc_html_e( 'Sandbox (used only in test mode)', 'tangnest-robotics' ); ?></h3>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th><label for="tr-sandbox-address"><?php esc_html_e( 'Sandbox address', 'tangnest-robotics' ); ?></label></th>
+						<td><input type="url" id="tr-sandbox-address" name="irembopay_sandbox_address" class="regular-text" value="<?php echo esc_attr( $irembopay['sandbox_address'] ); ?>"></td>
+					</tr>
+					<tr>
+						<th><label for="tr-sandbox-proxy"><?php esc_html_e( 'Sandbox proxy address', 'tangnest-robotics' ); ?></label></th>
+						<td>
+							<input type="url" id="tr-sandbox-proxy" name="irembopay_sandbox_proxy_address" class="regular-text" value="<?php echo esc_attr( $irembopay['sandbox_proxy_address'] ); ?>">
+							<p class="description"><?php esc_html_e( 'Only if this server cannot reach the sandbox by itself. When filled, it is used instead of the sandbox address.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th><label for="tr-sandbox-secret"><?php esc_html_e( 'Sandbox secret key', 'tangnest-robotics' ); ?></label></th>
+						<td>
+							<input type="password" id="tr-sandbox-secret" name="irembopay_sandbox_secret_key" class="regular-text" autocomplete="new-password" placeholder="<?php echo esc_attr( TR_IremboPay_Settings::masked( 'sandbox_secret_key' ) ); ?>">
+							<p class="description"><?php esc_html_e( 'Leave blank to keep the current key. A live key is refused here.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th><label for="tr-sandbox-public"><?php esc_html_e( 'Sandbox public key', 'tangnest-robotics' ); ?></label></th>
+						<td>
+							<input type="text" id="tr-sandbox-public" name="irembopay_sandbox_public_key" class="regular-text" autocomplete="off" placeholder="<?php echo esc_attr( TR_IremboPay_Settings::masked( 'sandbox_public_key' ) ); ?>">
+							<p class="description"><?php esc_html_e( 'Leave blank to keep the current key.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th><label for="tr-sandbox-account"><?php esc_html_e( 'Sandbox payment account', 'tangnest-robotics' ); ?></label></th>
+						<td><input type="text" id="tr-sandbox-account" name="irembopay_sandbox_payment_account" class="regular-text" value="<?php echo esc_attr( $irembopay['sandbox_payment_account'] ); ?>"></td>
+					</tr>
+					<tr>
+						<th><label for="tr-sandbox-product"><?php esc_html_e( 'Sandbox product code', 'tangnest-robotics' ); ?></label></th>
+						<td>
+							<input type="text" id="tr-sandbox-product" name="irembopay_sandbox_product_code" class="regular-text" placeholder="PI-XXXXXXXX" value="<?php echo esc_attr( $irembopay['sandbox_product_code'] ); ?>">
+							<p class="description"><?php esc_html_e( 'Used for every package in test mode.', 'tangnest-robotics' ); ?></p>
 						</td>
 					</tr>
 				</table>

@@ -735,6 +735,14 @@ class TR_Invoices_Table extends WP_List_Table {
 				esc_html__( 'Record payment', 'tangnest-robotics' )
 			);
 
+			if ( TR_Payment::can_check( $item ) ) {
+				$actions['check_irembopay'] = sprintf(
+					'<a href="%s">%s</a>',
+					esc_url( wp_nonce_url( add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'tr_row_action' => 'check_irembopay', 'id' => $item->id ], admin_url( 'admin.php' ) ), $nonce_action ) ),
+					esc_html__( 'Check with IremboPay', 'tangnest-robotics' )
+				);
+			}
+
 			$actions['send_reminder_email'] = sprintf(
 				'<a href="%s">%s</a>',
 				esc_url( wp_nonce_url( add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'tr_row_action' => 'send_reminder_email', 'id' => $item->id ], admin_url( 'admin.php' ) ), $nonce_action ) ),
