@@ -144,6 +144,21 @@ class TR_App {
 		return wp_logout_url( TR_Parent_Dashboard::get_url() );
 	}
 
+	/**
+	 * Where a new parent registers: the page chosen in the settings while
+	 * online registration is on (otherwise that page is empty), else the
+	 * address the site's theme is given, else '' (no link).
+	 */
+	public static function enroll_url(): string {
+		$settings = TR_Online::settings();
+		if ( $settings['enabled'] && $settings['page_id'] > 0 && 'publish' === get_post_status( $settings['page_id'] ) ) {
+			return (string) get_permalink( $settings['page_id'] );
+		}
+		$url = apply_filters( 'tangnest_theme_enroll_url', '' );
+
+		return is_string( $url ) ? $url : '';
+	}
+
 	/** The child's circle. The filter may return a picture's address (later: pictures parents can pick). */
 	public static function avatar( object $student ): string {
 		$picture = (string) apply_filters( 'tr_child_avatar_url', '', $student );

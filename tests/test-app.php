@@ -167,5 +167,25 @@ $h = app( [ 'tr_view' => 'help' ] ); check( false === strpos( $h, 'Contact Tangn
 $GLOBALS['OPTIONS'][ TR_App_Data::CONTACT_OPTION ] = [ 'whatsapp' => '+250788000111' ]; $h = app( [ 'tr_view' => 'help' ] ); check( false !== strpos( $h, 'https://wa.me/250788000111' ) && false === strpos( $h, 'tel:' ) && false === strpos( $h, 'mailto:' ), 'help: only what was entered' );
 $GLOBALS['OPTIONS'][ TR_App_Data::CONTACT_OPTION ] = [ 'phone' => '+250 788 000 222', 'email' => 'help@example.test' ]; $h = app( [ 'tr_view' => 'help' ] ); check( false !== strpos( $h, 'tel:+250788000222' ) && false !== strpos( $h, 'mailto:help@example.test' ) && false === strpos( $h, 'wa.me' ), 'help: phone and email' );
 
+// ============================================================================
+// 8. Ways out: lost password, registration, the website, Help under the name
+// ============================================================================
+/** Link's words => [ address, whole tag ]. */
+function links( string $h ): array { preg_match_all( '#<a\b([^>]*)>(.*?)</a>#s', $h, $m, PREG_SET_ORDER ); $o = []; foreach ( $m as $x ) { preg_match( '/href="([^"]*)"/', $x[1], $u ); $o[ words( $x[2] ) ] = [ html_entity_decode( $u[1] ), $x[1] ]; } return $o; }
+$h = app(); $brand = links( explode( '</nav>', $h )[0] )['Tangnest STEM']; $under = links( explode( '</details>', explode( '<details', $h )[1] )[0] );
+check( 'http://example.test/' === $brand[0] && false !== strpos( $brand[1], 'title="Back to the website"' ), 'the brand in the menu goes to the website' );
+check( [ 'My profile', 'Back to the website', 'Help', 'Log out' ] === array_keys( $under ), 'under the name: Help just above Log out' );
+check( 'http://example.test/' === $under['Back to the website'][0] && 'http://example.test/dashboard/?tr_view=help' === $under['Help'][0], 'under the name: the website and Help open the right pages' );
+check( ! isset( links( $h )['Lost your password?'] ) && ! isset( links( $h )['Enroll your child'] ), 'signed in: no sign-in links' );
+$GLOBALS['ME'] = 0; $GLOBALS['PAGES'][77] = 'http://example.test/register/'; $o = $GLOBALS['OPTIONS'][ TR_Online::OPTION ] ?? [];
+$enroll = static function ( array $set ) use ( $o ) { $GLOBALS['OPTIONS'][ TR_Online::OPTION ] = $set + $o; $h = app(); $to = links( $h )['Enroll your child'][0] ?? ''; check( ( '' !== $to ) === ( false !== strpos( words( $h ), 'New to Tangnest?' ) ), 'the question and its link come and go together' ); return $to; };
+check( 'http://example.test/register/' === $enroll( [ 'enabled' => 1, 'page_id' => 77 ] ), 'signed out: Enroll your child opens the registration page' );
+$l = links( app() ); check( 'http://example.test/wp-login.php?action=lostpassword&redirect_to=http%3A%2F%2Fexample.test%2Fdashboard%2F' === $l['Lost your password?'][0], 'signed out: lost password, and back to the dashboard' );
+check( 'http://example.test/' === $l['Back to the website'][0], 'signed out: back to the website' );
+check( '' === $enroll( [ 'enabled' => 1, 'page_id' => 0 ] ) && '' === $enroll( [ 'enabled' => 0, 'page_id' => 77 ] ), 'no registration page, or registration is off: no line' );
+$GLOBALS['COURSE_STATUS'] = 'draft'; check( '' === $enroll( [ 'enabled' => 1, 'page_id' => 77 ] ), 'the registration page is not published: no line' ); unset( $GLOBALS['COURSE_STATUS'] );
+$GLOBALS['ANSWERS']['tangnest_theme_enroll_url'] = 'http://example.test/enroll/'; check( 'http://example.test/enroll/' === $enroll( [ 'enabled' => 1, 'page_id' => 0 ] ) && 'http://example.test/register/' === $enroll( [ 'enabled' => 1, 'page_id' => 77 ] ), 'the theme\'s address only when there is no page of our own' );
+$GLOBALS['ANSWERS']['tangnest_theme_enroll_url'] = false; check( '' === $enroll( [ 'enabled' => 1, 'page_id' => 0 ] ), 'the theme answers with something else: no line' );
+
 echo "\n" . ( $failures ? "{$failures} failure(s), {$passes} passed.\n" : "All {$passes} tests passed.\n" );
 exit( $failures ? 1 : 0 );

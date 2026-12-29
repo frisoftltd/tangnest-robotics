@@ -33,7 +33,7 @@ $tr_app_paths   = [
 <div class="tr-app<?php echo $tr_app_menu ? '' : ' tr-app--plain'; ?>">
 	<?php if ( $tr_app_menu ) : ?>
 		<nav class="tr-app__nav" aria-label="<?php esc_attr_e( 'Menu', 'tangnest-robotics' ); ?>">
-			<p class="tr-app__brand">Tangnest <span>STEM</span></p>
+			<a class="tr-app__brand" href="<?php echo esc_url( home_url( '/' ) ); ?>" title="<?php esc_attr_e( 'Back to the website', 'tangnest-robotics' ); ?>">Tangnest <span>STEM</span></a>
 			<ul>
 				<?php foreach ( $tr_app_screens as $tr_app_name => $tr_app_words ) : ?>
 					<?php $tr_app_here = $tr_app_name === $tr_app_view || ( 'child' === $tr_app_view && 'children' === $tr_app_name ); ?>
@@ -51,6 +51,8 @@ $tr_app_paths   = [
 					<summary><span class="tr-app__initial" aria-hidden="true"><?php echo esc_html( mb_strtoupper( mb_substr( TR_App::parent_name( $tr_app_user ), 0, 1 ) ) ); ?></span><span class="tr-app__user-name"><?php echo esc_html( TR_App::parent_name( $tr_app_user ) ); ?></span></summary>
 					<div>
 						<a href="<?php echo esc_url( TR_App::url( 'profile' ) ); ?>"><?php esc_html_e( 'My profile', 'tangnest-robotics' ); ?></a>
+						<a class="tr-app__home" href="<?php echo esc_url( home_url( '/' ) ); ?>"><?php esc_html_e( 'Back to the website', 'tangnest-robotics' ); ?></a>
+						<a href="<?php echo esc_url( TR_App::url( 'help' ) ); ?>"><?php esc_html_e( 'Help', 'tangnest-robotics' ); ?></a>
 						<a class="tn-parent-logout" href="<?php echo esc_url( TR_App::logout_url() ); ?>"><?php esc_html_e( 'Log out', 'tangnest-robotics' ); ?></a>
 					</div>
 				</details>

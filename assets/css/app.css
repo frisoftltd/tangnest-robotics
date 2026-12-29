@@ -145,6 +145,7 @@ body.tr-app-page { margin: 0; padding: 0; background: #eef6fb; }
 .tr-app .tr-app__login form p { margin: 0 0 16px; }
 .tr-app .tr-app__login .login-remember label { display: flex; align-items: center; gap: 10px; min-height: 48px; margin: 0; }
 .tr-app .tr-app__login .login-remember input { margin: 0; }
+.tr-app .tr-app__login-links { display: grid; justify-items: start; padding-top: 8px; border-top: 1px solid var(--line); }
 .tr-app--plain .tr-app__main { padding-bottom: 32px; }
 
 @media (min-width: 640px) {
@@ -163,7 +164,8 @@ body.tr-app-page { margin: 0; padding: 0; background: #eef6fb; }
 	.tr-app { display: grid; grid-template-columns: 240px minmax(0, 1fr); }
 	.tr-app--plain { grid-template-columns: minmax(0, 1fr); }
 	.tr-app .tr-app__nav { position: sticky; top: var(--wp-admin--admin-bar--height, 0); right: auto; bottom: auto; left: auto; display: flex; flex-direction: column; height: calc(100vh - var(--wp-admin--admin-bar--height, 0px)); padding: 24px 14px; overflow-y: auto; }
-	.tr-app .tr-app__brand { display: block; margin: 0 0 26px; padding: 0 14px; color: #fff; font-size: 22px; font-weight: 800; }
+	.tr-app .tr-app__brand { display: block; flex: none; margin: -8px 0 18px; padding: 8px 14px; border-radius: 12px; color: #fff; font-size: 22px; font-weight: 800; line-height: 33px; text-decoration: none; }
+	.tr-app .tr-app__user div .tr-app__home { display: none; }
 	.tr-app .tr-app__brand span { color: var(--turquoise); }
 	.tr-app .tr-app__nav ul { flex-direction: column; gap: 6px; }
 	.tr-app .tr-app__nav li { flex: none; }

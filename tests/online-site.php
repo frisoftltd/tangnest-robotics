@@ -48,10 +48,11 @@ function update_option( $n, $v, $a = true ) { $GLOBALS['OPTIONS'][ $n ] = $v; re
 function get_transient( $k ) { return $GLOBALS['TRANSIENTS'][ $k ] ?? false; }
 function set_transient( $k, $v, $t = 0 ) { $GLOBALS['TRANSIENTS'][ $k ] = $v; return true; }
 function delete_transient( $k ) { unset( $GLOBALS['TRANSIENTS'][ $k ] ); return true; }
-function get_permalink( $id = 0 ) { return 'http://example.test/dashboard/'; }
+function get_permalink( $id = 0 ) { return $GLOBALS['PAGES'][ $id ] ?? 'http://example.test/dashboard/'; }
 function home_url( $p = '' ) { return 'http://example.test' . $p; } function admin_url( $p = '' ) { return 'http://example.test/wp-admin/' . $p; }
 function add_query_arg( $k, $v = '', $u = '' ) { if ( is_array( $k ) ) { $u = (string) $v; $q = http_build_query( $k ); } else { $q = "$k=$v"; } return $u . ( false === strpos( $u, '?' ) ? '?' : '&' ) . $q; }
 function wp_login_url( $r = '' ) { return 'http://example.test/wp-login.php?redirect_to=' . rawurlencode( $r ); }
+function wp_lostpassword_url( $r = '' ) { return 'http://example.test/wp-login.php?action=lostpassword&redirect_to=' . rawurlencode( $r ); }
 function wp_nonce_url( $u, $a ) { return $u . '&_wpnonce=good'; }
 function wp_nonce_field( $a, $n ) { echo '<input type="hidden" name="' . $n . '" value="good">'; }
 function wp_verify_nonce( $n, $a ) { return 'good' === $n ? 1 : false; }
@@ -84,7 +85,7 @@ function nocache_headers() {}
 function is_embed() { return false; } function wp_strip_all_tags( $v ) { return trim( strip_tags( (string) $v ) ); } function get_post_status( $id ) { return $GLOBALS['COURSE_STATUS'] ?? 'publish'; }
 function tutor() { return (object) [ 'course_post_type' => 'courses', 'lesson_post_type' => 'lesson' ]; }
 function add_action( $h, $cb, $p = 10, $n = 1 ) { $GLOBALS['ACTIONS'][ $h ][] = $cb; }
-function add_filter( $h, $cb, $p = 10, $n = 1 ) { $GLOBALS['FILTERS'][ $h ][] = $cb; } function remove_filter( $h, $cb ) { $GLOBALS['FILTERS'][ $h ] = array_filter( $GLOBALS['FILTERS'][ $h ] ?? [], static fn( $x ) => $x !== $cb ); } function apply_filters( $h, $v ) { return $v; } function add_shortcode() {} function wp_enqueue_style() {} function wp_register_style() {}
+function add_filter( $h, $cb, $p = 10, $n = 1 ) { $GLOBALS['FILTERS'][ $h ][] = $cb; } function remove_filter( $h, $cb ) { $GLOBALS['FILTERS'][ $h ] = array_filter( $GLOBALS['FILTERS'][ $h ] ?? [], static fn( $x ) => $x !== $cb ); } function apply_filters( $h, $v ) { return $GLOBALS['ANSWERS'][ $h ] ?? $v; } function add_shortcode() {} function wp_enqueue_style() {} function wp_register_style() {}
 function do_action( $h, ...$a ) { foreach ( $GLOBALS['ACTIONS'][ $h ] ?? [] as $cb ) { $cb( ...$a ); } }
 function wp_mail( ...$a ) { return true; }
 
