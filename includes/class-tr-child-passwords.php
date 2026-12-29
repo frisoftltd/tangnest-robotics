@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  * Rules that matter:
  *   - only accounts this plugin made for a child ever get a copy;
  *   - the only place that reads a copy is the signed-in parent's dashboard
- *     (TR_Online::render_dashboard_panel()). Never staff screens, logs or emails;
+ *     (TR_Online_Cards). Never staff screens, logs or emails;
  *   - a copy that no longer opens the account is never shown.
  */
 class TR_Child_Passwords {
@@ -54,6 +54,13 @@ class TR_Child_Passwords {
 		$key   = is_string( $value ) ? base64_decode( $value, true ) : false;
 
 		return is_string( $key ) && self::KEY_BYTES === strlen( $key ) ? $key : null;
+	}
+
+	/** A secret made from the key and a text (HMAC-SHA256), for the children's sign-in links. NULL without a valid key. */
+	public static function derive( string $text ): ?string {
+		$key = self::key();
+
+		return null === $key ? null : hash_hmac( 'sha256', $text, $key, true );
 	}
 
 	private static function has_sodium(): bool {
@@ -112,7 +119,7 @@ class TR_Child_Passwords {
 	// ---------------------------------------------------------------- the copy
 
 	/** An account this plugin made for a child: both links are there, and it is nobody on the staff. */
-	private static function is_plugin_child( int $user_id ): bool {
+	public static function is_plugin_child( int $user_id ): bool {
 		return $user_id > 0
 			&& (int) get_user_meta( $user_id, TR_Online::META_CHILD_FAMILY, true ) > 0
 			&& (int) get_user_meta( $user_id, TR_Online::META_CHILD_STUDENT, true ) > 0
@@ -198,11 +205,11 @@ class TR_Child_Passwords {
 			<?php else : ?>
 				<p>
 					<strong><?php echo esc_html( 'invalid' === $state ? __( 'The key for children\'s passwords in wp-config.php is not valid.', 'tangnest-robotics' ) : __( 'Parents cannot see their children\'s passwords yet.', 'tangnest-robotics' ) ); ?></strong>
-					<?php esc_html_e( 'Press the button, copy the line and paste it into wp-config.php, above the line that says "stop editing". Until then a new password is shown only once.', 'tangnest-robotics' ); ?>
+					<?php esc_html_e( 'Press the button, copy the line and paste it into wp-config.php, above the line that says "stop editing". Until then a new password is shown only once, and children have no sign-in link.', 'tangnest-robotics' ); ?>
 				</p>
 				<p><code id="tr-child-key-line" style="user-select:all;word-break:break-all;">define( '<?php echo esc_html( self::KEY_CONSTANT ); ?>', '<?php esc_html_e( 'PASTE-A-NEW-KEY-HERE', 'tangnest-robotics' ); ?>' );</code></p>
 				<p><button type="button" class="button button-primary" id="tr-child-key-make"><?php esc_html_e( 'Make a new key and copy the line', 'tangnest-robotics' ); ?></button> <span id="tr-child-key-done" role="status"></span></p>
-				<p class="description"><?php esc_html_e( 'The key is made in your browser and is not saved anywhere. Use a different key on staging and on the live site, and do not change it later: with another key the saved passwords cannot be read, and each parent has to press "Get a new password" once.', 'tangnest-robotics' ); ?></p>
+				<p class="description"><?php esc_html_e( 'The key is made in your browser and is not saved anywhere. Use a different key on staging and on the live site, and do not change it later: with another key the saved passwords cannot be read, and the children\'s sign-in links stop, and each parent has to press "Get a new password" once.', 'tangnest-robotics' ); ?></p>
 				<script>
 				(function () {
 					var line = document.getElementById('tr-child-key-line'), done = document.getElementById('tr-child-key-done');

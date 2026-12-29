@@ -937,6 +937,8 @@ class TR_Online {
 		if ( class_exists( 'WP_Session_Tokens' ) ) {
 			WP_Session_Tokens::get_instance( $child->ID )->destroy_all();
 		}
+		TR_Child_Links::forget( (int) $child->ID ); // v0.15.2: the old sign-in link stops too.
+		TR_Child_Links::clear_wrong_passwords( (int) $child->ID );
 
 		// Only the fact is logged.
 		TR_Logger::info( 'Online child password reset by parent', [ 'family_id' => (int) $family->id, 'student_id' => $student_id ] );
@@ -953,117 +955,8 @@ class TR_Online {
 		self::$just_reset = [ 'student_id' => $student_id, 'password' => $password ];
 	}
 
-	/** Rendered from templates/parent-dashboard.php for online families only. */
-	public static function render_dashboard_panel( object $family, array $students ): void {
-		$package   = ! empty( $family->package_id ) ? TR_Programs::get( (int) $family->package_id ) : null;
-		$course_id = $package ? (int) ( $package->tutor_course_id ?? 0 ) : 0;
-		$any       = false;
-
-		TR_Online_Trials::render_banner( $family );
-		// Paid, or in a running trial — but never promise access we have not actually granted.
-		$open    = self::open_children( $family, $students );
-		$paid    = ! empty( $open );
-		$waiting = [];
-
-		foreach ( $students as $student ) {
-			if ( ! empty( $student->wp_user_id ) ) {
-				$any = true;
-				if ( 'active' === $student->status && ! isset( $open[ (int) $student->id ] ) ) {
-					$waiting[] = TR_Invoice_Lines::child_name( $student );
-				}
-			}
-		}
-		if ( ! $any ) {
-			return;
-		}
-		?>
-		<?php if ( TR_Access_Tokens::is_link_session() ) : ?>
-			<p class="tr-dashboard__due-sub tr-dashboard__link-note"><?php esc_html_e( 'You are viewing this page through your access link. Do not forward the link.', 'tangnest-robotics' ); ?></p>
-		<?php endif; ?>
-		<h3 class="tr-dashboard__section-title"><?php esc_html_e( 'Your children\'s learning accounts', 'tangnest-robotics' ); ?></h3>
-		<p class="tr-dashboard__due-sub">
-			<?php
-			echo esc_html( $paid
-				? __( 'Payment received — the course is open. Each child signs in with the username and password below.', 'tangnest-robotics' )
-				: __( 'The course opens as soon as your payment is confirmed.', 'tangnest-robotics' ) );
-			if ( $paid && ! empty( $waiting ) ) {
-				/* translators: %s: names of the children whose invoice is not paid yet */
-				echo ' ' . esc_html( sprintf( __( 'For %s it opens as soon as that payment is confirmed.', 'tangnest-robotics' ), implode( ', ', $waiting ) ) );
-			}
-			?>
-			<?php if ( $paid && $course_id > 0 && get_permalink( $course_id ) ) : ?>
-				<a href="<?php echo esc_url( wp_login_url( get_permalink( $course_id ) ) ); ?>"><?php esc_html_e( 'Open the course', 'tangnest-robotics' ); ?></a>
-			<?php endif; ?>
-		</p>
-		<div class="tr-dashboard__cards">
-			<?php foreach ( $students as $student ) : ?>
-				<?php
-				if ( empty( $student->wp_user_id ) ) {
-					continue;
-				}
-				$child = get_userdata( (int) $student->wp_user_id );
-				if ( ! $child ) {
-					continue;
-				}
-				// Ownership again, right where a password is shown: a child account of THIS family.
-				$is_ours   = (int) get_user_meta( $child->ID, self::META_CHILD_FAMILY, true ) === (int) $family->id;
-				$password  = $is_ours ? TR_Child_Passwords::readable( $child ) : null;
-				$only_once = null === $password && null !== self::$just_reset && (int) self::$just_reset['student_id'] === (int) $student->id;
-				$password  = $only_once ? self::$just_reset['password'] : $password;
-				?>
-				<div class="tr-dashboard__card" id="tr-child-<?php echo esc_attr( (int) $student->id ); ?>">
-					<h3><?php echo esc_html( trim( $student->first_name . ' ' . $student->last_name ) ); ?></h3>
-					<p class="tr-dashboard__program tr-dashboard__login-row"><?php esc_html_e( 'Username:', 'tangnest-robotics' ); ?> <strong class="tr-dashboard__login-value"><?php echo esc_html( $child->user_login ); ?></strong> <?php self::copy_button( __( 'Copy', 'tangnest-robotics' ), __( 'Copy username', 'tangnest-robotics' ) ); ?></p>
-					<?php if ( null !== $password ) : ?>
-						<?php if ( $only_once ) : ?>
-							<p class="tr-dashboard__notice tr-dashboard__notice--token" role="status"><?php esc_html_e( 'New password — shown only this once, please write it down:', 'tangnest-robotics' ); ?></p>
-						<?php endif; ?>
-						<p class="tr-dashboard__program tr-dashboard__login-row"><?php esc_html_e( 'Password:', 'tangnest-robotics' ); ?> <strong class="tr-dashboard__login-value"><?php echo esc_html( $password ); ?></strong> <?php self::copy_button( __( 'Copy', 'tangnest-robotics' ), __( 'Copy password', 'tangnest-robotics' ) ); ?></p>
-						<p class="tr-dashboard__login-row"><span class="tr-dashboard__login-value tr-dashboard__login-both" hidden><?php echo esc_html( __( 'Username:', 'tangnest-robotics' ) . ' ' . $child->user_login . "\n" . __( 'Password:', 'tangnest-robotics' ) . ' ' . $password ); ?></span> <?php self::copy_button( __( 'Copy both', 'tangnest-robotics' ) ); ?></p>
-					<?php elseif ( TR_Child_Passwords::is_ready() ) : ?>
-						<p class="tr-dashboard__program"><?php esc_html_e( 'Press "Get a new password" once. After that you always see the password here.', 'tangnest-robotics' ); ?></p>
-					<?php endif; ?>
-					<form method="post" action="">
-						<?php wp_nonce_field( 'tr_online_reset_' . (int) $student->id, 'tr_online_reset_nonce' ); ?>
-						<input type="hidden" name="tr_online_reset_student" value="<?php echo esc_attr( (int) $student->id ); ?>">
-						<button type="submit" class="tr-dashboard__notice-dismiss" style="position:static;min-height:44px;padding:0 14px;"><?php esc_html_e( 'Get a new password', 'tangnest-robotics' ); ?></button>
-					</form>
-				</div>
-			<?php endforeach; ?>
-		</div>
-		<script>
-		(function () {
-			document.querySelectorAll('.tr-dashboard__copy').forEach(function (button) {
-				var value = button.parentNode.querySelector('.tr-dashboard__login-value'), label = button.textContent, timer;
-				function copied() {
-					button.textContent = button.getAttribute('data-copied');
-					clearTimeout(timer);
-					timer = setTimeout(function () { button.textContent = label; }, 2000);
-				}
-				// No clipboard (old or in-app browser): select the text, so it can be copied by hand.
-				function select() {
-					var hidden = value.hidden, range = document.createRange(), selection = window.getSelection(), ok = false;
-					value.hidden = false;
-					range.selectNodeContents(value);
-					selection.removeAllRanges();
-					selection.addRange(range);
-					try { ok = document.execCommand('copy'); } catch (e) {}
-					if (ok) { value.hidden = hidden; copied(); }
-				}
-				button.addEventListener('click', function () {
-					if (navigator.clipboard && navigator.clipboard.writeText) {
-						navigator.clipboard.writeText(value.textContent).then(copied, select);
-					} else {
-						select();
-					}
-				});
-			});
-		})();
-		</script>
-		<?php
-	}
-
-	private static function copy_button( string $text, string $label = '' ): void {
-		echo '<button type="button" class="tr-dashboard__copy" aria-live="polite"' . ( '' !== $label ? ' aria-label="' . esc_attr( $label ) . '"' : '' ) . ' data-copied="' . esc_attr__( 'Copied', 'tangnest-robotics' ) . '">' . esc_html( $text ) . '</button>';
+	/** The password set in this very request, when there is no key to keep it. */
+	public static function just_reset_password( int $student_id ): ?string {
+		return null !== self::$just_reset && $student_id === (int) self::$just_reset['student_id'] ? (string) self::$just_reset['password'] : null;
 	}
 }

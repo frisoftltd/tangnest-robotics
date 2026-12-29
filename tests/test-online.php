@@ -32,7 +32,7 @@ class WP_Error {
 	public function get_error_message() { return $this->m; }
 }
 class WP_User {
-	public $ID = 77; public $user_email = 'new@example.com'; public $display_name = 'Ada Lovelace'; public $first_name = 'Ada';
+	public $ID = 77; public $user_login = 'child1'; public $user_email = 'new@example.com'; public $display_name = 'Ada Lovelace'; public $first_name = 'Ada';
 }
 
 function current_time( $type ) {
@@ -221,6 +221,15 @@ require_once __DIR__ . '/../includes/class-tr-online.php';
 require_once __DIR__ . '/../includes/class-tr-online-add-child.php';
 require_once __DIR__ . '/../includes/class-tr-online-registration.php';
 require_once __DIR__ . '/../includes/class-tr-online-trials.php';
+require_once __DIR__ . '/../includes/class-tr-online-cards.php';
+if ( ! class_exists( 'TR_Access_Tokens' ) ) { class TR_Access_Tokens { public static function is_link_session() { return false; } } }
+/** The family's dashboard view: the line at the top and the cards. */
+function online_view( array $students = [] ): string {
+	$family   = (object) ( (array) $GLOBALS['FAM'] + [ 'program_start_date' => null, 'program_end_date' => null ] );
+	$students = array_map( static fn( $s ) => (object) ( (array) $s + [ 'first_name' => 'Kid' . $s->id, 'last_name' => 'Test' ] ), $students );
+	$GLOBALS['INVOICE']->currency = 'RWF';
+	ob_start(); TR_Online_Cards::render( $family, $students, false ); return html_entity_decode( ob_get_clean(), ENT_QUOTES );
+}
 
 $failures = 0;
 function check( bool $condition, string $label ): void {
@@ -815,7 +824,7 @@ check( 'phone' === ( $GLOBALS['USERMETA'][100][ TR_Online_Trials::META_DECLINED 
 $GLOBALS['TV'] = [];
 fam_reset( [ 'trial_status' => 'none' ] );
 $GLOBALS['USERMETA'][100][ TR_Online_Trials::META_DECLINED ] = 'phone';
-ob_start(); TR_Online_Trials::render_banner( $GLOBALS['FAM'] ); $b = ob_get_clean();
+$b = online_view( $GLOBALS['STUDENTS'] ?? [] );
 check( false !== strpos( $b, 'already used a free trial' ) && false !== strpos( $b, 'as soon as your payment is confirmed' ), 'fallback: the dashboard says plainly that the trial is not available and why' );
 
 // ---- the daily job ---------------------------------------------------------
@@ -936,16 +945,16 @@ $src = file_get_contents( __DIR__ . '/../includes/class-tr-online-trials.php' ) 
 check( false !== strpos( $src, "cancel_course_enrol( \$course, \$user_id, 'cancelled' )" ) && false === strpos( $src, "'cancel' )" ) && false === strpos( $src, 'DELETE' ) && false === strpos( $src, "'delete'" ), 'suspend: uses Tutor\'s cancel_course_enrol with "cancelled" (never "cancel" which die()s, never "delete")' );
 check( 1 === substr_count( $src, 'wpdb->posts' ) && false !== strpos( $src, 'SELECT ID, post_status FROM {$wpdb->posts}' ), 'suspend: wp_posts is only ever READ directly (one SELECT), never written' );
 
-// dashboard banner
+// what the dashboard says
 fam_reset();
-ob_start(); TR_Online_Trials::render_banner( $GLOBALS['FAM'] ); $b = ob_get_clean();
-check( false !== strpos( $b, 'Trial: 8 days left' ) && false !== strpos( $b, 'Pay now' ) && false !== strpos( $b, '/pay/900' ), 'banner: "Trial: N days left, ends <date>" with the pay link' );
+$b = online_view( $GLOBALS['STUDENTS'] ?? [] );
+check( false !== strpos( $b, 'Free trial until 24 December. Pay 100 RWF before then to keep the course.' ) && false !== strpos( $b, 'Trial until 24 December</span>' ) && false !== strpos( $b, 'Pay now' ) && false !== strpos( $b, '/pay/900' ), 'dashboard: a running trial says until when, on top and on the card, with the pay link' );
 $GLOBALS['FAM']->trial_status = 'suspended';
-ob_start(); TR_Online_Trials::render_banner( $GLOBALS['FAM'] ); $b = ob_get_clean();
-check( false !== strpos( $b, 'Access paused. Pay to restore.' ), 'banner: suspended => "Access paused. Pay to restore."' );
+$b = online_view( $GLOBALS['STUDENTS'] ?? [] );
+check( false !== strpos( $b, 'The free trial is over. Pay 100 RWF to open the course again.' ) && 2 === substr_count( $b, '>Paused</span>' ), 'dashboard: suspended => "The free trial is over", both children Paused' );
 $GLOBALS['FAM']->trial_status = 'converted';
-ob_start(); TR_Online_Trials::render_banner( $GLOBALS['FAM'] ); $b = ob_get_clean();
-check( '' === trim( $b ), 'banner: converted => nothing' );
+$b = online_view( $GLOBALS['STUDENTS'] ?? [] );
+check( false === stripos( $b, 'trial' ) && false !== strpos( $b, 'You have 2 children. 100 RWF is still to pay.' ), 'dashboard: converted => no word about a trial' );
 
 // overdue logic: the programme sweep and reminders never see an online invoice
 $gen = file_get_contents( __DIR__ . '/../includes/class-tr-invoices.php' );
@@ -1062,7 +1071,7 @@ check( 0 === count( array_filter( $mails, static fn( $m ) => false !== strpos( $
 $cred = array_values( array_filter( $mails, static fn( $m ) => false !== strpos( $m[1], 'learning accounts' ) ) )[0] ?? null;
 check( null !== $cred && false === strpos( $cred[2], 'The course is open now' ) && false !== strpos( $cred[2], 'could not open the course' ), 'honest: the credentials email does not say the course is open' );
 check( true === TR_Online::enrollment_failed( 60 ), 'honest: the failure is recorded for the admin notice and the Online screen' );
-ob_start(); TR_Online_Trials::render_banner( $GLOBALS['FAM'] ); $b = ob_get_clean();
+$b = online_view( $GLOBALS['STUDENTS'] ?? [] );
 check( false === strpos( $b, 'days left' ) && false !== strpos( $b, 'could not be opened automatically' ), 'honest: the parent banner says access is not open yet, not "N days left"' );
 check( '2026-12-23 23:59:59' === $GLOBALS['FAM']->trial_ends_at, 'honest: trial dates are unchanged by the failure (7 days from 16 Dec)' );
 

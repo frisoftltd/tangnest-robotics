@@ -337,6 +337,25 @@ Every parent dashboard ends its children list with **+ Add another child** (`a.t
 - **Safety:** the family always comes from the signed-in account, a form works once, one parent can add once a minute, and a child's login can never add a child.
 - **Consent:** date, wording and parent are saved with each child's account (`tr_child_consent`).
 
+### The parent dashboard of an online family (v0.15.2)
+
+One line at the top says what to do ("You have 2 children. 47,500 RWF is still to pay. [Pay now]"), then **one card per child**: status, course, dates, login box and money line. Nothing is shown twice.
+
+- **Status:** Active, Trial until (date), Waiting for payment, Paused, We are fixing this (opening the course failed; staff see the notice), Not open yet.
+- **One payment for several children:** the Pay button is on the first child's card, the others say "Included in Ntare's payment above." or "Paid together with Ntare."
+- **Several payments due:** the button at the top says "See what to pay" and goes to the first card with a Pay button.
+- Amount, date and method of past payments are for staff only (Robotics → Invoices).
+- Programme and camp families keep their own view.
+
+### A child's sign-in link (v0.15.2)
+
+- While a child's course is open, the card has **Send the link to my child** (WhatsApp, no number filled in), **Open the course** and **Copy link**. The link is `/p/c/<22 characters>` (or `?tr_child=`), signs in that child only, keeps the device signed in for 90 days and goes to the course page.
+- "Open the course" on the parent's phone signs the parent out: one browser holds one sign-in. A child who opens the dashboard sees "You are signed in as Ntare" and a button to sign in as parent.
+- Valid for 90 days from its last use or from the parent's last dashboard visit. It stops at once with "Get a new password", when the child is withdrawn or deleted, when the family is closed, when the key in `wp-config.php` changes, or with **Stop all child links** on the family screen (which also signs the children out).
+- The link is calculated from `TR_CHILD_PASSWORD_KEY`, never stored: the database has only a hash (user meta). **Without the key there are no links** and the buttons are hidden. The plugin never puts a link in a log, an email or a staff screen. The web server's own access log does record page addresses.
+- A link never signs in a parent or staff, and never replaces a signed-in staff member. Previews by chat apps and browsers loading ahead do nothing.
+- **Limits:** 30 wrong child links from one address in 15 minutes get a bare error for an hour. Correct links always work, and parents' access links have their own counter. **Child accounts only:** 5 wrong passwords in a row mean 15 minutes' wait, 20 in a day wait until the next day, on every form that uses WordPress sign-in (WordPress, Tutor, XML-RPC). The link keeps working, and "Get a new password" ends the wait. Parents and staff are not covered: use a login limiter plugin for them.
+
 ### Children's passwords (v0.15.1)
 
 The parent dashboard always shows each child's username and password, with copy buttons. For that the plugin keeps an **encrypted** copy in the child's user meta (sodium secretbox, or AES-256-GCM when sodium is missing).
@@ -348,6 +367,16 @@ The parent dashboard always shows each child's username and password, with copy 
 - Simple passwords are easy to guess by trying. Limit login attempts on the site.
 
 ## Changelog
+
+### v0.15.2
+
+- New: the parent dashboard of online families shows one card per child and one line that says what to do (see above). The sections "Your children's learning accounts" and "Course fee", the green course banner and the trial banner are gone.
+- New: a sign-in link for each child, to open the course without a password. Needs `TR_CHILD_PASSWORD_KEY`.
+- New: a limit on wrong passwords for child accounts.
+- New: staff can stop all child links of a family on the family screen.
+- Changed: without the key, a new password is shown with "Save this password now." instead of a box.
+- Changed: online parents no longer see the one-time "signed in with your private link" box; the line about the access link stays.
+- Programme and camp families: no change. No database table change (DB stays 0.15.0); the link uses three user meta fields on the child's account.
 
 ### v0.15.1
 

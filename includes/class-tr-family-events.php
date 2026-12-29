@@ -36,6 +36,7 @@ class TR_Family_Events {
 		'online_trial_extended',
 		'child_requested',
 		'moved_to_programme',
+		'child_links_stopped',
 	];
 
 	private static function table(): string {

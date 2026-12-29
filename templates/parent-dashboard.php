@@ -7,7 +7,13 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  * family's children.
  */
 ?>
-<div class="tr-dashboard">
+<?php
+$families    = is_user_logged_in() ? TR_Families::get_all_by_user( get_current_user_id() ) : [];
+$others      = array_filter( $families, static fn( $f ) => ! TR_Families::is_online( $f ) );
+$online_only = ! empty( $families ) && empty( $others ); // v0.15.2: the wide page with one card per child.
+?>
+<div class="tr-dashboard<?php echo $online_only ? ' tr-dashboard--online' : ''; ?>">
+	<?php TR_Child_Links::render_notice(); ?>
 	<?php if ( ! is_user_logged_in() ) : ?>
 
 		<?php if ( TR_Parent_Dashboard::consume_dead_token_notice() ) : ?>
@@ -29,11 +35,14 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 		<?php
 		$current_user = wp_get_current_user();
-		$families     = TR_Families::get_all_by_user( $current_user->ID );
 		$may_add      = TR_Online_Add_Child::user_may_add( $current_user->ID );
 		?>
 
-		<?php if ( empty( $families ) && $may_add ) : ?>
+		<?php if ( empty( $families ) && TR_Online::is_child_user( $current_user ) ) : ?>
+
+			<?php TR_Online_Cards::render_child_view( $current_user ); ?>
+
+		<?php elseif ( empty( $families ) && $may_add ) : ?>
 
 			<?php // v0.15.0: signed in (for example through another course) but no family yet. ?>
 			<div class="tr-dashboard__empty">
@@ -50,7 +59,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 		<?php else : ?>
 
-			<?php if ( TR_Parent_Dashboard::consume_token_login_notice( $current_user->ID ) ) : ?>
+			<?php if ( TR_Parent_Dashboard::consume_token_login_notice( $current_user->ID ) && ! $online_only ) : ?>
 				<p class="tr-dashboard__notice tr-dashboard__notice--token" id="tr-token-notice">
 					<?php esc_html_e( 'You\'re signed in with your private link. For extra security you can set a password.', 'tangnest-robotics' ); ?>
 					<button type="button" class="tr-dashboard__notice-dismiss" onclick="document.getElementById('tr-token-notice').style.display='none';" aria-label="<?php esc_attr_e( 'Dismiss', 'tangnest-robotics' ); ?>">&times;</button>
@@ -85,11 +94,8 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 			// v0.12.0: a camp family sees its camp name and dates instead
 			// of "Month N of 8", and one invoice instead of a schedule.
-			// v0.13.0: an online-course family is shown like a camp one — one
-			// fee, one invoice, no "Month N of 8" — plus the children's
-			// learning-account panel.
 			$is_online_family = TR_Families::is_online( $family );
-			$is_camp_family   = TR_Families::is_camp( $family ) || $is_online_family;
+			$is_camp_family   = TR_Families::is_camp( $family );
 			$camp_package   = ( $is_camp_family && ! empty( $family->package_id ) ) ? TR_Programs::get( (int) $family->package_id ) : null;
 			// v0.12.2: the dates are the family's own (set at registration
 			// from the package's duration) — a package carries no camp dates.
@@ -101,9 +107,18 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 				<h3 class="tr-dashboard__section-title"><?php echo $is_online_family ? esc_html__( 'Online course', 'tangnest-robotics' ) : ( $is_camp_family ? esc_html__( 'Holiday camp', 'tangnest-robotics' ) : esc_html__( 'Robotics programme', 'tangnest-robotics' ) ); ?></h3>
 			<?php endif; ?>
 
+			<?php
+			// v0.15.2: an online family has its own view, one card per child.
+			if ( $is_online_family ) {
+				TR_Online_Cards::render( $family, $students, $may_add );
+				TR_Online_Add_Child::render_panel( $family, 0 === $family_index );
+				continue;
+			}
+			?>
+
 			<?php if ( $is_camp_family ) : ?>
 				<div class="tr-dashboard__due-card tr-dashboard__due-card--ok tr-dashboard__camp">
-					<p class="tr-dashboard__due-amount"><?php echo esc_html( $camp_package->name ?? ( $is_online_family ? __( 'Online course', 'tangnest-robotics' ) : __( 'Holiday camp', 'tangnest-robotics' ) ) ); ?></p>
+					<p class="tr-dashboard__due-amount"><?php echo esc_html( $camp_package->name ?? __( 'Holiday camp', 'tangnest-robotics' ) ); ?></p>
 					<?php if ( '' !== $camp_dates ) : ?>
 						<p class="tr-dashboard__due-sub"><?php echo esc_html( $camp_dates_long ); ?></p>
 					<?php endif; ?>
@@ -167,21 +182,13 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 			<?php TR_Online_Add_Child::render_panel( $family, 0 === $family_index ); ?>
 
-			<?php if ( $is_online_family ) { TR_Online::render_dashboard_panel( $family, $students ); } ?>
-
 			<?php if ( $is_camp_family ) : ?>
 
-				<h3 class="tr-dashboard__section-title"><?php echo $is_online_family ? esc_html__( 'Course fee', 'tangnest-robotics' ) : esc_html__( 'Camp fee', 'tangnest-robotics' ); ?></h3>
+				<h3 class="tr-dashboard__section-title"><?php esc_html_e( 'Camp fee', 'tangnest-robotics' ); ?></h3>
 
 				<?php
-				// A camp has one invoice. An online family has one per time children
-				// were added (v0.15.0): a card each, with the children it is for.
-				$fee_invoices = $is_online_family ? TR_Online::invoices_for_family( (int) $family->id ) : [ TR_Camps::invoice_for_family( (int) $family->id ) ];
-				foreach ( ! empty( $fee_invoices ) ? $fee_invoices : [ null ] as $camp_invoice ) :
-				$camp_status = $camp_invoice ? TR_Invoices::effective_status( $camp_invoice ) : '';
-				$fee_names   = $is_online_family && $camp_invoice
-					? implode( ', ', array_map( [ 'TR_Invoice_Lines', 'child_name' ], TR_Invoice_Lines::students_for_invoice( (int) $family->id, (int) $camp_invoice->id, $students ) ) )
-					: '';
+				$camp_invoice = TR_Camps::invoice_for_family( (int) $family->id );
+				$camp_status  = $camp_invoice ? TR_Invoices::effective_status( $camp_invoice ) : '';
 				?>
 
 				<?php if ( null === $camp_invoice ) : ?>
@@ -191,7 +198,6 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 				<?php elseif ( 'paid' === $camp_status || 'waived' === $camp_status ) : ?>
 
 					<div class="tr-dashboard__due-card tr-dashboard__due-card--ok">
-						<?php if ( '' !== $fee_names ) : ?><p class="tr-dashboard__due-sub"><?php echo esc_html( $fee_names ); ?></p><?php endif; ?>
 						<p class="tr-dashboard__due-amount">
 							<?php
 							echo esc_html( '' !== $camp_dates_long
@@ -224,9 +230,8 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 				<?php else : ?>
 
 					<div class="tr-dashboard__due-card tr-dashboard__due-card--due">
-						<?php if ( '' !== $fee_names ) : ?><p class="tr-dashboard__due-sub"><?php echo esc_html( $fee_names ); ?></p><?php endif; ?>
 						<p class="tr-dashboard__due-amount"><?php echo esc_html( number_format( (float) $camp_invoice->amount, 0 ) . ' ' . $camp_invoice->currency ); ?></p>
-						<p class="tr-dashboard__due-sub"><?php echo $is_online_family ? esc_html__( 'Pay to open the course for your children.', 'tangnest-robotics' ) : esc_html__( 'Pay to confirm your place.', 'tangnest-robotics' ); ?></p>
+						<p class="tr-dashboard__due-sub"><?php esc_html_e( 'Pay to confirm your place.', 'tangnest-robotics' ); ?></p>
 						<?php if ( TR_IremboPay_Settings::is_enabled() ) : ?>
 							<?php if ( TR_Payment::is_payable( $camp_invoice ) ) : ?>
 								<a class="tr-payment-button tr-payment-button--dashboard" href="<?php echo esc_url( TR_Payment::payment_page_url( (int) $camp_invoice->id ) ); ?>"><?php esc_html_e( 'Pay now', 'tangnest-robotics' ); ?></a>
@@ -237,7 +242,6 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 					</div>
 
 				<?php endif; ?>
-				<?php endforeach; ?>
 
 			<?php else : ?>
 
@@ -375,7 +379,8 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 			<?php endforeach; ?>
 
-			<?php if ( TR_IremboPay_Settings::is_live_paused() || ( TR_IremboPay_Settings::is_test_mode() && ! TR_IremboPay_Settings::is_enabled() ) ) : ?>
+			<?php if ( $online_only ) : // The line at the top says how to pay. ?>
+			<?php elseif ( TR_IremboPay_Settings::is_live_paused() || ( TR_IremboPay_Settings::is_test_mode() && ! TR_IremboPay_Settings::is_enabled() ) ) : ?>
 				<p class="tr-dashboard__footer"><?php esc_html_e( 'Online payment is not available right now. Please contact Tangnest to pay.', 'tangnest-robotics' ); ?></p>
 			<?php elseif ( ! TR_IremboPay_Settings::is_enabled() ) : ?>
 				<p class="tr-dashboard__footer"><?php esc_html_e( 'Online payment is coming soon. For now, payments are recorded by Tangnest directly.', 'tangnest-robotics' ); ?></p>

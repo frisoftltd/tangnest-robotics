@@ -992,6 +992,12 @@ class TR_Family_Edit {
 				<?php if ( $family ) : ?>
 					<h2><?php esc_html_e( 'Children', 'tangnest-robotics' ); ?></h2>
 					<?php self::render_students_sublist( (int) $family->id ); ?>
+					<?php if ( TR_Families::is_online( $family ) ) : ?>
+						<p>
+							<a class="button" href="<?php echo esc_url( wp_nonce_url( add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'tr_row_action' => 'stop_child_links', 'id' => (int) $family->id ], admin_url( 'admin.php' ) ), 'tr_family_row_action_' . (int) $family->id ) ); ?>" onclick="return confirm('<?php echo esc_js( __( 'Stop the sign-in links of all children of this family?', 'tangnest-robotics' ) ); ?>');"><?php esc_html_e( 'Stop all child links', 'tangnest-robotics' ); ?></a>
+							<span class="description"><?php esc_html_e( 'The children are signed out everywhere and their old sign-in links stop. Their passwords stay the same. The parent gets new links on the dashboard.', 'tangnest-robotics' ); ?></span>
+						</p>
+					<?php endif; ?>
 				<?php endif; ?>
 
 				<h3><?php esc_html_e( 'Add child', 'tangnest-robotics' ); ?></h3>

@@ -381,7 +381,7 @@ class TR_Parent_Dashboard {
 	 * and "WhatsApp/x.y.z" in the same UA string; a bare server-side
 	 * preview fetch never sends "Mozilla" at all.
 	 */
-	private static function is_link_previewer_request(): bool {
+	public static function is_link_previewer_request(): bool {
 		$method     = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) : '';
 		$user_agent = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
 

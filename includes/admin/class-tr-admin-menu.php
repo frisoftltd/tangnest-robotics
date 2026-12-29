@@ -300,7 +300,7 @@ class TR_Admin_Menu {
 
 		$row_action    = sanitize_key( wp_unslash( $_GET['tr_row_action'] ) );
 		$family_id     = absint( $_GET['id'] );
-		$valid_actions = [ 'resend_welcome', 'send_link_whatsapp', 'send_link_email', 'copy_link', 'regenerate_link', 'revoke_link', 'delete' ];
+		$valid_actions = [ 'resend_welcome', 'send_link_whatsapp', 'send_link_email', 'copy_link', 'regenerate_link', 'revoke_link', 'stop_child_links', 'delete' ];
 
 		if ( ! in_array( $row_action, $valid_actions, true ) || $family_id <= 0 ) {
 			return;
@@ -378,6 +378,15 @@ class TR_Admin_Menu {
 				TR_Access_Tokens::revoke( $family_id );
 			}
 			$this->redirect_with_notice( 'link_revoked' );
+		}
+
+		if ( 'stop_child_links' === $row_action ) {
+			if ( null === $family || ! TR_Families::is_online( $family ) ) {
+				$this->redirect_with_notice( 'family_delete_failed' );
+			}
+			TR_Child_Links::stop_family( $family, get_current_user_id() );
+			wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE_FAMILIES, 'action' => 'edit', 'id' => $family_id, 'tr_notice' => 'child_links_stopped' ], admin_url( 'admin.php' ) ) );
+			exit;
 		}
 
 		if ( 'delete' === $row_action ) {
@@ -486,6 +495,7 @@ class TR_Admin_Menu {
 			'access_email_sent'       => [ 'success', __( 'Access link email sent.', 'tangnest-robotics' ) ],
 			'access_email_failed'     => [ 'error', __( 'Access link email failed to send. Check WP Mail SMTP → Email Log.', 'tangnest-robotics' ) ],
 			'whatsapp_failed'         => [ 'error', __( 'Could not build a WhatsApp link — check the parent has a valid phone number on file and that a dashboard page is configured.', 'tangnest-robotics' ) ],
+			'child_links_stopped'     => [ 'success', __( 'All child links of this family are stopped.', 'tangnest-robotics' ) ],
 			'link_revoked'            => [ 'success', __( 'Access link revoked.', 'tangnest-robotics' ) ],
 			'payment_recorded'        => [ 'success', __( 'Payment recorded.', 'tangnest-robotics' ) ],
 			'invoice_waived'          => [ 'success', __( 'Invoice waived.', 'tangnest-robotics' ) ],

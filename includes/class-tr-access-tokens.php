@@ -477,7 +477,7 @@ class TR_Access_Tokens {
 		);
 	}
 
-	private static function client_ip(): string {
+	public static function client_ip(): string {
 		return isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
 	}
 

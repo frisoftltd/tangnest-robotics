@@ -643,49 +643,6 @@ class TR_Online_Trials {
 		TR_Notifications::send( $user->user_email, __( 'Payment received — Tangnest', 'tangnest-robotics' ), self::wrap( $user, $inner ) );
 	}
 
-	// --------------------------------------------------------- dashboard banner
-
-	/** The parent dashboard's trial banner. Nothing for none/converted families. */
-	public static function render_banner( object $family ): void {
-		$status = self::status( $family );
-		$all    = TR_Online::invoices_for_family( (int) $family->id );
-		$open   = self::open_invoices( $family );
-
-		// Enrollment failed: the children do NOT have access, so never show the healthy trial banner.
-		if ( ( self::STATUS_ACTIVE === $status || in_array( 'paid', array_column( $all, 'status' ), true ) ) && TR_Online::enrollment_failed( (int) $family->id ) ) {
-			echo '<p class="tr-dashboard__notice" role="status">' . esc_html__( 'Your children\'s course access could not be opened automatically. Tangnest has been told and will fix it — you do not need to do anything, and your trial dates have not changed.', 'tangnest-robotics' ) . '</p>';
-			return;
-		}
-
-		$names = self::unpaid_names( $family );
-		if ( self::STATUS_ACTIVE === $status && ! empty( $open ) ) {
-			$left = self::days_left( $family );
-			$end  = self::format_date( self::end_date( $family ) );
-			$text = $left > 0
-				? sprintf( /* translators: 1: days, 2: date */ _n( 'Trial: %1$d day left, ends %2$s.', 'Trial: %1$d days left, ends %2$s.', $left, 'tangnest-robotics' ), $left, $end )
-				: sprintf( /* translators: %s: date */ __( 'Trial: last day today (%s).', 'tangnest-robotics' ), $end );
-			self::banner_html( $text, $names, $open );
-		} elseif ( self::STATUS_SUSPENDED === $status && ! empty( $open ) ) {
-			self::banner_html( __( 'Access paused. Pay to restore.', 'tangnest-robotics' ), $names, $open );
-		} elseif ( self::STATUS_NONE === $status && 1 === count( $all ) && '' !== (string) get_user_meta( (int) $family->parent_user_id, self::META_DECLINED, true ) && ! empty( $open ) ) {
-			echo '<p class="tr-dashboard__notice" role="status">' . esc_html( self::declined_message( (string) get_user_meta( (int) $family->parent_user_id, self::META_DECLINED, true ) ) ) . '</p>';
-		}
-	}
-
-	/** @param object[] $open With several, each has its own Pay now button in the list below. */
-	private static function banner_html( string $text, string $names, array $open ): void {
-		$invoice = 1 === count( $open ) ? $open[0] : null;
-		?>
-		<div class="tr-dashboard__notice tr-online-trial-banner" role="status">
-			<strong><?php echo esc_html( $text ); ?></strong>
-			<?php echo esc_html( $names ); ?>
-			<?php if ( $invoice && TR_Payment::parents_can_pay( $invoice ) ) : ?>
-				<a class="tr-payment-button tr-payment-button--dashboard" href="<?php echo esc_url( TR_Payment::payment_page_url( (int) $invoice->id ) ); ?>"><?php esc_html_e( 'Pay now', 'tangnest-robotics' ); ?></a>
-			<?php endif; ?>
-		</div>
-		<?php
-	}
-
 	// --------------------------------------------------------------- reporting
 
 	/** Counts for `wp tangnest status` — online families only, kept apart from programme and camp. */

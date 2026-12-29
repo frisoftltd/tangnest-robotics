@@ -163,13 +163,14 @@ class TR_Students { public static function get_list( $a ) { return []; } }
 class TR_Online {
 	const OPTION = 'x'; const ADMIN_PAGE = 'tangnest-robotics-online';
 	public static function settings() { return array_fill_keys( [ 'enabled', 'page_id', 'notify_email', 'consent_text', 'trial_grace_days', 'trial_reminder_days', 'max_active_trials', 'trial_terms_text' ], '' ); }
-	public static function render_dashboard_panel( $f, $s ) {}
+	public static function open_children( $f, $s ) { return []; } public static function is_child_user( $u ) { return false; }
 	public static function is_placeholder_email( $e ) { return false; }
 	public static function enrollment_failed( $i ) { return false; }
 	public static function invoices_for_family( int $id ) { return array_values( array_filter( [ TR_Invoices::get( 1 ) ] ) ); }
 	public static function has_enrolled_children( $i ) { return false; } public static function enrollment_state( $r, $i ) { return ''; } public static function failures() { return []; }
 }
 class TR_Child_Passwords { public static function render_settings_notice() {} }
+class TR_Access_Tokens { public static function is_link_session() { return false; } } class TR_Child_Links { public static function render_notice() {} }
 class TR_Camp_Registration { const OPTION = 'y'; public static function settings() { return array_fill_keys( [ 'enabled', 'page_id', 'notify_email' ], '' ); } }
 class TR_Camps { const PAGE = 'tangnest-robotics-camps'; public static function invoice_for_family( int $id ) { return TR_Invoices::get( 1 ); } }
 class TR_Online_Add_Child {
@@ -224,7 +225,7 @@ class Invoice_DB {
 	}
 }
 
-foreach ( [ 'irembopay-settings', 'irembopay-api', 'invoices', 'payment', 'webhook', 'online-trials' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
+foreach ( [ 'irembopay-settings', 'irembopay-api', 'invoices', 'payment', 'webhook', 'online-trials', 'online-cards' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
 foreach ( [ 'admin-menu', 'settings-page', 'invoice-actions', 'online-page', 'invoices-table' ] as $f ) { require_once ROOT . "includes/admin/class-tr-$f.php"; }
 require_once ROOT . 'includes/cli/class-tr-cli-commands.php';
 
@@ -348,7 +349,7 @@ function trial_views(): array {
 	$fam = (object) [ 'id' => 999, 'parent_user_id' => 77, 'trial_status' => 'suspended', 'trial_ends_at' => '2026-12-01', 'trial_days' => 7 ];
 	$GLOBALS['MAIL'] = [];
 	call( 'TR_Online_Trials', 'send_suspended_email', $fam, [ TR_Invoices::get( 1 ) ] );
-	return [ 'trial email' => $GLOBALS['MAIL'][0], 'trial banner' => render( static fn() => TR_Online_Trials::render_banner( $fam ) ) ];
+	return [ 'trial email' => $GLOBALS['MAIL'][0], 'trial dashboard' => render( static fn() => TR_Online_Cards::render( $fam, [], false ) ) ];
 }
 site( 'production' );
 foreach ( parent_views() + trial_views() as $name => $html ) { check( false !== strpos( $html, 'Pay now' ) && false === strpos( $html, 'TEST MODE' ), "live: $name shows Pay now, no TEST MODE" ); }
@@ -359,7 +360,7 @@ array_pop( $GLOBALS['OUTPUT'] ); // The one page that must carry the live PUBLIC
 
 site( 'production', [ 'test_mode' => true ] );
 foreach ( parent_views() + trial_views() as $name => $html ) { check( false === strpos( $html, 'Pay now' ) && false === strpos( $html, 'TEST MODE' ), "test mode on the live site: $name has no Pay button" ); }
-check( false !== strpos( dashboard(), 'Online payment is not available right now' ), 'test mode on the live site: the dashboard says how to pay instead' );
+check( false !== strpos( dashboard(), 'Please contact Tangnest to pay.' ), 'test mode on the live site: the dashboard says how to pay instead' );
 check( false === TR_Payment::initiate( 1 )['success'], 'test mode on the live site: the direct payment address is refused' );
 foreach ( [ 'families', 'invoices', 'online', 'settings', 'packages' ] as $screen ) {
 	$GLOBALS['SCREEN'] = 'robotics_page_tangnest-robotics-' . $screen;
@@ -370,7 +371,7 @@ $GLOBALS['SCREEN'] = 'dashboard';
 check( '' === render( [ menu(), 'render_payment_mode_notice' ] ), 'red notice: only on the plugin\'s own screens' );
 
 site( 'staging' );
-foreach ( parent_views() + trial_views() as $name => $html ) { if ( 'trial banner' !== $name ) { check( false !== strpos( $html, 'TEST MODE' ) && false !== strpos( $html, 'Pay now' ), "staging: $name says TEST MODE and can be paid" ); } }
+foreach ( parent_views() + trial_views() as $name => $html ) { if ( 'trial dashboard' !== $name ) { check( false !== strpos( $html, 'TEST MODE' ) && false !== strpos( $html, 'Pay now' ), "staging: $name says TEST MODE and can be paid" ); } }
 $page = pay_page();
 check( false !== strpos( $page, 'https://dashboard.sandbox.irembopay.com/assets' ) && false !== strpos( $page, BOX_PUBLIC ) && false !== strpos( $page, 'TEST MODE' ), 'staging: the payment page uses the sandbox widget and key, and says TEST MODE' );
 
