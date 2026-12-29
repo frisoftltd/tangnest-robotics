@@ -14,6 +14,7 @@ class TR_Settings_Page {
 	const IREMBOPAY_NONCE  = 'tr_irembopay_save';
 	const CAMP_NONCE       = 'tr_camp_settings_save';
 	const ONLINE_NONCE     = 'tr_online_settings_save';
+	const CONTACT_NONCE    = 'tr_save_contact';
 	const ADDRESS_NONCE    = 'tr_irembopay_confirm_address';
 
 	public static function maybe_handle_submit(): void {
@@ -49,7 +50,45 @@ class TR_Settings_Page {
 
 		if ( isset( $_POST['tr_online_settings_nonce'] ) ) {
 			self::handle_online_settings_save();
+			return;
 		}
+
+		if ( isset( $_POST['tr_contact_nonce'] ) ) {
+			self::handle_contact_save();
+		}
+	}
+
+	/** v0.16.0 — what parents see on the dashboard's Help screen. An empty field shows no line there. */
+	private static function handle_contact_save(): void {
+		check_admin_referer( self::CONTACT_NONCE, 'tr_contact_nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do that.', 'tangnest-robotics' ) );
+		}
+
+		$sent = static function ( string $key ): string {
+			return isset( $_POST[ $key ] ) && is_string( $_POST[ $key ] ) ? sanitize_text_field( wp_unslash( $_POST[ $key ] ) ) : '';
+		};
+		$old   = TR_App_Data::contact();
+		$phone = $sent( 'help_phone' );
+		$whats = TR_Camp_Registration::normalize_phone( $sent( 'help_whatsapp' ) );
+		$email = $sent( 'help_email' );
+		$ok    = [
+			'phone'    => '' === $phone || 1 === preg_match( '/^\+?[\d\s().-]{3,25}$/', $phone ),
+			'whatsapp' => '' === $whats || TR_Camp_Registration::is_valid_phone( $whats ),
+			'email'    => '' === $email || (bool) is_email( $email ),
+		];
+
+		// A field that is not right keeps what it was; the others are saved.
+		update_option( TR_App_Data::CONTACT_OPTION, [
+			'phone'    => $ok['phone'] ? $phone : $old['phone'],
+			'whatsapp' => $ok['whatsapp'] ? $whats : $old['whatsapp'],
+			'email'    => $ok['email'] ? $email : $old['email'],
+		], false );
+
+		$bad = implode( ',', array_keys( array_filter( $ok, static fn( $good ) => ! $good ) ) );
+		wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE ] + ( '' === $bad ? [ 'contact_updated' => 1 ] : [ 'contact_bad' => $bad ] ), admin_url( 'admin.php' ) ) );
+		exit;
 	}
 
 	/**
@@ -314,6 +353,12 @@ class TR_Settings_Page {
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Reminder schedule saved.', 'tangnest-robotics' ); ?></p></div>
 			<?php endif; ?>
 
+			<?php if ( isset( $_GET['contact_updated'] ) ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Help details saved.', 'tangnest-robotics' ); ?></p></div>
+			<?php elseif ( isset( $_GET['contact_bad'] ) ) : ?>
+				<div class="notice notice-error"><p><?php esc_html_e( 'One of the Help details is not right and was not changed. Write the WhatsApp number with the country code, for example +250788123456.', 'tangnest-robotics' ); ?></p></div>
+			<?php endif; ?>
+
 			<?php if ( isset( $_GET['camp_updated'] ) ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Camp registration settings saved.', 'tangnest-robotics' ); ?></p></div>
 			<?php endif; ?>
@@ -363,6 +408,28 @@ class TR_Settings_Page {
 					</tr>
 				</table>
 				<?php submit_button( __( 'Save Settings', 'tangnest-robotics' ) ); ?>
+			</form>
+
+			<?php $contact = TR_App_Data::contact(); ?>
+			<h2><?php esc_html_e( 'Help for parents', 'tangnest-robotics' ); ?></h2>
+			<p><?php esc_html_e( 'Parents see these on the Help screen of their dashboard. Leave a field empty to show nothing.', 'tangnest-robotics' ); ?></p>
+			<form method="post">
+				<?php wp_nonce_field( self::CONTACT_NONCE, 'tr_contact_nonce' ); ?>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th><label for="tr-help-phone"><?php esc_html_e( 'Phone', 'tangnest-robotics' ); ?></label></th>
+						<td><input type="tel" id="tr-help-phone" name="help_phone" class="regular-text" value="<?php echo esc_attr( $contact['phone'] ); ?>"></td>
+					</tr>
+					<tr>
+						<th><label for="tr-help-whatsapp"><?php esc_html_e( 'WhatsApp number', 'tangnest-robotics' ); ?></label></th>
+						<td><input type="tel" id="tr-help-whatsapp" name="help_whatsapp" class="regular-text" placeholder="+250788123456" value="<?php echo esc_attr( $contact['whatsapp'] ); ?>"></td>
+					</tr>
+					<tr>
+						<th><label for="tr-help-email"><?php esc_html_e( 'Email', 'tangnest-robotics' ); ?></label></th>
+						<td><input type="email" id="tr-help-email" name="help_email" class="regular-text" value="<?php echo esc_attr( $contact['email'] ); ?>"></td>
+					</tr>
+				</table>
+				<?php submit_button( __( 'Save Help details', 'tangnest-robotics' ) ); ?>
 			</form>
 
 			<hr>

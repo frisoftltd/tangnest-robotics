@@ -1,7 +1,7 @@
 <?php
 /**
- * A made-up site for the online-family tests (test-add-child.php and
- * test-child-links.php): WordPress stand-ins, a small in-memory database that
+ * A made-up site for the online-family tests (test-add-child.php,
+ * test-child-links.php and test-app.php): WordPress stand-ins, a small in-memory database that
  * understands the plugin's own statements (and stops on any it does not know),
  * and the REAL plugin classes. Not a test by itself.
  * Every name, email and phone number here is made up.
@@ -9,6 +9,7 @@
 
 define( 'ABSPATH', __DIR__ . '/' );
 define( 'ROOT', dirname( __DIR__ ) . '/' );
+define( 'TANGNEST_ROBOTICS_PLUGIN_DIR', ROOT );
 define( 'DAY_IN_SECONDS', 86400 ); define( 'HOUR_IN_SECONDS', 3600 ); define( 'MINUTE_IN_SECONDS', 60 );
 define( 'TANGNEST_ROBOTICS_PLUGIN_URL', 'http://example.test/plugin/' );
 define( 'TANGNEST_ROBOTICS_VERSION', '0.15.0' ); define( 'TANGNEST_ROBOTICS_DB_VERSION', '0.15.0' );
@@ -16,7 +17,7 @@ define( 'TANGNEST_ROBOTICS_VERSION', '0.15.0' ); define( 'TANGNEST_ROBOTICS_DB_V
 // ------------------------------------------------------------ WP stand-ins
 class DieCalled extends Exception {}
 class WP_Error { private string $m; private string $c; public function __construct( $c = '', $m = '' ) { $this->m = $m; $this->c = $c; } public function get_error_code() { return $this->c; } public function get_error_message() { return $this->m; } }
-class WP_User { public $ID = 0; public $user_email = ''; public $user_login = ''; public $display_name = ''; public $first_name = ''; public $user_pass = ''; public $role = 'subscriber'; }
+class WP_User { public $ID = 0; public $user_email = ''; public $user_login = ''; public $display_name = ''; public $first_name = ''; public $last_name = ''; public $user_pass = ''; public $role = 'subscriber'; }
 
 function current_time( $t ) { return [ 'mysql' => '2026-12-11 09:00:00', 'Y-m-d' => '2026-12-11', 'Y-m' => '2026-12' ][ $t ] ?? time(); }
 function current_datetime() { return new DateTimeImmutable( '2026-12-11 09:00:00' ); }
@@ -80,6 +81,8 @@ function is_page( $id = 0 ) { return true; } function is_admin() { return false;
 function get_post_type( $id ) { return 'courses'; } function get_bloginfo() { return 'Tangnest'; } function has_shortcode() { return false; }
 function wp_login_form( $a = [] ) { echo 'LOGIN FORM'; }
 function nocache_headers() {}
+function is_embed() { return false; } function wp_strip_all_tags( $v ) { return trim( strip_tags( (string) $v ) ); } function get_post_status( $id ) { return $GLOBALS['COURSE_STATUS'] ?? 'publish'; }
+function tutor() { return (object) [ 'course_post_type' => 'courses', 'lesson_post_type' => 'lesson' ]; }
 function add_action( $h, $cb, $p = 10, $n = 1 ) { $GLOBALS['ACTIONS'][ $h ][] = $cb; }
 function add_filter( $h, $cb, $p = 10, $n = 1 ) { $GLOBALS['FILTERS'][ $h ][] = $cb; } function remove_filter( $h, $cb ) { $GLOBALS['FILTERS'][ $h ] = array_filter( $GLOBALS['FILTERS'][ $h ] ?? [], static fn( $x ) => $x !== $cb ); } function apply_filters( $h, $v ) { return $v; } function add_shortcode() {} function wp_enqueue_style() {} function wp_register_style() {}
 function do_action( $h, ...$a ) { foreach ( $GLOBALS['ACTIONS'][ $h ] ?? [] as $cb ) { $cb( ...$a ); } }
@@ -104,7 +107,9 @@ class TR_Payment {
 
 /** Only the enrollment calls the plugin makes. Rows live in the fake database's wp_posts. */
 class Fake_Tutor {
-	public int $max = 0;
+	public int $max = 0; public array $contents = []; public array $done = [];
+	public function get_course_contents_by_id( $c ) { return $this->contents[ $c ] ?? []; }
+	public function is_completed_lesson( $l, $u ) { return $this->done[ $u ][ $l ] ?? false; }
 	private function rows( $c ) { return array_filter( db()->t['wp_posts'] ?? [], static fn( $r ) => (int) $r->post_parent === (int) $c ); }
 	public function get_course_settings( $c, $k ) { return $this->max; }
 	public function count_enrolled_users_by_course( $c ) { return count( array_filter( $this->rows( $c ), static fn( $r ) => 'completed' === $r->post_status ) ); }
@@ -187,7 +192,7 @@ class Memory_DB {
 	}
 }
 
-foreach ( [ 'db', 'programs', 'families', 'students', 'invoices', 'family-events', 'camps', 'camp-registration', 'invoice-lines', 'child-passwords', 'access-tokens', 'online', 'online-registration', 'online-trials', 'online-add-child', 'child-links', 'online-cards' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
+foreach ( [ 'db', 'programs', 'families', 'students', 'invoices', 'family-events', 'camps', 'camp-registration', 'invoice-lines', 'child-passwords', 'access-tokens', 'online', 'online-registration', 'online-trials', 'online-add-child', 'child-links', 'online-cards', 'tutor-progress', 'app-data', 'app' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
 
 $failures = 0; $passes = 0;
 function check( bool $ok, string $label ): void { global $failures, $passes; if ( $ok ) { $passes++; echo "PASS: $label\n"; } else { $failures++; echo "FAIL: $label\n"; } }

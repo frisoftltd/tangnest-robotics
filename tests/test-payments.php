@@ -225,7 +225,7 @@ class Invoice_DB {
 	}
 }
 
-foreach ( [ 'irembopay-settings', 'irembopay-api', 'invoices', 'payment', 'webhook', 'online-trials', 'online-cards' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
+foreach ( [ 'app-data', 'irembopay-settings', 'irembopay-api', 'invoices', 'payment', 'webhook', 'online-trials', 'online-cards' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
 foreach ( [ 'admin-menu', 'settings-page', 'invoice-actions', 'online-page', 'invoices-table' ] as $f ) { require_once ROOT . "includes/admin/class-tr-$f.php"; }
 require_once ROOT . 'includes/cli/class-tr-cli-commands.php';
 

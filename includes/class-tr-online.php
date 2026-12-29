@@ -947,7 +947,7 @@ class TR_Online {
 		// refresh of the page does not make yet another password.
 		$dashboard_url = TR_Parent_Dashboard::get_url();
 		if ( TR_Child_Passwords::store( (int) $child->ID, $password ) && '' !== $dashboard_url ) {
-			wp_safe_redirect( $dashboard_url . '#tr-child-' . $student_id );
+			wp_safe_redirect( TR_App::after_new_password( $student_id ) ); // v0.16.0: back to the screen it was pressed on.
 			exit;
 		}
 

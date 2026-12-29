@@ -1,0 +1,55 @@
+<?php
+if ( ! defined( 'ABSPATH' ) ) { exit; }
+
+/**
+ * Reads a child's progress from Tutor LMS (v0.16.0). Never writes.
+ *
+ * Only lessons count. Quizzes, and whatever Tutor Pro's add-ons put into a
+ * course (assignments, Zoom, Google Meet), are left out. Everything returns
+ * NULL when it cannot be known, so that no screen ever shows a made-up zero.
+ *
+ * Tutor's own get_completed_lesson_count_by_course() is not used: it also
+ * counts lessons that are not published, which can give "6 of 5".
+ */
+class TR_Tutor_Progress {
+
+	/** Is there a published course to look at? */
+	public static function course_ready( int $course_id ): bool {
+		return $course_id > 0 && TR_Online::tutor_available()
+			&& tutor()->course_post_type === get_post_type( $course_id ) && 'publish' === get_post_status( $course_id );
+	}
+
+	/** The child has this course in Tutor right now. NULL: cannot be known. */
+	public static function is_enrolled( int $course_id, int $child_id ): ?bool {
+		if ( $child_id <= 0 || ! self::course_ready( $course_id ) ) {
+			return null;
+		}
+
+		return (bool) tutor_utils()->is_enrolled( $course_id, $child_id );
+	}
+
+	/**
+	 * The course's published lessons, in course order.
+	 *
+	 * @return array{done:int, total:int, lessons:array<int, array{title:string, done:bool}>}|null
+	 */
+	public static function lessons( int $course_id, int $child_id ): ?array {
+		if ( $child_id <= 0 || ! self::course_ready( $course_id ) || ! is_callable( [ tutor_utils(), 'get_course_contents_by_id' ] ) || ! is_callable( [ tutor_utils(), 'is_completed_lesson' ] ) ) {
+			return null;
+		}
+
+		$contents = tutor_utils()->get_course_contents_by_id( $course_id );
+		$lessons  = [];
+		foreach ( is_array( $contents ) ? $contents : [] as $content ) {
+			if ( tutor()->lesson_post_type !== $content->post_type ) {
+				continue;
+			}
+			$lessons[ (int) $content->ID ] = [
+				'title' => trim( wp_strip_all_tags( (string) $content->post_title ) ),
+				'done'  => (bool) tutor_utils()->is_completed_lesson( (int) $content->ID, $child_id ),
+			];
+		}
+
+		return empty( $lessons ) ? null : [ 'done' => count( array_filter( array_column( $lessons, 'done' ) ) ), 'total' => count( $lessons ), 'lessons' => $lessons ];
+	}
+}

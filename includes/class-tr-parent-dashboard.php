@@ -194,8 +194,8 @@ class TR_Parent_Dashboard {
 
 	public function maybe_enqueue_assets(): void {
 		$page_id = (int) get_option( self::OPTION_PAGE_ID, 0 );
-		if ( $page_id <= 0 || get_queried_object_id() !== $page_id ) {
-			return;
+		if ( $page_id <= 0 || get_queried_object_id() !== $page_id || TR_App::is_app() ) {
+			return; // v0.16.0: the app has its own stylesheet. The payment page still uses this one.
 		}
 
 		wp_enqueue_style(

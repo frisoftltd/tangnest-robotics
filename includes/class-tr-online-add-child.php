@@ -692,7 +692,16 @@ class TR_Online_Add_Child {
 	 * under the family it is about; under the first one when that family does
 	 * not exist yet.
 	 */
-	public static function render_panel( ?object $family, bool $is_first ): void {
+	public static function render_panel( ?object $family, bool $is_first, bool $in_app = false ): void {
+		if ( $in_app ) {
+			// The app has its own form classes: the website styles the registration forms' classes on every page.
+			ob_start();
+			self::render_panel( $family, $is_first );
+			echo preg_replace_callback( '/ class="[^"]*"/', static function ( $m ) {
+				return str_replace( [ 'tr-camp-reg tr-online-reg', 'tr-camp-reg__', 'tr-online-reg__' ], [ 'tr-app-form', 'tr-app-form__', 'tr-app-form__' ], $m[0] );
+			}, (string) ob_get_clean() ); // Escaped where it is built.
+			return;
+		}
 		if ( empty( self::$state ) ) {
 			return;
 		}

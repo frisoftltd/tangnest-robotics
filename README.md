@@ -337,6 +337,20 @@ Every parent dashboard ends its children list with **+ Add another child** (`a.t
 - **Safety:** the family always comes from the signed-in account, a form works once, one parent can add once a minute, and a child's login can never add a child.
 - **Consent:** date, wording and parent are saved with each child's account (`tr_child_consent`).
 
+### The parent dashboard as an app (v0.16.0)
+
+The parent dashboard page is a full screen of its own, for online, programme and camp families: menu on the left (at the bottom on phones), name menu at the top. The theme's header, footer and stylesheets and the site's Additional CSS are not printed there, and the page's own text is not shown. Styles of other plugins stay. The payment page stays in the theme.
+
+- **Screens:** Overview, Children (with a page per child), Payments, Profile (read only) and Help. The address is the dashboard page plus `?tr_view=`.
+- **Overview:** children enrolled, what is still to pay, active courses, one card per child, login details, parent account. A number that is not known is left out or said in words, never shown as 0.
+- **Lessons:** read from Tutor, never written. Only published lessons of the course count. Without Tutor the progress is left out.
+- **Set a password:** the parent gets the normal WordPress password email, at most once in 5 minutes.
+- **Help:** phone, WhatsApp number and email come from Robotics → Settings → Help for parents. An empty field shows no line.
+- **Log out** links carry the class `tn-parent-logout`.
+- **Child pictures:** a coloured circle with the first letter; the filter `tr_child_avatar_url` can give a picture.
+- The shortcode on any other page still shows the 0.15.2 view.
+- The font is Inter, in `assets/fonts` with its licence.
+
 ### The parent dashboard of an online family (v0.15.2)
 
 One line at the top says what to do ("You have 2 children. 47,500 RWF is still to pay. [Pay now]"), then **one card per child**: status, course, dates, login box and money line. Nothing is shown twice.
@@ -367,6 +381,14 @@ The parent dashboard always shows each child's username and password, with copy 
 - Simple passwords are easy to guess by trying. Limit login attempts on the site.
 
 ## Changelog
+
+### v0.16.0
+
+- New: the parent dashboard is a full app screen with its own menu (see above).
+- New: lesson progress from Tutor on each child's card and page.
+- New: settings "Help for parents" (phone, WhatsApp number, email).
+- New: parents can ask for an email to set a password.
+- Programme and camp families: the same information and payment links, in the new screen. No database change (DB stays 0.15.0).
 
 ### v0.15.2
 

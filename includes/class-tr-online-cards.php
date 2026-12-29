@@ -10,18 +10,19 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  * one invoice can be for several children: the first of them carries the Pay
  * button, the others point to it.
  *
- * Programme and camp families do not use this class.
+ * Programme and camp families do not use this class. The app (TR_App, v0.16.0)
+ * takes its facts, words and login details from here.
  */
 class TR_Online_Cards {
 
 	// ------------------------------------------------------------------- facts
 
-	private static function name( object $student ): string {
+	public static function name( object $student ): string {
 		return trim( (string) $student->first_name );
 	}
 
 	/** "Ada", "Ada and Ben", "Ada, Ben and Cleo". @param object[] $students */
-	private static function names( array $students ): string {
+	public static function names( array $students ): string {
 		$names = array_map( [ self::class, 'name' ], $students );
 		$last  = array_pop( $names );
 
@@ -108,7 +109,7 @@ class TR_Online_Cards {
 		return TR_Online_Trials::STATUS_SUSPENDED === TR_Online_Trials::status( $family ) || TR_Online_Trials::days_left( $family ) < 0;
 	}
 
-	private static function status_word( string $state, object $family ): string {
+	public static function status_word( string $state, object $family ): string {
 		switch ( $state ) {
 			case 'active':
 				return __( 'Active', 'tangnest-robotics' );
@@ -138,10 +139,7 @@ class TR_Online_Cards {
 		if ( TR_Access_Tokens::is_link_session() ) {
 			echo '<p class="tr-dashboard__due-sub tr-dashboard__link-note">' . esc_html__( 'You are viewing this page through your access link. Do not forward the link.', 'tangnest-robotics' ) . '</p>';
 		}
-		$declined = (string) get_user_meta( (int) $family->parent_user_id, TR_Online_Trials::META_DECLINED, true );
-		if ( '' !== $declined && 1 === count( $facts['due'] ) && TR_Online_Trials::STATUS_NONE === TR_Online_Trials::status( $family ) && 1 === count( TR_Online::invoices_for_family( (int) $family->id ) ) ) {
-			echo '<p class="tr-dashboard__notice" role="status">' . esc_html( TR_Online_Trials::declined_message( $declined ) ) . '</p>';
-		}
+		self::render_declined( $family, $facts );
 
 		if ( empty( $students ) ) {
 			echo '<div class="tr-dashboard__empty"><p>' . esc_html__( 'No children are enrolled yet.', 'tangnest-robotics' ) . '</p></div>';
@@ -162,6 +160,38 @@ class TR_Online_Cards {
 		self::render_script();
 	}
 
+	/** Why there is no free trial, while that still matters. */
+	public static function render_declined( object $family, array $facts ): void {
+		$declined = (string) get_user_meta( (int) $family->parent_user_id, TR_Online_Trials::META_DECLINED, true );
+		if ( '' !== $declined && 1 === count( $facts['due'] ) && TR_Online_Trials::STATUS_NONE === TR_Online_Trials::status( $family ) && 1 === count( TR_Online::invoices_for_family( (int) $family->id ) ) ) {
+			echo '<p class="tr-dashboard__notice" role="status">' . esc_html( TR_Online_Trials::declined_message( $declined ) ) . '</p>';
+		}
+	}
+
+	/**
+	 * What everything unpaid comes to, in one sentence about the free trial.
+	 * '' when the open payments are not (all) about the trial.
+	 */
+	public static function trial_sentence( object $family, array $due ): string {
+		$trial = ! empty( $due ) && count( $due ) === count( TR_Online_Trials::open_invoices( $family ) ) ? TR_Online_Trials::status( $family ) : TR_Online_Trials::STATUS_NONE;
+		$total = empty( $due ) ? '' : self::amount( array_sum( array_map( static fn( $i ) => (float) $i->amount, $due ) ), (string) $due[0]->currency );
+
+		if ( TR_Online_Trials::STATUS_SUSPENDED === $trial ) {
+			/* translators: %s: amount */
+			return sprintf( __( 'The free trial is over. Pay %s to open the course again.', 'tangnest-robotics' ), $total );
+		}
+		if ( TR_Online_Trials::STATUS_ACTIVE === $trial && self::trial_over( $family ) ) {
+			/* translators: %s: amount */
+			return sprintf( __( 'The free trial is over. Pay %s now to keep the course.', 'tangnest-robotics' ), $total );
+		}
+		if ( TR_Online_Trials::STATUS_ACTIVE === $trial ) {
+			/* translators: 1: date, 2: amount */
+			return sprintf( __( 'Free trial until %1$s. Pay %2$s before then to keep the course.', 'tangnest-robotics' ), date_i18n( 'j F', strtotime( TR_Online_Trials::end_date( $family ) ) ), $total );
+		}
+
+		return '';
+	}
+
 	/** One sentence, and at most one button. */
 	private static function render_summary( object $family, array $facts ): void {
 		$active = array_filter( $facts['cards'], static function ( $card ) {
@@ -173,20 +203,9 @@ class TR_Online_Cards {
 		$button = [];
 
 		if ( ! empty( $facts['due'] ) ) {
-			$total     = self::amount( array_sum( array_map( static fn( $i ) => (float) $i->amount, $facts['due'] ) ), (string) $facts['due'][0]->currency );
-			$all_trial = count( $facts['due'] ) === count( TR_Online_Trials::open_invoices( $family ) );
-			$trial     = $all_trial ? TR_Online_Trials::status( $family ) : TR_Online_Trials::STATUS_NONE;
-
-			if ( TR_Online_Trials::STATUS_SUSPENDED === $trial ) {
-				/* translators: %s: amount */
-				$text = sprintf( __( 'The free trial is over. Pay %s to open the course again.', 'tangnest-robotics' ), $total );
-			} elseif ( TR_Online_Trials::STATUS_ACTIVE === $trial && self::trial_over( $family ) ) {
-				/* translators: %s: amount */
-				$text = sprintf( __( 'The free trial is over. Pay %s now to keep the course.', 'tangnest-robotics' ), $total );
-			} elseif ( TR_Online_Trials::STATUS_ACTIVE === $trial ) {
-				/* translators: 1: date, 2: amount */
-				$text = sprintf( __( 'Free trial until %1$s. Pay %2$s before then to keep the course.', 'tangnest-robotics' ), date_i18n( 'j F', strtotime( TR_Online_Trials::end_date( $family ) ) ), $total );
-			} else {
+			$total = self::amount( array_sum( array_map( static fn( $i ) => (float) $i->amount, $facts['due'] ) ), (string) $facts['due'][0]->currency );
+			$text  = self::trial_sentence( $family, $facts['due'] );
+			if ( '' === $text ) {
 				/* translators: %s: amount */
 				$text = $have . sprintf( __( '%s is still to pay.', 'tangnest-robotics' ), $total );
 			}
@@ -268,7 +287,7 @@ class TR_Online_Cards {
 		<?php
 	}
 
-	private static function render_due( array $money, string $state ): void {
+	public static function render_due( array $money, string $state ): void {
 		$invoice = $money['invoice'];
 		echo '<div class="tr-dashboard__money tr-dashboard__money--due">';
 		if ( ! $money['lead'] ) {
@@ -288,7 +307,7 @@ class TR_Online_Cards {
 		echo '</div>';
 	}
 
-	private static function render_settled( array $money, string $state, string $dates ): void {
+	public static function render_settled( array $money, string $state, string $dates ): void {
 		if ( 'cancelled' === $money['kind'] ) {
 			$text = __( 'This registration has been cancelled. Please contact Tangnest.', 'tangnest-robotics' );
 		} elseif ( 'waived' === $money['kind'] ) {
@@ -303,11 +322,16 @@ class TR_Online_Cards {
 		echo '<p class="tr-dashboard__money' . ( 'cancelled' === $money['kind'] ? '' : ' tr-dashboard__money--paid' ) . '">' . esc_html( $text ) . '</p>';
 	}
 
-	/** Username, password and the child's link. The link only while the course is open for this child. */
-	private static function render_login_box( object $family, object $student, bool $is_open ): void {
+	/**
+	 * The child's username, password and link, for the parent. NULL: no account.
+	 * The link only while the course is open for this child.
+	 *
+	 * @return array{user:WP_User, ours:bool, password:?string, is_new:bool, link:string, message:string}|null
+	 */
+	public static function access( object $family, object $student, bool $is_open ): ?array {
 		$child = ! empty( $student->wp_user_id ) ? get_userdata( (int) $student->wp_user_id ) : false;
 		if ( ! $child ) {
-			return;
+			return null;
 		}
 
 		// Ownership again, right where a password is shown: a child account of THIS family.
@@ -316,7 +340,24 @@ class TR_Online_Cards {
 		$is_new   = null === $password && null !== TR_Online::just_reset_password( (int) $student->id );
 		$password = $is_new ? TR_Online::just_reset_password( (int) $student->id ) : $password;
 		$link     = $is_ours && $is_open ? TR_Child_Links::url_for( $child ) : '';
-		$name     = self::name( $student );
+		/* translators: 1: child's first name, 2: link */
+		$message  = '' !== $link ? sprintf( __( 'Hello %1$s! Tap this link to open your robotics course: %2$s Keep this link for yourself.', 'tangnest-robotics' ), self::name( $student ), $link ) : '';
+
+		return [ 'user' => $child, 'ours' => $is_ours, 'password' => $password, 'is_new' => $is_new, 'link' => $link, 'message' => $message ];
+	}
+
+	/** What "Copy" puts on the clipboard, on two lines. */
+	public static function login_text( array $access ): string {
+		return __( 'Username:', 'tangnest-robotics' ) . ' ' . $access['user']->user_login . "\n" . __( 'Password:', 'tangnest-robotics' ) . ' ' . $access['password'];
+	}
+
+	private static function render_login_box( object $family, object $student, bool $is_open ): void {
+		$access = self::access( $family, $student, $is_open );
+		if ( null === $access ) {
+			return;
+		}
+		[ 'user' => $child, 'ours' => $is_ours, 'password' => $password, 'is_new' => $is_new, 'link' => $link, 'message' => $message ] = $access;
+		$name = self::name( $student );
 		?>
 			<div class="tr-dashboard__login-box">
 				<p class="tr-dashboard__login-row"><span><?php esc_html_e( 'Username', 'tangnest-robotics' ); ?></span> <strong class="tr-dashboard__login-value"><?php echo esc_html( $child->user_login ); ?></strong></p>
@@ -325,15 +366,11 @@ class TR_Online_Cards {
 					<?php if ( $is_new ) : ?>
 						<p class="tr-dashboard__hint"><?php esc_html_e( 'Save this password now.', 'tangnest-robotics' ); ?></p>
 					<?php endif; ?>
-					<?php self::copy_button( __( 'Copy username and password', 'tangnest-robotics' ), __( 'Username:', 'tangnest-robotics' ) . ' ' . $child->user_login . "\n" . __( 'Password:', 'tangnest-robotics' ) . ' ' . $password, 'tr-dashboard__button' ); ?>
+					<?php self::copy_button( __( 'Copy username and password', 'tangnest-robotics' ), self::login_text( $access ), 'tr-dashboard__button' ); ?>
 				<?php else : ?>
 					<p class="tr-dashboard__login-row"><span><?php esc_html_e( 'Password', 'tangnest-robotics' ); ?></span> <?php esc_html_e( 'Press "Get a new password" once.', 'tangnest-robotics' ); ?></p>
 				<?php endif; ?>
 				<?php if ( '' !== $link ) : ?>
-					<?php
-					/* translators: 1: child's first name, 2: link */
-					$message = sprintf( __( 'Hello %1$s! Tap this link to open your robotics course: %2$s Keep this link for yourself.', 'tangnest-robotics' ), $name, $link );
-					?>
 					<a class="tr-dashboard__button tr-dashboard__send" href="<?php echo esc_url( 'https://wa.me/?text=' . rawurlencode( $message ) ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Send the link to my child', 'tangnest-robotics' ); ?></a>
 					<a class="tr-dashboard__button tr-dashboard__open" href="<?php echo esc_url( $link ); ?>" rel="nofollow"><?php esc_html_e( 'Open the course', 'tangnest-robotics' ); ?></a>
 					<p class="tr-dashboard__hint"><?php echo esc_html( sprintf( /* translators: %s: child's first name */ __( 'This signs you out and signs %s in.', 'tangnest-robotics' ), $name ) ); ?></p>
@@ -351,7 +388,7 @@ class TR_Online_Cards {
 	}
 
 	/** The text to copy sits, hidden, right before its button. */
-	private static function copy_button( string $label, string $text, string $class ): void {
+	public static function copy_button( string $label, string $text, string $class ): void {
 		echo '<span class="tr-dashboard__login-both" hidden>' . esc_html( $text ) . '</span>'
 			. '<button type="button" class="' . esc_attr( $class ) . ' tr-dashboard__copy" aria-live="polite" data-copied="' . esc_attr__( 'Copied', 'tangnest-robotics' ) . '">' . esc_html( $label ) . '</button>';
 	}
@@ -366,7 +403,7 @@ class TR_Online_Cards {
 		<?php
 	}
 
-	private static function render_script(): void {
+	public static function render_script(): void {
 		?>
 		<script>
 		(function () {

@@ -1,0 +1,171 @@
+<?php
+/**
+ * Standalone test for v0.16.0: the parent app (which screen, every number and
+ * badge, whose data, the Help details) -- run directly with
+ * `php tests/test-app.php`, no WordPress bootstrap. Exits non-zero on any
+ * failure. The made-up site and its helpers are in online-site.php.
+ */
+
+require __DIR__ . '/online-site.php';
+
+function language_attributes() {} function bloginfo( $x ) {} function current_theme_supports( $x ) { return true; } function wp_head() { echo 'HEAD'; } function wp_footer() { echo 'FOOT'; }
+function retrieve_password( $login ) { $GLOBALS['PASSWORD_MAILS'][] = $login; return $GLOBALS['MAIL_FAILS'] ?? true; }
+
+/** One view of the app, as the browser gets it. */
+function app( array $get = [], array $post = [] ): string {
+	open_tab(); $_GET = $get; $_POST = $post; $_SERVER['REQUEST_METHOD'] = $post ? 'POST' : 'GET';
+	TR_Online_Add_Child::maybe_handle();
+	ob_start(); include ROOT . 'templates/app/shell.php'; $h = ob_get_clean(); $_GET = $_POST = []; return $h;
+}
+function words( string $h ): string { return trim( preg_replace( '/\s+/', ' ', html_entity_decode( preg_replace( [ '#<script.*?</script>|<svg.*?</svg>|<span class="tr-dashboard__login-both" hidden>.*?</span>#s', '#<[^>]*>#' ], ' ', $h ), ENT_QUOTES ) ) ); }
+function main_of( string $h ): string { return explode( '</main>', explode( 'id="tr-app-main">', $h )[1] )[0]; }
+/** Tile's title => its words. */
+function tiles( string $h ): array { $o = []; foreach ( array_slice( preg_split( '/<div class="tr-app__tile[ "]/', preg_split( '/<article|tr-app__panels|<h2 class="tr-app__section|<div class="tr-dashboard__|<p class="tr-dashboard__c/', $h )[0] ), 1 ) as $t ) { preg_match( '#<h3>(.*?)</h3>(.*)#s', $t, $m ); $o[ $m[1] ] = words( $m[2] ); } return $o; }
+/** Child's name => that card's words. */
+function app_cards( string $h ): array { preg_match_all( '#<article class="tr-app__card".*?<h3>(.*?)</h3>(.*?)</article>#s', $h, $m ); return array_combine( $m[1], array_map( 'words', $m[2] ) ); }
+function screen_of( string $h ): string { return preg_match( '#<h1>(.*?)</h1>#', $h, $m ) ? html_entity_decode( $m[1] ) : ''; }
+function lesson( int $id, string $title = 'Lesson', string $type = 'lesson' ): object { return (object) [ 'ID' => $id, 'post_title' => $title, 'post_type' => $type ]; }
+function programme_family( string $type = 'programme', int $parent = 0 ): int {
+	$GLOBALS['ME'] = $parent ?: parent_account( "p$type" );
+	return db()->add( 'wp_tr_families', [ 'parent_user_id' => $GLOBALS['ME'], 'family_type' => $type, 'package_id' => 1, 'monthly_amount' => '85000.00', 'months_paid' => 1, 'currency' => 'RWF', 'status' => 'active', 'program_start_date' => '2026-10-05', 'program_end_date' => '2027-06-04' ] );
+}
+function bill( int $family, string $status, string $amount = '85000.00', string $due = '2027-01-05', array $o = [] ): int { return db()->add( 'wp_tr_invoices', $o + [ 'family_id' => $family, 'period' => substr( $due, 0, 7 ), 'period_start' => null, 'period_end' => null, 'amount' => $amount, 'currency' => 'RWF', 'status' => $status, 'due_date' => $due, 'issued_at' => '2026-12-01 08:00:00' ] ); }
+$_SERVER['REMOTE_ADDR'] = '203.0.113.9'; $GLOBALS['OPTIONS'] = [];
+define( 'TR_CHILD_PASSWORD_KEY', base64_encode( random_bytes( 32 ) ) );
+
+// ============================================================================
+// 1. Which page, which screen
+// ============================================================================
+$me = start( 2 );
+check( TR_App::is_app() && false !== strpos( TR_App::template( 'theme.php' ), 'templates/app/shell.php' ), 'the dashboard page is the app' );
+$_GET = [ 'tr_pay' => '1' ]; check( 'theme.php' === TR_App::template( 'theme.php' ), 'the payment page stays in the theme' );
+$GLOBALS['ME'] = 0; check( TR_App::is_app(), 'signed out with a payment address: the app\'s sign-in' ); $GLOBALS['ME'] = $me; $_GET = [ 'tr_pay' => 'x' ]; check( TR_App::is_app(), 'a payment address without a number: the app' ); $_GET = [];
+$GLOBALS['OPTIONS']['dash'] = 0; check( ! TR_App::is_app(), 'no dashboard page chosen: nothing changes' ); $GLOBALS['OPTIONS']['dash'] = 5;
+foreach ( [ 'overview' => 'Overview', 'children' => 'My children', 'payments' => 'Payments', 'profile' => 'My profile', 'help' => 'Help & support' ] as $v => $title ) { $h = app( [ 'tr_view' => $v ] ); check( $title === screen_of( $h ) && 1 === substr_count( $h, 'aria-current="page"' ), "screen: $v" ); }
+check( 'Overview' === screen_of( app() ) && 'Overview' === screen_of( app( [ 'tr_view' => '../../wp-config' ] ) ) && 'Overview' === screen_of( app( [ 'tr_view' => [ 'x' ] ] ) ) && 'Overview' === screen_of( app( [ 'tr_view' => 'access' ] ) ), 'anything unknown: the Overview' );
+$h = app(); $menu = explode( '</nav>', $h )[0];
+check( 5 === substr_count( $menu, '<li>' ) && false === strpos( $h, 'Notifications' ) && false === strpos( $h, 'coming soon' ), 'the menu has the five screens that exist' );
+check( 2 === substr_count( $h, 'tn-parent-logout' ) && 2 === substr_count( $h, 'http://example.test/logout?to=http://example.test/dashboard/' ), 'Log out: in the menu and under the name' );
+check( false !== strpos( $h, 'HEAD' ) && false !== strpos( $h, 'FOOT' ), 'wp_head and wp_footer run' );
+foreach ( [ [], [ 'tr_view' => 'children' ], [ 'tr_view' => 'child', 'tr_kid' => '1' ], [ 'tr_add_child' => 'online' ] ] as $get ) { check( false === strpos( app( $get ), 'tr-camp-reg' ) && false === strpos( app( $get ), 'tr-online-reg' ), 'no class of the registration forms: ' . json_encode( $get ) ); }
+
+// ============================================================================
+// 2. The tiles and the cards
+// ============================================================================
+$t = tiles( app() ); $c = app_cards( app() );
+check( '2 enrolled See my children' === $t['Children'] && '85,000 RWF Pay now' === $t['Still to pay'] && '0 of 2 children can open the course now' === $t['Active courses'], 'two children, one payment open' );
+check( 0 === strpos( substr( $c['Kid1 Test'], 0 ), 'Online (made up) Payment pending' ) && false !== strpos( $c['Kid1 Test'], 'To pay for Kid1 and Kid2: 85,000 RWF Pay now' ) && false !== strpos( $c['Kid2 Test'], "Included in Kid1's payment above." ), 'cards: pending, and one Pay button for both' );
+check( false === strpos( $c['Kid1 Test'], 'Open learner dashboard' ) && false === strpos( $c['Kid1 Test'], 'lesson' ), 'not open: no learner button, no progress' );
+pay( 1 ); $t = tiles( app() ); $c = app_cards( app() );
+check( 'Nothing to pay See payments' === $t['Still to pay'] && '2 of 2 children can open the course now' === $t['Active courses'], 'paid: nothing to pay, both open' );
+check( false !== strpos( $c['Kid2 Test'], 'Payment up to date' ) && false !== strpos( $c['Kid2 Test'], 'View details Open learner dashboard This signs you out and signs Kid2 in.' ), 'paid: badge, buttons and the hint' );
+check( false === strpos( $c['Kid1 Test'], 'lesson' ), 'a course without lessons: no bar, no "0 of 0"' );
+foreach ( db()->t['wp_posts'] as $row ) { if ( (int) $row->post_author === child_id( 1 ) ) { $row->post_status = 'cancel'; } }
+check( '1 of 2 children can open the course now' === tiles( app() )['Active courses'], 'Tutor does not have the child in the course: not counted as open' );
+$GLOBALS['COURSE_STATUS'] = 'draft'; check( ! isset( tiles( app() )['Active courses'] ), 'the course is not published: no tile, not a 0' ); $GLOBALS['COURSE_STATUS'] = 'publish';
+db()->t['wp_tr_programs'][1]->tutor_course_id = null; check( ! isset( tiles( app() )['Active courses'] ), 'no course chosen: no tile, not a 0' ); db()->t['wp_tr_programs'][1]->tutor_course_id = 9;
+
+a_minute_later(); $h = app( [], yes( app( [], ask( 'Newkid' ) ), 'Newkid' ) );
+check( 'My children' === screen_of( $h ) && false !== strpos( $h, 'Newkid Kid has been added' ) && false !== strpos( $h, 'class="tr-app-form" id="tr-add-child"' ), 'add a child: the whole flow, on My children, with the app\'s own form classes' );
+$h = app(); $t = tiles( $h ); check( '3 enrolled See my children' === $t['Children'] && '35,000 RWF Pay now' === $t['Still to pay'] && '1 of 3 children can open the course now' === $t['Active courses'], 'the new child: counted, to pay, not open' );
+$h = app( [], ask( 'tr-camp-reg__x', [ 'child_last_name' => '' ] ) ); check( false !== strpos( $h, 'value="tr-camp-reg__x"' ), 'what the parent typed is never changed by the class names' );
+$id = bill( 1, 'pending', '10000.00' ); $t = tiles( app() ); check( '45,000 RWF See payments' === $t['Still to pay'], 'two payments open: the sum, and See payments' );
+db()->t['wp_tr_invoices'][ $id ]->currency = 'USD'; check( 'See payments' === tiles( app() )['Still to pay'], 'two currencies: no sum' ); unset( db()->t['wp_tr_invoices'][ $id ] );
+db()->t['wp_tr_students'][3]->status = 'withdrawn'; $t = tiles( app() ); $c = app_cards( app() ); check( '2 enrolled See my children' === $t['Children'] && '35,000 RWF Pay now' === $t['Still to pay'] && false !== strpos( $c['Newkid Kid'], 'Paused' ), 'a withdrawn child: not counted, Paused, the open payment stays' );
+
+start( 1 ); $GLOBALS['OPTIONS'][ TR_Online::FAILURES_OPTION ] = [ 1 => [ 'time' => 'x', 'message' => 'made up' ] ]; db()->t['wp_tr_invoices'][1]->status = 'paid';
+check( false !== strpos( app_cards( app() )['Kid1 Test'], 'We are fixing this' ) && '0 of 1 child can open the course now' === tiles( app() )['Active courses'] && false !== strpos( app( [ 'tr_view' => 'child', 'tr_kid' => '1' ] ), 'Tangnest has been told and will fix it' ), 'opening failed: said so, and not counted as open' );
+start( 1 ); db()->t['wp_tr_invoices'][1]->status = 'waived'; check( false !== strpos( app_cards( app() )['Kid1 Test'], 'Not open yet' ) && 'Nothing to pay See payments' === tiles( app() )['Still to pay'], 'fee dropped, course not opened yet' );
+site( [ 'trial_days' => 8 ] ); new TR_Child_Passwords(); family( 1, true ); $h = app();
+check( false !== strpos( app_cards( $h )['Kid1 Test'], 'Trial until 19 December' ) && false !== strpos( words( $h ), 'Free trial until 19 December. Pay 47,500 RWF before then to keep the course.' ) && '1 of 1 child can open the course now' === tiles( $h )['Active courses'], 'trial: badge, sentence, open' );
+db()->t['wp_tr_families'][1]->trial_ends_at = '2026-12-10 23:59:59'; check( false !== strpos( app_cards( app() )['Kid1 Test'], 'Trial is over' ), 'trial over' );
+db()->t['wp_tr_families'][1]->trial_status = 'suspended'; check( false !== strpos( app_cards( app() )['Kid1 Test'], 'Paused' ) && false !== strpos( app(), 'Pay 47,500 RWF to open the course again' ), 'trial suspended' );
+$s = db()->t['wp_tr_students'][1]; foreach ( [ '2017-12-12' => '8 years old', '2017-12-11' => '9 years old', '2025-12-11' => '1 year old', '0000-00-00' => '', '2030-01-01' => '', '' => '' ] as $born => $age ) { $s->date_of_birth = $born; check( $age === TR_App_Data::age( $s ), "age: '$born' is '$age'" ); }
+
+// ============================================================================
+// 3. Lessons, one child's screen, passwords
+// ============================================================================
+$me = start( 2 ); pay( 1 ); $kid = child_id(); $T = $GLOBALS['TUTOR'];
+$T->contents[9] = [ lesson( 21, 'Meet <b>your</b> robot' ), lesson( 22, 'Sensors' ), lesson( 23, 'Quiz 1', 'tutor_quiz' ), lesson( 24, 'Home work', 'tutor_assignments' ), lesson( 25, 'Live', 'tutor_zoom_meeting' ), lesson( 26, 'Motors' ) ];
+$T->done[ $kid ] = [ 21 => '1765400000', 23 => '1', 24 => '1', 25 => '1', 999 => '1' ];
+$c = app_cards( app() ); check( false !== strpos( $c['Kid1 Test'], '1 of 3 lessons completed' ) && false !== strpos( $c['Kid2 Test'], '0 of 3 lessons completed' ) && false !== strpos( app(), 'width:33%' ), 'only lessons count: no quiz, assignment, live class or lesson that is not in the course' );
+$h = app( [ 'tr_view' => 'child', 'tr_kid' => '1' ] ); $w = words( main_of( $h ) );
+check( 'Kid1 Test' === screen_of( $h ) && false !== strpos( $w, 'Lessons ✓ Meet your robot Completed Sensors Not yet Motors Not yet' ) && false === strpos( $w, 'Quiz 1' ), 'child\'s screen: the lessons in order, with ticks' );
+check( false !== strpos( $w, 'Paid. Course: ' ) && false === strpos( $w, 'Paid together' ) && false === strpos( $w, 'above' ), 'child\'s screen: points to nothing that is not there' );
+$pw = $GLOBALS['PASSWORDS'][ $kid ]; $pw2 = $GLOBALS['PASSWORDS'][ child_id( 1 ) ];
+check( false !== strpos( $w, "Password $pw " ) && false === strpos( $h, $pw2 ), 'child\'s screen: the password in plain sight, and not a brother\'s or sister\'s' );
+$h = app(); $w = words( main_of( $h ) ); check( false !== strpos( $w, "Password $pw " ) && false !== strpos( $w, "Password $pw2 " ) && false === strpos( $h, 'type="password"' ), 'Overview: the passwords in plain sight, no eye' );
+check( false === strpos( words( app( [ 'tr_view' => 'children' ] ) ), $pw ), 'My children: the cards only' );
+$ids = []; preg_match_all( '/ id="([^"]+)"/', $h, $m ); check( count( $m[1] ) === count( array_unique( $m[1] ) ), 'no id twice on the Overview' );
+check( 'http://example.test/dashboard/#tr-child-1' === press_reset( 1 ), 'a new password from the old page: back to the card' );
+foreach ( [ 'overview' => 'http://example.test/dashboard/#tr-access-1', 'child' => 'http://example.test/dashboard/?tr_view=child&tr_kid=1', 'http://evil.test' => 'http://example.test/dashboard/#tr-child-1' ] as $back => $to ) {
+	$_POST = [ 'tr_online_reset_student' => '1', 'tr_online_reset_nonce' => 'good', 'tr_app_back' => $back ]; $_SERVER['REQUEST_METHOD'] = 'POST'; $got = '';
+	try { TR_Online::maybe_handle_password_reset(); } catch ( DieCalled $e ) { $got = $e->getMessage(); } $_POST = [];
+	check( $to === $got, "a new password from '$back': back to where it was pressed" );
+}
+$T->done[ $kid ] = []; db()->t['wp_tr_students'][1]->status = 'withdrawn'; check( false === strpos( app_cards( app() )['Kid1 Test'], 'lesson' ), 'stopped and nothing done: no bar' );
+$T->done[ $kid ] = [ 21 => '1' ]; check( false !== strpos( app_cards( app() )['Kid1 Test'], '1 of 3 lessons completed' ), 'stopped, but something was done: it stays' );
+
+// ============================================================================
+// 4. Only one's own
+// ============================================================================
+$mine = start( 1 ); pay( 1 ); $pw = $GLOBALS['PASSWORDS'][ child_id() ]; $token = TR_Child_Links::url_for( get_userdata( child_id() ) );
+$other = family( 1 ); pay( 2 );
+foreach ( [ [], [ 'tr_view' => 'children' ], [ 'tr_view' => 'payments' ], [ 'tr_view' => 'child', 'tr_kid' => '1' ], [ 'tr_view' => 'child', 'tr_kid' => '1 OR 1=1' ], [ 'tr_view' => 'profile' ], [ 'tr_view' => 'help' ] ] as $get ) { $h = app( $get ); check( false === strpos( $h, $pw ) && false === strpos( $h, $token ) && false === strpos( $h, 'tr_pay=1"' ) && false === strpos( $h, get_userdata( $mine )->user_email ), 'nothing of the first family for the second parent: ' . json_encode( $get ) ); }
+check( 'My children' === screen_of( app( [ 'tr_view' => 'child', 'tr_kid' => '1' ] ) ) && 'My children' === screen_of( app( [ 'tr_view' => 'child' ] ) ) && 'My children' === screen_of( app( [ 'tr_view' => 'child', 'tr_kid' => [ '2' ] ] ) ) && 'Kid1 Test' === screen_of( app( [ 'tr_view' => 'child', 'tr_kid' => '2' ] ) ), 'another family\'s child: just My children' );
+$GLOBALS['ME'] = 0; foreach ( [ [], [ 'tr_view' => 'child', 'tr_kid' => '1' ], [ 'tr_view' => 'payments' ], [ 'tr_view' => 'profile' ] ] as $get ) { $h = app( $get ); check( false !== strpos( $h, 'LOGIN FORM' ) && false === strpos( $h, 'Kid1' ) && false === strpos( $h, '<nav' ) && false === strpos( $h, 'tn-parent-logout' ), 'signed out: the sign-in form only: ' . json_encode( $get ) ); }
+$GLOBALS['ME'] = child_id(); $h = app( [ 'tr_view' => 'profile' ] ); check( 0 === strpos( words( main_of( $h ) ), 'You are signed in as Kid1. Sign in as parent' ) && false === strpos( $h, '<nav' ) && false === strpos( $h, $pw ), 'a child on this page: only "Sign in as parent"' );
+$GLOBALS['ME'] = parent_account( 'nobody' ); $h = app(); check( false !== strpos( $h, 'could not find a Tangnest Robotics family' ) || false !== strpos( $h, 'There are no children on your account yet.' ), 'signed in without a family: a sentence, no tiles' ); check( [] === tiles( $h ), 'and no numbers' );
+
+// ============================================================================
+// 5. Payments
+// ============================================================================
+start( 1 ); $row = static fn() => words( explode( 'tr-app__rows', app( [ 'tr_view' => 'payments' ] ) )[1] ?? '' );
+check( 1 === preg_match( '/Kid1 Online \(made up\) · 11 December 2026 47,500 RWF Pay now/', $row() ), 'to pay: child, course, date, amount, button' );
+$i = db()->t['wp_tr_invoices'][1]; $i->status = 'paid'; $i->paid_at = '2026-12-12 10:00:00'; $i->payment_method = 'irembopay'; check( false !== strpos( $row(), 'Paid on 12 December 2026, online' ), 'paid online: the receipt line' );
+$i->payment_method = 'cash'; check( false !== strpos( $row(), 'Paid on 12 December 2026, in cash' ), 'paid in cash' ); $i->payment_method = 'bank_transfer'; check( false !== strpos( $row(), ', bank transfer' ), 'another way' );
+$i->payment_method = null; $i->paid_at = null; check( 1 === preg_match( '/47,500 RWF Paid FOOT|47,500 RWF Paid\s*$/', trim( explode( '</main>', $row() )[0] ) ) || false !== strpos( $row(), '47,500 RWF Paid' ) && false === strpos( $row(), 'Paid on' ), 'date and way not known: only "Paid"' );
+$i->status = 'waived'; check( false !== strpos( $row(), 'No payment needed' ), 'fee dropped' ); $i->status = 'cancelled'; check( false !== strpos( $row(), 'Cancelled' ), 'cancelled' );
+check( '1,234.50 RWF' === TR_App_Data::amount( 1234.5, 'RWF' ) && '1,234 RWF' === TR_App_Data::amount( 1234.0, 'RWF' ), 'amounts: cents only when there are any' );
+
+// ============================================================================
+// 6. Programme and camp families
+// ============================================================================
+site(); $f = programme_family(); foreach ( [ 'Jean', 'Kelly' ] as $n ) { db()->add( 'wp_tr_students', [ 'family_id' => $f, 'first_name' => $n, 'last_name' => 'Prog', 'status' => 'active', 'date_of_birth' => null ] ); }
+bill( $f, 'paid', '85000.00', '2026-11-05', [ 'paid_at' => '2026-11-04 08:00:00', 'payment_method' => 'cash' ] ); bill( $f, 'pending' ); bill( $f, 'overdue', '85000.00', '2026-12-05' );
+$h = app(); $t = tiles( $h ); check( '2 enrolled See my children' === $t['Children'] && '170,000 RWF See payments' === $t['Amount due'] && ! isset( $t['Active courses'] ) && ! isset( $t['Still to pay'] ), 'programme: the tiles, no course tile' );
+check( false !== strpos( words( $h ), 'Jean Prog Online (made up) Month 2 of' ) && false === strpos( $h, 'Child account access' ) && false === strpos( $h, 'View details' ) && false === strpos( $h, 'lessons' ), 'programme: today\'s cards; no child accounts, no lessons' );
+/** The same words and links as the page before 0.16.0. */
+$same = static function () use ( $f ): bool {
+	$old = dashboard(); $kids = app( [ 'tr_view' => 'children' ] ); $money = app( [ 'tr_view' => 'payments' ] );
+	preg_match_all( '#<(?:p|h3|span|a) class="(?:tr-dashboard__(?!notice|footer|add-child)|tr-badge|tr-payment-button)[^>]*>[^<]*#', $old, $m ); $missing = array_filter( array_diff( $m[0], [] ), static fn( $x ) => false === strpos( $kids . $money, $x ) );
+	return count( $m[0] ) >= 4 && [] === $missing;
+};
+check( $same(), 'programme: every line, amount, status and button of the old page is there' );
+db()->t['wp_tr_invoices'][2]->status = 'paid'; db()->t['wp_tr_invoices'][3]->status = 'paid'; check( 'Nothing to pay See payments' === tiles( app() )['Amount due'] && $same(), 'programme: up to date' );
+$online = $GLOBALS['ME']; site(); $f = programme_family( 'camp' ); db()->add( 'wp_tr_students', [ 'family_id' => $f, 'first_name' => 'Lea', 'last_name' => 'Camp', 'status' => 'active', 'date_of_birth' => '2017-02-02' ] );
+check( false !== strpos( app( [ 'tr_view' => 'payments' ] ), 'No invoice yet. Please contact Tangnest.' ), 'camp without an invoice' );
+bill( $f, 'pending', '47500.00' ); check( '47,500 RWF Pay now' === tiles( app() )['Amount due'] && $same(), 'camp: to pay, and every line of the old page' );
+db()->t['wp_tr_invoices'][1]->status = 'paid'; check( 'Nothing to pay See payments' === tiles( app() )['Amount due'] && $same(), 'camp: paid' );
+db()->t['wp_tr_invoices'][1]->status = 'cancelled'; check( 'Nothing to pay See payments' === tiles( app() )['Amount due'], 'camp: cancelled is not to pay' );
+$me = start( 1 ); $f = programme_family( 'programme', $me ); db()->add( 'wp_tr_students', [ 'family_id' => $f, 'first_name' => 'Jean', 'last_name' => 'Prog', 'status' => 'active', 'date_of_birth' => null ] ); bill( $f, 'pending' );
+$h = app(); $t = tiles( $h ); check( '2 enrolled See my children' === $t['Children'] && '132,500 RWF See payments' === $t['Still to pay'] && '0 of 1 child can open the course now' === $t['Active courses'] && false !== strpos( $h, '>Online course</h2>' ) && false !== strpos( $h, '>Robotics programme</h2>' ), 'both kinds: one sum, one count, two headings' );
+
+// ============================================================================
+// 7. The password email, Help
+// ============================================================================
+function ask_email( string $nonce = 'good' ): string { $_POST = [ TR_App::PASSWORD_ACTION => '1', 'tr_app_password_nonce' => $nonce ]; $_SERVER['REQUEST_METHOD'] = 'POST'; $to = ''; try { TR_App::maybe_send_password_email(); } catch ( DieCalled $e ) { $to = $e->getMessage(); } $_POST = []; return (string) strrchr( $to, '=' ); }
+$me = start( 1 ); $u = get_userdata( $me ); $GLOBALS['PASSWORD_MAILS'] = []; $before = $GLOBALS['PASSWORDS'];
+check( '' === ask_email( 'bad' ) && [] === $GLOBALS['PASSWORD_MAILS'], 'password email: not without the form\'s own key' );
+check( '=pw_sent' === ask_email() && [ $u->user_login ] === $GLOBALS['PASSWORD_MAILS'] && $before === $GLOBALS['PASSWORDS'], 'password email: sent to the account; nothing is changed' );
+check( '=pw_wait' === ask_email() && 1 === count( $GLOBALS['PASSWORD_MAILS'] ), 'password email: not again within 5 minutes' );
+check( false !== strpos( app( [ 'tr_view' => 'profile', 'tr_note' => 'pw_sent' ] ), 'We sent an email to ' . $u->user_email ) && false === strpos( app( [ 'tr_note' => '<b>x' ] ), '<b>x' ), 'password email: the answer on the page' );
+$GLOBALS['TRANSIENTS'] = []; $GLOBALS['MAIL_FAILS'] = new WP_Error( 'x' ); check( '=pw_fail' === ask_email() && [] === $GLOBALS['TRANSIENTS'], 'password email: failed, may be tried again' ); $GLOBALS['MAIL_FAILS'] = true; $GLOBALS['PASSWORD_MAILS'] = [];
+$GLOBALS['ME'] = child_id(); check( '=pw_fail' === ask_email() && [] === $GLOBALS['PASSWORD_MAILS'], 'password email: never for a child\'s account' ); $GLOBALS['ME'] = 0; check( '' === ask_email() && [] === $GLOBALS['PASSWORD_MAILS'], 'password email: never signed out' ); $GLOBALS['ME'] = $me;
+$h = app( [ 'tr_view' => 'profile' ] ); check( false !== strpos( $h, $u->user_email ) && false !== strpos( $h, get_user_meta( $me, 'phone_number' ) ) && 0 === preg_match( '/<input(?![^>]*type="hidden")/', $h ), 'profile: email and phone, nothing to type in' );
+$h = app( [ 'tr_view' => 'help' ] ); check( false === strpos( $h, 'Contact Tangnest<' ) && false === strpos( $h, 'wa.me' ) && false === strpos( $h, 'tel:' ) && false === strpos( $h, 'mailto:' ), 'help: nothing entered, no lines' );
+$GLOBALS['OPTIONS'][ TR_App_Data::CONTACT_OPTION ] = [ 'whatsapp' => '+250788000111' ]; $h = app( [ 'tr_view' => 'help' ] ); check( false !== strpos( $h, 'https://wa.me/250788000111' ) && false === strpos( $h, 'tel:' ) && false === strpos( $h, 'mailto:' ), 'help: only what was entered' );
+$GLOBALS['OPTIONS'][ TR_App_Data::CONTACT_OPTION ] = [ 'phone' => '+250 788 000 222', 'email' => 'help@example.test' ]; $h = app( [ 'tr_view' => 'help' ] ); check( false !== strpos( $h, 'tel:+250788000222' ) && false !== strpos( $h, 'mailto:help@example.test' ) && false === strpos( $h, 'wa.me' ), 'help: phone and email' );
+
+echo "\n" . ( $failures ? "{$failures} failure(s), {$passes} passed.\n" : "All {$passes} tests passed.\n" );
+exit( $failures ? 1 : 0 );

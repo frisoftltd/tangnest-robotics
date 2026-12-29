@@ -1,0 +1,181 @@
+/*
+ * The parent app -- v0.16.0. Every rule is under .tr-app and nothing comes from
+ * the theme. Mobile first; the menu is a bottom bar below 1024px and a column
+ * from there. Colours: change them here only.
+ */
+@font-face { font-family: "TR Inter"; src: url("../fonts/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+
+body.tr-app-page { margin: 0; padding: 0; background: #eef6fb; }
+.tr-app {
+	--navy: #132241; --teal: #0b6f7c; --turquoise: #06d5d9; --yellow: #ffd166; --page: #eef6fb; --text: #20364f; --muted: #52677d; --line: #d5e4eb;
+	min-height: 100vh; background: var(--page); color: var(--text); text-align: left;
+	font: 400 16px/1.5 "TR Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; overflow-wrap: break-word;
+}
+.tr-app *, .tr-app *::before, .tr-app *::after { box-sizing: border-box; }
+.tr-app [hidden] { display: none !important; }
+.tr-app h1, .tr-app h2, .tr-app h3 { margin: 0; padding: 0; color: var(--navy); font: 700 18px/1.3 "TR Inter", system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+.tr-app h2 { font-size: 20px; }
+.tr-app p { margin: 0; padding: 0; }
+.tr-app a { color: var(--teal); }
+.tr-app a:focus-visible, .tr-app button:focus-visible, .tr-app summary:focus-visible, .tr-app input:focus-visible, .tr-app select:focus-visible { outline: 3px solid var(--turquoise); outline-offset: 2px; }
+
+/* ------------------------------------------------------------ menu and top */
+.tr-app .tr-app__nav { position: fixed; z-index: 50; right: 0; bottom: 0; left: 0; padding-bottom: env(safe-area-inset-bottom); background: var(--navy); }
+.tr-app .tr-app__nav ul { display: flex; margin: 0; padding: 0; list-style: none; }
+.tr-app .tr-app__nav li { flex: 1 1 0; min-width: 0; margin: 0; padding: 0; }
+.tr-app .tr-app__nav li a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 62px; border-top: 3px solid transparent; color: #e2effe; font-size: 12px; font-weight: 600; line-height: 1.2; text-decoration: none; }
+.tr-app .tr-app__nav svg { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tr-app .tr-app__nav a.is-here { border-color: var(--turquoise); color: var(--turquoise); }
+.tr-app .tr-app__brand, .tr-app .tr-app__logout { display: none; }
+.tr-app .tr-app__top { position: sticky; z-index: 40; top: var(--wp-admin--admin-bar--height, 0); display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; padding: 8px 16px; background: #fff; border-bottom: 1px solid var(--line); }
+.tr-app .tr-app__top h1 { min-width: 0; font-size: 20px; }
+.tr-app .tr-app__user { position: relative; flex: none; }
+.tr-app .tr-app__user summary { display: flex; align-items: center; gap: 8px; min-height: 48px; font-weight: 600; list-style: none; cursor: pointer; }
+.tr-app .tr-app__user summary::-webkit-details-marker { display: none; }
+.tr-app .tr-app__user summary::after { width: 8px; height: 8px; margin: -4px 2px 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); content: ""; }
+.tr-app .tr-app__user-name { overflow: hidden; max-width: 110px; text-overflow: ellipsis; white-space: nowrap; }
+.tr-app .tr-app__initial { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; background: var(--yellow); color: var(--navy); font-weight: 700; }
+.tr-app .tr-app__user div { position: absolute; top: 100%; right: 0; min-width: 190px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 8px 24px rgba(19, 34, 65, .16); }
+.tr-app .tr-app__user div a { display: flex; align-items: center; min-height: 48px; padding: 0 12px; border-radius: 8px; color: var(--text); font-weight: 600; text-decoration: none; }
+.tr-app .tr-app__user div a:hover { background: var(--page); }
+.tr-app .tr-app__main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 1120px; margin: 0 auto; padding: 16px 16px 96px; }
+
+/* ---------------------------------------------------------------- building blocks */
+.tr-app .tr-app__panel, .tr-app .tr-app__card, .tr-app .tr-app__tile, .tr-app .tr-app__row, .tr-app .tr-app-form, .tr-app .tr-dashboard__card, .tr-app .tr-dashboard__due-card, .tr-app .tr-dashboard__invoice-row { padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.tr-app .tr-app__panel, .tr-app .tr-app__card, .tr-app .tr-app__tile, .tr-app .tr-app__access { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+.tr-app .tr-app__cards, .tr-app .tr-app__panels, .tr-app .tr-app__tiles, .tr-app .tr-dashboard__cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.tr-app .tr-app__section, .tr-app .tr-dashboard__section-title { margin-top: 8px; font-size: 18px; }
+.tr-app .tr-app__small, .tr-app .tr-dashboard__hint, .tr-app .tr-dashboard__due-sub, .tr-app .tr-dashboard__progress-label, .tr-app .tr-dashboard__invoice-range, .tr-app .tr-dashboard__invoice-meta { color: var(--muted); font-size: 14px; font-weight: 400; }
+.tr-app .tr-app__btn, .tr-app .tr-payment-button, .tr-app .tr-dashboard__button, .tr-app .tr-app__login input[type="submit"], .tr-app .tr-app-form__submit {
+	display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; margin: 0; padding: 10px 18px; border: 2px solid var(--teal); border-radius: 12px; background: var(--teal); box-shadow: none; color: #fff;
+	font: 600 16px/1.25 "TR Inter", system-ui, sans-serif; letter-spacing: 0; text-align: center; text-decoration: none; text-transform: none; cursor: pointer;
+}
+.tr-app .tr-app__btn:hover, .tr-app .tr-payment-button:hover, .tr-app .tr-dashboard__button:hover, .tr-app .tr-app__login input[type="submit"]:hover, .tr-app .tr-app-form__submit:hover { border-color: #095a65; background: #095a65; }
+.tr-app .tr-app__btn--second, .tr-app .tr-app-form__add { border: 2px solid var(--teal); background: #fff; color: var(--teal); }
+.tr-app .tr-app__btn--second:hover { border-color: var(--teal); background: var(--page); }
+.tr-app .tr-app__text-btn { display: block; width: 100%; min-height: 48px; margin: 0; padding: 0 8px; border: 0; background: none; box-shadow: none; color: var(--teal); font: 600 15px/1.3 "TR Inter", system-ui, sans-serif; text-decoration: underline; cursor: pointer; }
+.tr-app .tr-app__link { display: inline-flex; align-items: center; min-height: 48px; font-weight: 600; overflow-wrap: anywhere; }
+.tr-app form { margin: 0; }
+.tr-app .tr-app__badge, .tr-app .tr-dashboard__status, .tr-app .tr-badge { display: inline-block; padding: 4px 12px; border-radius: 99px; background: #e8edf3; color: #3f4f63; font-size: 14px; font-weight: 600; line-height: 1.4; }
+.tr-app .tr-app__badge--ok, .tr-app .tr-dashboard__status--active, .tr-app .tr-badge--paid, .tr-app .tr-badge--waived { background: #dff5e6; color: #146534; }
+.tr-app .tr-app__badge--pay, .tr-app .tr-badge--pending { background: #fff1c9; color: #6b4e00; }
+.tr-app .tr-app__badge--trial { background: #ddf7f8; color: #0a5964; }
+.tr-app .tr-app__badge--paused, .tr-app .tr-badge--overdue { background: #fde5e3; color: #9b2119; }
+.tr-app .tr-app__notice, .tr-app .tr-dashboard__notice, .tr-app .tr-app-form__notice { padding: 14px 16px; border: 1px solid var(--line); border-left: 4px solid var(--turquoise); border-radius: 12px; background: #fff; }
+.tr-app .tr-app__notice--bad, .tr-app .tr-dashboard__notice--dead, .tr-app .tr-app-form__notice--error { border-left-color: #b3261e; }
+.tr-app .tr-app__empty, .tr-app .tr-dashboard__empty { padding: 20px; border: 1px dashed #b7cdd8; border-radius: 16px; background: #fff; }
+.tr-app .tr-dashboard__empty .tr-dashboard__button { margin-top: 14px; }
+.tr-app .tr-app__pair { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+.tr-app .tr-app__pair > span { min-width: 5.5em; color: var(--muted); }
+.tr-app .tr-app__pair > strong { color: var(--navy); overflow-wrap: anywhere; user-select: all; }
+.tr-app .tr-app__access .tr-app__pair > strong { font-size: 19px; }
+.tr-app .tr-app__access { gap: 8px; }
+.tr-app .tr-dashboard__login-both { white-space: pre-line; overflow-wrap: anywhere; }
+
+/* ---------------------------------------------------------------- overview */
+.tr-app .tr-app__welcome { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px; border-radius: 20px; background: var(--navy); color: #e2effe; }
+.tr-app .tr-app__welcome h2 { margin-bottom: 4px; color: #fff; font-size: 22px; }
+.tr-app .tr-app__robot { flex: none; width: 92px; height: auto; }
+.tr-app .tr-app__tile { gap: 6px; }
+.tr-app .tr-app__tile h3 { color: var(--muted); font-size: 15px; font-weight: 600; }
+.tr-app .tr-app__tile--due { border-top: 4px solid var(--yellow); }
+.tr-app .tr-app__figure { color: var(--navy); font-size: 24px; font-weight: 700; line-height: 1.25; }
+.tr-app .tr-app__card-head { display: flex; align-items: center; gap: 14px; }
+.tr-app .tr-app__card-head > div { min-width: 0; }
+.tr-app .tr-app__avatar { display: flex; flex: none; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 50%; background: var(--teal); color: #fff; font-size: 22px; font-weight: 700; object-fit: cover; }
+.tr-app .tr-app__avatar--1 { background: #6a4bb5; }
+.tr-app .tr-app__avatar--2 { background: #b3472f; }
+.tr-app .tr-app__avatar--3 { background: #2b62b8; }
+.tr-app .tr-app__avatar--4 { background: #a8326b; }
+.tr-app .tr-app__avatar--5 { background: #3c7429; }
+.tr-app .tr-app__progress { display: grid; gap: 6px; }
+.tr-app .tr-app__bar, .tr-app .tr-dashboard__progress-bar { overflow: hidden; height: 10px; border-radius: 99px; background: #dce9f0; }
+.tr-app .tr-app__bar span, .tr-app .tr-dashboard__progress-fill { display: block; height: 100%; border-radius: 99px; background: var(--turquoise); }
+.tr-app .tr-app__actions { display: grid; gap: 10px; }
+.tr-app .tr-dashboard__money--due { display: grid; gap: 10px; padding: 14px; border: 1px solid #f3dfa4; border-radius: 12px; background: #fff9e8; }
+.tr-app .tr-dashboard__money--paid { color: #146534; font-weight: 600; }
+.tr-app .tr-dashboard__add-child { display: flex; align-items: center; justify-content: center; min-height: 72px; padding: 16px; border: 2px dashed var(--teal); border-radius: 16px; background: #fff; font-weight: 600; text-decoration: none; }
+.tr-app .tr-app__pick { display: grid; gap: 6px; }
+
+/* ------------------------------------------------------ one child, payments */
+.tr-app .tr-app__lessons { margin: 0; padding: 0; list-style: none; }
+.tr-app .tr-app__lessons li { display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0; padding: 8px 0; border-top: 1px solid var(--line); }
+.tr-app .tr-app__lessons li > span:nth-child(2) { flex: 1; min-width: 0; }
+.tr-app .tr-app__lessons li > .tr-app__small { flex: none; }
+.tr-app .tr-app__tick { display: flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border: 2px solid #b7cdd8; border-radius: 50%; font-size: 15px; font-weight: 700; }
+.tr-app .is-done .tr-app__tick { border-color: var(--teal); background: var(--teal); color: #fff; }
+.tr-app .tr-app__rows { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.tr-app .tr-app__row { display: grid; gap: 10px; margin: 0; }
+.tr-app .tr-app__sum, .tr-app .tr-dashboard__invoice-amount { color: var(--navy); font-size: 18px; font-weight: 700; }
+
+/* A programme or camp family: the same blocks as before 0.16.0, in the app's look. */
+.tr-app .tr-dashboard__card { display: grid; gap: 10px; }
+.tr-app .tr-dashboard__card--inactive { opacity: .75; }
+.tr-app .tr-dashboard__status { justify-self: start; }
+.tr-app .tr-dashboard__due-card { display: grid; gap: 8px; border-left: 5px solid var(--turquoise); }
+.tr-app .tr-dashboard__due-card--due { border-left-color: var(--yellow); }
+.tr-app .tr-dashboard__due-card--overdue { border-left-color: #b3261e; }
+.tr-app .tr-dashboard__due-amount { color: var(--navy); font-size: 22px; font-weight: 700; line-height: 1.3; }
+.tr-app .tr-dashboard__invoice-list { display: grid; gap: 10px; }
+.tr-app .tr-dashboard__invoice-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.tr-app .tr-dashboard__invoice-period-group { display: grid; flex: 1 1 130px; }
+.tr-app .tr-dashboard__invoice-period { font-weight: 600; }
+
+/* ---------------------------------------------------------- forms and sign-in */
+.tr-app .tr-app-form { scroll-margin-top: 80px; }
+.tr-app .tr-app-form__header { margin: 0 0 20px; }
+.tr-app .tr-app-form__lead { margin-top: 6px; color: var(--muted); }
+.tr-app .tr-app-form__notice { margin: 0 0 20px; }
+.tr-app .tr-app-form__notice p + p { margin-top: 8px; }
+.tr-app .tr-app-form fieldset { min-width: 0; margin: 0 0 22px; padding: 0; border: 0; }
+.tr-app .tr-app-form legend { margin: 0 0 12px; padding: 0; color: var(--navy); font-size: 17px; font-weight: 700; }
+.tr-app .tr-app-form fieldset p { margin: 0 0 14px; }
+.tr-app label { display: block; margin: 0 0 6px; color: var(--navy); font-size: 15px; font-weight: 600; }
+.tr-app input[type="text"], .tr-app input[type="email"], .tr-app input[type="tel"], .tr-app input[type="password"], .tr-app select { display: block; width: 100%; min-height: 48px; margin: 0; padding: 0 12px; border: 1px solid #9fb6c4; border-radius: 10px; background-color: #fff; box-shadow: none; color: var(--text); font: 400 16px/1.4 "TR Inter", system-ui, sans-serif; }
+.tr-app input[aria-invalid="true"], .tr-app select[aria-invalid="true"] { border-color: #b3261e; }
+.tr-app .tr-app-form__error { margin-top: 6px; color: #9b2119; font-size: 14px; font-weight: 600; }
+.tr-app .tr-app-form__consent { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; align-items: start; }
+.tr-app .tr-app-form__consent label { margin: 0; padding: 10px 0; font-weight: 400; }
+.tr-app input[type="checkbox"] { width: 24px; height: 24px; margin: 10px 0 0; accent-color: var(--teal); }
+.tr-app .tr-app-form__price { padding: 16px; border-radius: 12px; background: var(--page); }
+.tr-app .tr-app-form__price > span { display: block; }
+.tr-app .tr-app-form__price-amount { color: var(--navy); font-size: 24px; font-weight: 700; }
+.tr-app .tr-app-form__add { width: 100%; min-height: 48px; padding: 10px 18px; border-radius: 12px; font: 600 16px/1.25 "TR Inter", system-ui, sans-serif; cursor: pointer; }
+.tr-app .tr-app__login { width: 100%; max-width: 440px; margin: 24px auto 0; }
+.tr-app .tr-app__login form p { margin: 0 0 16px; }
+.tr-app .tr-app__login .login-remember label { display: flex; align-items: center; gap: 10px; min-height: 48px; margin: 0; }
+.tr-app .tr-app__login .login-remember input { margin: 0; }
+.tr-app--plain .tr-app__main { padding-bottom: 32px; }
+
+@media (min-width: 640px) {
+	.tr-app .tr-app__cards, .tr-app .tr-dashboard__cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.tr-app .tr-app__tiles { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); align-items: stretch; }
+	.tr-app .tr-app__row { grid-template-columns: minmax(0, 1fr) auto minmax(150px, auto); align-items: center; gap: 20px; }
+	.tr-app .tr-app__row > :last-child { justify-self: end; width: auto; text-align: right; }
+	.tr-app .tr-dashboard__due-card .tr-payment-button, .tr-app .tr-dashboard__invoice-row .tr-payment-button { width: auto; justify-self: start; }
+	.tr-app .tr-app__user-name { max-width: 220px; }
+	.tr-app .tr-app-form, .tr-app .tr-app__narrow { width: 100%; max-width: 680px; }
+	.tr-app .tr-app-form { padding: 28px; }
+	.tr-app .tr-app-form__row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+	.tr-app .tr-app__robot { width: 130px; }
+}
+@media (min-width: 1024px) {
+	.tr-app { display: grid; grid-template-columns: 240px minmax(0, 1fr); }
+	.tr-app--plain { grid-template-columns: minmax(0, 1fr); }
+	.tr-app .tr-app__nav { position: sticky; top: var(--wp-admin--admin-bar--height, 0); right: auto; bottom: auto; left: auto; display: flex; flex-direction: column; height: calc(100vh - var(--wp-admin--admin-bar--height, 0px)); padding: 24px 14px; overflow-y: auto; }
+	.tr-app .tr-app__brand { display: block; margin: 0 0 26px; padding: 0 14px; color: #fff; font-size: 22px; font-weight: 800; }
+	.tr-app .tr-app__brand span { color: var(--turquoise); }
+	.tr-app .tr-app__nav ul { flex-direction: column; gap: 6px; }
+	.tr-app .tr-app__nav li { flex: none; }
+	.tr-app .tr-app__nav li a { flex-direction: row; justify-content: flex-start; gap: 14px; min-height: 50px; padding: 0 14px; border: 0; border-radius: 12px; font-size: 16px; }
+	.tr-app .tr-app__nav li a:hover { background: rgba(226, 239, 254, .1); }
+	.tr-app .tr-app__nav a.is-here, .tr-app .tr-app__nav a.is-here:hover { background: var(--turquoise); color: var(--navy); }
+	.tr-app .tr-app__logout { display: flex; align-items: center; min-height: 50px; margin-top: auto; padding: 0 14px; border-radius: 12px; color: #e2effe; font-weight: 600; text-decoration: none; }
+	.tr-app .tr-app__logout:hover { background: rgba(226, 239, 254, .1); }
+	.tr-app .tr-app__top { min-height: 76px; padding: 12px 32px; }
+	.tr-app .tr-app__top h1 { font-size: 24px; }
+	.tr-app .tr-app__main { gap: 22px; padding: 28px 32px 48px; }
+	.tr-app .tr-app__panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.tr-app .tr-app__welcome { padding: 26px 34px; }
+	.tr-app .tr-app__welcome h2 { font-size: 28px; }
+}
