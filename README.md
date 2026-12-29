@@ -344,12 +344,12 @@ Every parent dashboard ends its children list with **+ Add another child** (`a.t
 
 The parent dashboard page is a full screen of its own, for online, programme and camp families: menu on the left (at the bottom on phones), name menu at the top. The theme's header, footer and stylesheets and the site's Additional CSS are not printed there, and the page's own text is not shown. Styles of other plugins stay. The payment page stays in the theme.
 
-- **Screens:** Overview, Children (with a page per child), Payments, Profile (read only) and Help. The address is the dashboard page plus `?tr_view=`.
+- **Screens:** Overview, Children (with a page per child), Payments, Profile and Help. The address is the dashboard page plus `?tr_view=`.
 - **Overview:** children enrolled, what is still to pay, active courses, one card per child, login details, parent account. A number that is not known is left out or said in words, never shown as 0.
 - **Lessons:** read from Tutor, never written. Only published lessons of the course count. Without Tutor the progress is left out.
 - **Set a password:** the parent gets the normal WordPress password email, at most once in 5 minutes.
 - **Help:** phone, WhatsApp number and email come from Robotics → Settings → Help for parents. An empty field shows no line.
-- **Log out** links carry the class `tn-parent-logout`.
+- **Log out** links go to the home page (v0.18.1) and carry the class `tn-parent-logout`.
 - **Ways out:** the brand in the menu (on phones: under the name) goes to the website. The sign-in card has "Lost your password?", "Enroll your child" and "Back to the website". After a parent asked for the password email, the card says that it was sent. "Enroll your child" opens the registration page from the settings while online registration is on, else the address given by the filter `tangnest_theme_enroll_url`, else the line is hidden.
 - **Child pictures:** a coloured circle with the first letter, or the picture that was chosen (see below); the filter `tr_child_avatar_url` can give another one.
 - The shortcode on any other page still shows the 0.15.2 view.
@@ -405,7 +405,30 @@ The parent dashboard always shows each child's username and password, with copy 
 - A password changed elsewhere (Tutor profile, WordPress reset) replaces the copy. A copy that no longer opens the account is deleted, never shown.
 - Simple passwords are easy to guess by trying. Limit login attempts on the site.
 
+### The parent changes their own details (v0.18.1)
+
+On My Profile (`TR_Profile`, `includes/class-tr-profile.php`), for a parent with a family who signed in **with a password**. Through an access link the three forms are read only.
+
+- **Phone**: saved at once, same format check as the registration form. Phone numbers are kept in one place, the parent's user meta `phone_number`; the staff screens read it there.
+- **Password**: current password, new one twice, at least 8 characters. The parent stays signed in on this device and is signed out on every other one. An email says that the password was changed.
+- **Email**: a link goes to the new address and works for 24 hours; the old address gets a notice. The address changes when the link is opened, not before. The user meta `tr_email_change` holds the new address, a hash of the token and the end time. "Cancel", or any new password, ends it.
+- 5 tries of the current password per 15 minutes, for the password and email forms together; right ones count too.
+- Every change is a line in the history of each of the parent's families. Children's accounts are not touched.
+
+### Staff actions on the Online screen (v0.18.1)
+
+The welcome email and access-link actions of Families, through the same code (`TR_Admin_Menu::family_send_actions()` and `family_link_actions()`); `tr_return=online` brings staff back to Online. For an unpaid invoice there is also "Send payment reminder", by email (the reminder of the Invoices screen) or WhatsApp. The WhatsApp text has the payment link with a sign-in token, so a parent without a password can pay from it. Both are recorded in the family history; for WhatsApp the plugin knows only that it was opened.
+
 ## Changelog
+
+### v0.18.1
+
+- New: parents change their phone number, password and email address on My Profile (see above).
+- New: Robotics > Online has the welcome email and access-link actions of Families, the Access Link and Message Link columns, and "Send payment reminder" by email or WhatsApp.
+- Changed: every "Log out" in the parent app, and "Sign in as parent", goes to the website's home page.
+- Changed: "Open learner dashboard" opens in a new tab. The parent is still signed out in that browser, and the line below the button says so.
+- Changed: the welcome and access-link messages to online families speak of the course, not of INTYOZA LAB fees. Other families get the same words as before.
+- No database change.
 
 ### v0.18.0
 

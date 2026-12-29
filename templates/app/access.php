@@ -32,8 +32,8 @@ if ( null === $access ) {
 		<a class="tr-app__btn tr-app__btn--second" href="<?php echo esc_url( 'https://wa.me/?text=' . rawurlencode( $access['message'] ) ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Send the link to my child', 'tangnest-robotics' ); ?></a>
 		<?php if ( 'child' === $back ) : ?>
 			<?php TR_Online_Cards::copy_button( __( 'Copy link', 'tangnest-robotics' ), $access['link'], 'tr-app__text-btn' ); ?>
-			<a class="tr-app__btn tr-app__open" href="<?php echo esc_url( $access['link'] ); ?>" rel="nofollow"><?php esc_html_e( 'Open learner dashboard', 'tangnest-robotics' ); ?><?php echo TR_App::icon( 'open' ); // Escaped where it is built. ?></a>
-			<p class="tr-app__small"><?php echo esc_html( sprintf( /* translators: %s: child's first name */ __( 'This signs you out and signs %s in.', 'tangnest-robotics' ), TR_Online_Cards::name( $student ) ) ); ?></p>
+			<a class="tr-app__btn tr-app__open" href="<?php echo esc_url( $access['link'] ); ?>" target="_blank" rel="nofollow noopener"><?php esc_html_e( 'Open learner dashboard', 'tangnest-robotics' ); ?><?php echo TR_App::icon( 'open' ); // Escaped where it is built. ?></a>
+			<p class="tr-app__small"><?php echo esc_html( TR_Online_Cards::open_hint( $student ) ); ?></p>
 		<?php endif; ?>
 	<?php endif; ?>
 	<p class="tr-app__info"><?php echo TR_App::icon( 'lock' ); // Escaped where it is built. ?><span><?php esc_html_e( 'Share login details securely with your child.', 'tangnest-robotics' ); ?></span></p>

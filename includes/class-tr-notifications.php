@@ -69,7 +69,7 @@ class TR_Notifications {
 		$students   = self::get_family_students_for_email( $family_id );
 		$access_url = TR_Message_Tokens::build_url( $message_token );
 
-		$body = self::render_welcome_template( $user, $reset_url, $students, $access_url );
+		$body = self::render_welcome_template( $user, $reset_url, $students, $access_url, self::account_line( TR_Families::get( $family_id ) ) );
 		$sent = self::send(
 			$user->user_email,
 			__( 'Welcome to Tangnest Robotics — set up your account', 'tangnest-robotics' ),
@@ -113,6 +113,19 @@ class TR_Notifications {
 		return self::send_welcome_email( $user, $family_id );
 	}
 
+	/** What the parent account is for, in the welcome and access-link messages. An online family has no INTYOZA LAB fees (v0.18.1). */
+	public static function account_line( ?object $family, bool $no_password = false ): string {
+		if ( null !== $family && TR_Families::is_online( $family ) ) {
+			return $no_password
+				? __( 'This is your Tangnest Robotics parent account. From here, you can follow your children’s course and pay for it — no password needed.', 'tangnest-robotics' )
+				: __( 'This is your Tangnest Robotics parent account. From here, you can follow your children’s course and pay for it.', 'tangnest-robotics' );
+		}
+
+		return $no_password
+			? __( 'This is your Tangnest Robotics parent account. From here, you’ll be able to manage and pay your child’s INTYOZA LAB access fees — no password needed.', 'tangnest-robotics' )
+			: __( 'This is your Tangnest Robotics parent account. From here, you’ll be able to manage and pay your child’s INTYOZA LAB access fees.', 'tangnest-robotics' );
+	}
+
 	/**
 	 * Every child shares the same package now (v0.8.0), so this is looked
 	 * up once for the family rather than per child via an enrollment row.
@@ -135,7 +148,7 @@ class TR_Notifications {
 		return $rows;
 	}
 
-	private static function render_welcome_template( WP_User $user, string $reset_url, array $students, string $access_url ): string {
+	private static function render_welcome_template( WP_User $user, string $reset_url, array $students, string $access_url, string $account_line ): string {
 		ob_start();
 		include TANGNEST_ROBOTICS_PLUGIN_DIR . 'templates/emails/welcome.php';
 		return ob_get_clean();
@@ -154,7 +167,7 @@ class TR_Notifications {
 		}
 
 		$access_url = TR_Access_Tokens::get_or_generate_url( $family_id );
-		$body       = self::render_access_link_template( $user, $access_url );
+		$body       = self::render_access_link_template( $user, $access_url, self::account_line( TR_Families::get( $family_id ), true ) );
 
 		return self::send(
 			$user->user_email,
@@ -163,7 +176,7 @@ class TR_Notifications {
 		);
 	}
 
-	private static function render_access_link_template( WP_User $user, string $access_url ): string {
+	private static function render_access_link_template( WP_User $user, string $access_url, string $account_line ): string {
 		ob_start();
 		include TANGNEST_ROBOTICS_PLUGIN_DIR . 'templates/emails/access-link.php';
 		return ob_get_clean();
@@ -345,7 +358,7 @@ class TR_Notifications {
 	 * which form the token itself takes, since a rewrite rule only ever
 	 * matches the path portion of the URL.
 	 */
-	private static function pay_url_with_token( int $invoice_id, string $token ): string {
+	public static function pay_url_with_token( int $invoice_id, string $token ): string {
 		$base = TR_Parent_Dashboard::build_access_url( $token );
 		if ( '' === $base ) {
 			return '';

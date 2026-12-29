@@ -37,6 +37,10 @@ class TR_Family_Events {
 		'child_requested',
 		'moved_to_programme',
 		'child_links_stopped',
+		'payment_reminder',
+		'phone_changed',
+		'email_changed',
+		'password_changed',
 	];
 
 	private static function table(): string {

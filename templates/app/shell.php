@@ -72,6 +72,7 @@ $tr_app_initial = mb_strtoupper( mb_substr( $tr_app_name, 0, 1 ) );
 			if ( ! $tr_app_in ) {
 				TR_App::part( 'app/login' );
 			} elseif ( $tr_app_child ) {
+				TR_App::render_login_note();
 				TR_Online_Cards::render_child_view( $tr_app_user );
 			} else {
 				TR_App::part( 'app/notices', [ 'user' => $tr_app_user, 'data' => $tr_app_data, 'view' => $tr_app_view ] );

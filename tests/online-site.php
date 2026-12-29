@@ -71,6 +71,9 @@ function get_user_meta( $id, $k, $s = false ) { return $GLOBALS['USERMETA'][ $id
 function update_user_meta( $id, $k, $v ) { $GLOBALS['USERMETA'][ $id ][ $k ] = $v; return true; }
 function delete_user_meta( $id, $k ) { unset( $GLOBALS['USERMETA'][ $id ][ $k ] ); return true; }
 function clean_user_cache( $id ) {}
+function wp_parse_auth_cookie( $c = '', $s = '' ) { return $GLOBALS['AUTH'] ?? false; }
+/** As WordPress: an address that somebody else has is refused. */
+function wp_update_user( $d ) { $o = email_exists( $d['user_email'] ); if ( $o && $o !== $d['ID'] ) { return new WP_Error( 'existing_user_email', 'taken' ); } $GLOBALS['USERS'][ $d['ID'] ]->user_email = $d['user_email']; return $d['ID']; }
 function wp_check_password( $p, $hash, $id = '' ) { return '' !== $hash && password_verify( $p, $hash ); }
 /** As WordPress 7.2: writes the hash, then says so with the plain password. */
 function wp_set_password( $p, $id ) { $GLOBALS['PASSWORDS'][ $id ] = $p; $GLOBALS['USERS'][ $id ]->user_pass = password_hash( $p, PASSWORD_BCRYPT, [ 'cost' => 4 ] ); foreach ( $GLOBALS['ACTIONS']['wp_set_password'] ?? [] as $cb ) { $cb( $p, $id ); } }
@@ -93,16 +96,18 @@ class TR_Logger {
 	public static function info( $m, $c = [] ) { $GLOBALS['LOG'][] = $m . json_encode( $c ); }
 	public static function warning( $m, $c = [] ) { self::info( $m, $c ); } public static function error( $m, $c = [] ) { self::info( $m, $c ); } public static function debug( $m, $c = [] ) { self::info( $m, $c ); }
 }
-class TR_Notifications { public static function send( string $to, string $s, string $b ): bool { $GLOBALS['MAIL'][] = [ $to, $s, $b ]; return true; } public static function maybe_send_welcome_email( ...$a ) { return true; } }
-class TR_Message_Tokens { public static function get_or_generate_url( $i ) { return 'http://example.test/p/tok'; } public static function get_or_generate( $i ) { return 'tok'; } }
+class TR_Notifications { public static function send( string $to, string $s, string $b ): bool { $GLOBALS['MAIL'][] = [ $to, $s, $b ]; return true; } public static function maybe_send_welcome_email( ...$a ) { return true; }
+	public static function resend_welcome_email( ...$a ) { $GLOBALS['SENT'][] = [ 'welcome', $a ]; return true; } public static function send_access_link_email( $u, $f ) { $GLOBALS['SENT'][] = [ 'access', [ $u->ID, $f ] ]; return true; } public static function send_reminder_email( $i ) { $GLOBALS['SENT'][] = [ 'reminder', [ $i ] ]; return $GLOBALS['REMINDER_WORKS'] ?? true; }
+	public static function reminder_due_line( $d ) { return 'Due ' . $d; } public static function pay_url_with_token( $i, $t ) { return "http://example.test/p/$t?tr_pay=$i"; } public static function build_whatsapp_message_url( $p, array $l ) { return '' === $p ? '' : 'WA ' . $p . "\n" . implode( "\n", $l ); } }
+class TR_Message_Tokens { public static function get_or_generate_url( $i ) { return 'http://example.test/p/tok'; } public static function get_or_generate( $i ) { return 'tok'; } public static function status_label( $f ) { return 'Message link state'; } }
 class TR_Parent_Dashboard {
 	const OPTION_PAGE_ID = 'dash';
-	public static function get_url(): string { return 'http://example.test/dashboard/'; } public static function consume_token_login_notice( $i ) { return false; } public static function just_paid() { return false; } public static function consume_dead_token_notice( ...$a ) { return false; } public static function build_access_url( $t ) { return 'http://example.test/p/' . $t; }
+	public static function get_url(): string { return 'http://example.test/dashboard/'; } public static function generate_raw_token(): string { return rtrim( strtr( base64_encode( random_bytes( 16 ) ), '+/', '-_' ), '=' ); } public static function consume_token_login_notice( $i ) { return false; } public static function just_paid() { return false; } public static function consume_dead_token_notice( ...$a ) { return false; } public static function build_access_url( $t ) { return 'http://example.test/p/' . $t; }
 	const SHORT_TOKEN_PATTERN = '[A-Za-z0-9_-]{22}'; public static function short_link_base() { return 'p'; } public static function is_link_previewer_request() { return ! empty( $GLOBALS['PREVIEW'] ); }
 }
 class TR_IremboPay_Settings { public static function is_enabled() { return true; } public static function parents_can_pay() { return true; } public static function test_label_html() { return ''; } public static function is_test_mode() { return false; } public static function is_live_paused() { return false; } }
 class TR_Payment {
-	public static function is_payable( $i ) { return in_array( $i->status, [ 'pending', 'overdue' ], true ); } public static function parents_can_pay( $i ) { return self::is_payable( $i ); }
+	public static function can_check( $i ) { return false; } public static function is_payable( $i ) { return in_array( $i->status, [ 'pending', 'overdue' ], true ); } public static function parents_can_pay( $i ) { return self::is_payable( $i ); }
 	public static function payment_page_url( int $id ) { return 'http://example.test/dashboard/?tr_pay=' . $id; } public static function clear_hold( $i ) {}
 }
 
@@ -125,7 +130,7 @@ function tutor_utils() { return $GLOBALS['TUTOR']; }
 class Memory_DB {
 	public $prefix = 'wp_'; public $posts = 'wp_posts'; public $options = 'wp_options'; public $users = 'wp_users'; public $usermeta = 'wp_usermeta';
 	public $insert_id = 0; public $rows_affected = 0; public $t = []; public $next = []; public $fail_on = ''; private $saved = null;
-	const DEFAULTS = [ 'wp_tr_families' => [ 'trial_status' => 'none', 'trial_ends_at' => null, 'trial_days' => null, 'trial_phone' => null, 'trial_reminded_early' => 0, 'trial_reminded_last' => 0, 'negotiated_amount' => null ], 'wp_tr_invoices' => [ 'original_amount' => null, 'paid_at' => null, 'payment_method' => null, 'irembopay_invoice_number' => null ], 'wp_tr_students' => [ 'wp_user_id' => null, 'trial_status' => 'none', 'trial_days' => null, 'trial_ends_at' => null, 'trial_reminded_early' => 0, 'trial_reminded_last' => 0 ] ];
+	const DEFAULTS = [ 'wp_tr_families' => [ 'trial_status' => 'none', 'trial_ends_at' => null, 'trial_days' => null, 'trial_phone' => null, 'trial_reminded_early' => 0, 'trial_reminded_last' => 0, 'negotiated_amount' => null ], 'wp_tr_invoices' => [ 'original_amount' => null, 'reminder_count' => 0, 'last_reminder_sent' => null, 'paid_at' => null, 'payment_method' => null, 'irembopay_invoice_number' => null ], 'wp_tr_students' => [ 'wp_user_id' => null, 'trial_status' => 'none', 'trial_days' => null, 'trial_ends_at' => null, 'trial_reminded_early' => 0, 'trial_reminded_last' => 0 ] ];
 	public function add( string $table, array $row ): int { $id = $this->next[ $table ] = ( $this->next[ $table ] ?? 0 ) + 1; $this->t[ $table ][ $id ] = (object) ( [ 'id' => $id ] + $row + ( self::DEFAULTS[ $table ] ?? [] ) ); return $id; }
 	public function prepare( $q, $args = [] ) { $args = (array) $args; $i = 0; return preg_replace_callback( '/%[sd]/', static function ( $m ) use ( $args, &$i ) { $v = $args[ $i++ ] ?? null; return '%d' === $m[0] ? (string) (int) $v : "'" . addslashes( (string) $v ) . "'"; }, $q ); }
 	public function esc_like( $s ) { return $s; }
@@ -194,7 +199,7 @@ class Memory_DB {
 	}
 }
 
-foreach ( [ 'db', 'programs', 'families', 'students', 'invoices', 'family-events', 'camps', 'camp-registration', 'invoice-lines', 'child-passwords', 'access-tokens', 'online', 'online-registration', 'online-trials', 'online-add-child', 'child-links', 'online-cards', 'tutor-progress', 'course-gate', 'child-pictures', 'app-data', 'app' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
+foreach ( [ 'db', 'programs', 'families', 'students', 'invoices', 'family-events', 'camps', 'camp-registration', 'invoice-lines', 'child-passwords', 'access-tokens', 'online', 'online-registration', 'online-trials', 'online-add-child', 'child-links', 'online-cards', 'tutor-progress', 'course-gate', 'child-pictures', 'app-data', 'app', 'profile' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
 
 $failures = 0; $passes = 0;
 function check( bool $ok, string $label ): void { global $failures, $passes; if ( $ok ) { $passes++; echo "PASS: $label\n"; } else { $failures++; echo "FAIL: $label\n"; } }
@@ -246,7 +251,7 @@ function pay( int $id ): void { TR_Invoices::mark_paid( $id, [ 'payment_method' 
 function trials(): array { $o = []; foreach ( rows( 'students' ) as $s ) { $o[ $s->first_name ] = $s->trial_status; } return $o; }
 const CONTACT = 'We cannot add this child online. Please contact Tangnest';
 
-function check_admin_referer( $a, $n = '' ) { if ( 'good' !== ( $_POST[ $n ] ?? '' ) ) { throw new DieCalled(); } return 1; }
+function check_admin_referer( $a, $n = '' ) { if ( 'good' !== ( '' === $n ? $_GET['_wpnonce'] ?? '' : $_POST[ $n ] ?? '' ) ) { throw new DieCalled(); } return 1; }
 function wp_safe_redirect( $u ) { throw new DieCalled( $u ); }
 function start( int $children ): int { site(); new TR_Child_Passwords(); return family( $children ); }
 function child_id( int $n = 0 ): int { return (int) rows( 'students' )[ $n ]->wp_user_id; }

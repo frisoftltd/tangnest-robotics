@@ -205,6 +205,11 @@ body.tr-app-page { margin: 0; padding: 0; background: #f3f7fb; }
 .tr-app .tr-app-form fieldset { min-width: 0; margin: 0 0 22px; padding: 0; border: 0; }
 .tr-app .tr-app-form legend { margin: 0 0 12px; padding: 0; color: var(--navy); font-size: 17px; font-weight: 700; }
 .tr-app .tr-app-form fieldset p { margin: 0 0 14px; }
+.tr-app .tr-app-form fieldset p + .tr-app-form__error { margin-top: -8px; }
+.tr-app .tr-app-form fieldset:disabled .tr-app-form__submit, .tr-app .tr-app-form fieldset:disabled .tr-app__btn { border-color: #cfd9e4; background: #f3f6f9; color: #6a7a8d; cursor: default; }
+.tr-app .tr-app-form fieldset:disabled input { background-color: #f3f6f9; }
+.tr-app form.tr-app-form > fieldset { margin-bottom: 0; }
+.tr-app form.tr-app-form > fieldset + .tr-app__small { margin-top: 14px; }
 .tr-app label { display: block; margin: 0 0 6px; color: var(--navy); font-size: 15px; font-weight: 600; }
 .tr-app input[type="text"], .tr-app input[type="email"], .tr-app input[type="tel"], .tr-app input[type="password"], .tr-app select { display: block; width: 100%; min-height: 48px; margin: 0; padding: 0 12px; border: 1px solid #9fb6c4; border-radius: 10px; background-color: #fff; box-shadow: none; color: var(--text); font: 400 16px/1.4 "TR Inter", system-ui, sans-serif; }
 .tr-app input[aria-invalid="true"], .tr-app select[aria-invalid="true"] { border-color: #b3261e; }

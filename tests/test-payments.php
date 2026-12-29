@@ -170,7 +170,7 @@ class TR_Online {
 	public static function has_enrolled_children( $i ) { return false; } public static function enrollment_state( $r, $i ) { return ''; } public static function failures() { return []; }
 }
 class TR_Child_Passwords { public static function render_settings_notice() {} }
-class TR_Access_Tokens { public static function is_link_session() { return false; } } class TR_Child_Links { public static function render_notice() {} }
+class TR_Access_Tokens { public static function is_link_session() { return false; } public static function status_label( $f ) { return ''; } } class TR_Child_Links { public static function render_notice() {} }
 class TR_Camp_Registration { const OPTION = 'y'; public static function settings() { return array_fill_keys( [ 'enabled', 'page_id', 'notify_email' ], '' ); } }
 class TR_Camps { const PAGE = 'tangnest-robotics-camps'; public static function invoice_for_family( int $id ) { return TR_Invoices::get( 1 ); } }
 class TR_Online_Add_Child {
@@ -180,7 +180,7 @@ class TR_Invoice_Lines {
 	public static function is_trial_invoice( $i ) { return true; } public static function students_for_invoice( $f, $i, $s ) { return $s; } public static function child_name( $s ) { return ''; } public static function render_upgrade_box() {}
 }
 class TR_Reminder_Scheduler { const STAGE_LABELS = []; const STAGES = []; public static function enabled_stages() { return []; } }
-class TR_Message_Tokens { public static function get_or_generate_url( $i ) { return 'https://lms.example/p/tok'; } }
+class TR_Message_Tokens { public static function get_or_generate_url( $i ) { return 'https://lms.example/p/tok'; } public static function status_label( $f ) { return ''; } }
 class TR_Parent_Dashboard { const OPTION_PAGE_ID = 'z'; public static function get_url() { return 'https://lms.example/dashboard/'; } public static function consume_token_login_notice( $i ) { return false; } public static function just_paid() { return false; } public static function build_access_url( $t ) { return 'https://lms.example/p/' . $t; } }
 class TR_Notifications {
 	public static function send( string $to, string $s, string $b ): bool { $GLOBALS['MAIL'][] = $s . "\n" . $b; $GLOBALS['OUTPUT'][] = $s . $b; return true; }

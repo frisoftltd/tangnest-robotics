@@ -30,8 +30,8 @@ $access   = TR_Online_Cards::access( $block['family'], $student, TR_App_Data::is
 	<div class="tr-app__actions">
 		<a class="tr-app__btn tr-app__btn--second" href="<?php echo esc_url( TR_App::child_url( (int) $student->id ) ); ?>"><?php esc_html_e( 'View details', 'tangnest-robotics' ); ?></a>
 		<?php if ( null !== $access && '' !== $access['link'] ) : ?>
-			<a class="tr-app__btn tr-app__open" href="<?php echo esc_url( $access['link'] ); ?>" rel="nofollow"><?php esc_html_e( 'Open learner dashboard', 'tangnest-robotics' ); ?><?php echo TR_App::icon( 'open' ); // Escaped where it is built. ?></a>
-			<p class="tr-app__small"><?php echo esc_html( sprintf( /* translators: %s: child's first name */ __( 'This signs you out and signs %s in.', 'tangnest-robotics' ), TR_Online_Cards::name( $student ) ) ); ?></p>
+			<a class="tr-app__btn tr-app__open" href="<?php echo esc_url( $access['link'] ); ?>" target="_blank" rel="nofollow noopener"><?php esc_html_e( 'Open learner dashboard', 'tangnest-robotics' ); ?><?php echo TR_App::icon( 'open' ); // Escaped where it is built. ?></a>
+			<p class="tr-app__small"><?php echo esc_html( TR_Online_Cards::open_hint( $student ) ); ?></p>
 		<?php endif; ?>
 	</div>
 </article>

@@ -45,7 +45,7 @@ foreach ( [ 'overview' => 'Overview', 'children' => 'My Children', 'payments' =>
 check( 'Overview' === screen_of( app() ) && 'Overview' === screen_of( app( [ 'tr_view' => '../../wp-config' ] ) ) && 'Overview' === screen_of( app( [ 'tr_view' => [ 'x' ] ] ) ) && 'Overview' === screen_of( app( [ 'tr_view' => 'access' ] ) ), 'anything unknown: the Overview' );
 $h = app(); $menu = explode( '</nav>', $h )[0];
 check( 5 === substr_count( $menu, '<li>' ) && false === strpos( $h, 'Notifications' ) && false === strpos( $h, 'coming soon' ), 'the menu has the five screens that exist' );
-check( 2 === substr_count( $h, 'tn-parent-logout' ) && 2 === substr_count( $h, 'http://example.test/logout?to=http://example.test/dashboard/' ), 'Log out: in the menu and under the name' );
+check( 2 === substr_count( $h, 'tn-parent-logout' ) && 2 === substr_count( $h, 'http://example.test/logout?to=http://example.test/"' ), 'Log out: in the menu and under the name, to the website\'s home page' );
 check( false !== strpos( $h, 'HEAD' ) && false !== strpos( $h, 'FOOT' ), 'wp_head and wp_footer run' );
 foreach ( [ [], [ 'tr_view' => 'children' ], [ 'tr_view' => 'child', 'tr_kid' => '1' ], [ 'tr_add_child' => 'online' ] ] as $get ) { check( false === strpos( app( $get ), 'tr-camp-reg' ) && false === strpos( app( $get ), 'tr-online-reg' ), 'no class of the registration forms: ' . json_encode( $get ) ); }
 
@@ -58,7 +58,7 @@ check( 0 === strpos( substr( $c['Kid1 Test'], 0 ), 'Payment pending Enrolled cou
 check( false === strpos( $c['Kid1 Test'], 'Open learner dashboard' ) && false === strpos( $c['Kid1 Test'], 'lesson' ), 'not open: no learner button, no progress' );
 pay( 1 ); $t = tiles( app() ); $c = app_cards( app() );
 check( 'Nothing to pay See payments' === $t['Still to pay'] && '2 of 2 children can open the course now' === $t['Active courses'], 'paid: nothing to pay, both open' );
-check( false !== strpos( $c['Kid2 Test'], 'Payment up to date' ) && false !== strpos( $c['Kid2 Test'], 'View details Open learner dashboard This signs you out and signs Kid2 in.' ), 'paid: badge, buttons and the hint' );
+check( false !== strpos( $c['Kid2 Test'], 'Payment up to date' ) && false !== strpos( $c['Kid2 Test'], 'View details Open learner dashboard Opens in a new tab and signs this browser in as Kid2; to come back as parent, sign in again.' ), 'paid: badge, buttons and the hint' );
 check( false === strpos( $c['Kid1 Test'], 'lesson' ), 'a course without lessons: no bar, no "0 of 0"' );
 foreach ( db()->t['wp_posts'] as $row ) { if ( (int) $row->post_author === child_id( 1 ) ) { $row->post_status = 'cancel'; } }
 check( '1 of 2 children can open the course now' === tiles( app() )['Active courses'], 'Tutor does not have the child in the course: not counted as open' );
@@ -162,7 +162,7 @@ check( '=pw_wait' === ask_email() && 1 === count( $GLOBALS['PASSWORD_MAILS'] ), 
 check( false !== strpos( app( [ 'tr_view' => 'profile', 'tr_note' => 'pw_sent' ] ), 'We sent an email to ' . $u->user_email ) && false === strpos( app( [ 'tr_note' => '<b>x' ] ), '<b>x' ), 'password email: the answer on the page' );
 $GLOBALS['TRANSIENTS'] = []; $GLOBALS['MAIL_FAILS'] = new WP_Error( 'x' ); check( '=pw_fail' === ask_email() && [] === $GLOBALS['TRANSIENTS'], 'password email: failed, may be tried again' ); $GLOBALS['MAIL_FAILS'] = true; $GLOBALS['PASSWORD_MAILS'] = [];
 $GLOBALS['ME'] = child_id(); check( '=pw_fail' === ask_email() && [] === $GLOBALS['PASSWORD_MAILS'], 'password email: never for a child\'s account' ); $GLOBALS['ME'] = 0; check( '' === ask_email() && [] === $GLOBALS['PASSWORD_MAILS'], 'password email: never signed out' ); $GLOBALS['ME'] = $me;
-$h = app( [ 'tr_view' => 'profile' ] ); check( false !== strpos( $h, $u->user_email ) && false !== strpos( $h, get_user_meta( $me, 'phone_number' ) ) && 0 === preg_match( '/<input(?![^>]*type="hidden")/', $h ), 'profile: email and phone, nothing to type in' );
+$h = app( [ 'tr_view' => 'profile' ] ); check( false !== strpos( $h, $u->user_email ) && false !== strpos( $h, get_user_meta( $me, 'phone_number' ) ) && 3 === substr_count( $h, '<form class="tr-app-form"' ) && false === strpos( $h, 'Soon' ), 'profile: email, phone and the three forms' );
 $h = app( [ 'tr_view' => 'help' ] ); check( false === strpos( $h, 'Contact Tangnest<' ) && false === strpos( $h, 'wa.me' ) && false === strpos( $h, 'tel:' ) && false === strpos( $h, 'mailto:' ), 'help: nothing entered, no lines' );
 $GLOBALS['OPTIONS'][ TR_App_Data::CONTACT_OPTION ] = [ 'whatsapp' => '+250788000111' ]; $h = app( [ 'tr_view' => 'help' ] ); check( false !== strpos( $h, 'https://wa.me/250788000111' ) && false === strpos( $h, 'tel:' ) && false === strpos( $h, 'mailto:' ), 'help: only what was entered' );
 $GLOBALS['OPTIONS'][ TR_App_Data::CONTACT_OPTION ] = [ 'phone' => '+250 788 000 222', 'email' => 'help@example.test' ]; $h = app( [ 'tr_view' => 'help' ] ); check( false !== strpos( $h, 'tel:+250788000222' ) && false !== strpos( $h, 'mailto:help@example.test' ) && false === strpos( $h, 'wa.me' ), 'help: phone and email' );

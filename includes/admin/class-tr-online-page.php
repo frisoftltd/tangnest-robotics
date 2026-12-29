@@ -100,6 +100,14 @@ class TR_Online_Page {
 		);
 	}
 
+	/** The reminders of the Invoices screen, which come back here. */
+	private static function reminder_url( int $invoice_id, string $action ): string {
+		return wp_nonce_url(
+			add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'tr_row_action' => $action, 'id' => $invoice_id, 'tr_return' => 'online' ], admin_url( 'admin.php' ) ),
+			'tr_invoice_row_action_' . $invoice_id
+		);
+	}
+
 	public static function render(): void {
 		if ( ! current_user_can( TR_Admin_Menu::CAP ) ) {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'tangnest-robotics' ) );
@@ -127,6 +135,8 @@ class TR_Online_Page {
 			<?php if ( isset( $notices[ $notice ] ) ) : ?>
 				<div class="notice notice-<?php echo esc_attr( $notices[ $notice ][0] ); ?> is-dismissible"><p><?php echo esc_html( $notices[ $notice ][1] ); ?></p></div>
 			<?php endif; ?>
+
+			<?php TR_Admin_Menu::render_copy_link_box(); ?>
 
 			<?php if ( ! TR_Online::tutor_available() ) : ?>
 				<div class="notice notice-error"><p><?php esc_html_e( 'Tutor LMS is not active on this site. Registration still works, but paid children cannot be enrolled until it is (then use "Re-run enrollment").', 'tangnest-robotics' ); ?></p></div>
@@ -172,12 +182,14 @@ class TR_Online_Page {
 						<th><?php esc_html_e( 'Trial', 'tangnest-robotics' ); ?></th>
 						<th><?php esc_html_e( 'Trial ends', 'tangnest-robotics' ); ?></th>
 						<th><?php esc_html_e( 'Days left', 'tangnest-robotics' ); ?></th>
+						<th><?php esc_html_e( 'Access Link', 'tangnest-robotics' ); ?></th>
+						<th><?php esc_html_e( 'Message Link', 'tangnest-robotics' ); ?></th>
 						<th><?php esc_html_e( 'Registered', 'tangnest-robotics' ); ?></th>
 					</tr>
 				</thead>
 				<tbody>
 					<?php if ( empty( $rows ) ) : ?>
-						<tr><td colspan="11"><?php esc_html_e( 'No online-course registrations yet.', 'tangnest-robotics' ); ?></td></tr>
+						<tr><td colspan="13"><?php esc_html_e( 'No online-course registrations yet.', 'tangnest-robotics' ); ?></td></tr>
 					<?php else : ?>
 						<?php foreach ( $rows as $row ) { self::render_row( $row ); } ?>
 					<?php endif; ?>
@@ -273,6 +285,9 @@ class TR_Online_Page {
 
 		$actions = [ '<a href="' . esc_url( $edit_url ) . '">' . esc_html__( 'Edit', 'tangnest-robotics' ) . '</a>' ];
 
+		// v0.18.1: the same links as on Families, through the same code.
+		$actions = array_merge( $actions, array_values( TR_Admin_Menu::family_send_actions( $row, 'online' ) ) );
+
 		foreach ( $invoices as $invoice ) {
 			$number = $many ? ' #' . (int) $invoice->id : '';
 			$unpaid = in_array( $invoice->status, [ 'pending', 'overdue' ], true );
@@ -284,6 +299,8 @@ class TR_Online_Page {
 				$waive_url = add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'action' => 'waive', 'id' => (int) $invoice->id ], admin_url( 'admin.php' ) );
 				$actions[] = '<a href="' . esc_url( $pay_url ) . '">' . esc_html__( 'Record payment', 'tangnest-robotics' ) . $number . '</a>';
 				$actions[] = '<a href="' . esc_url( $waive_url ) . '">' . esc_html__( 'Waive', 'tangnest-robotics' ) . $number . '</a>';
+				$actions[] = '<a href="' . esc_url( self::reminder_url( (int) $invoice->id, 'send_reminder_email' ) ) . '">' . esc_html__( 'Send payment reminder (Email)', 'tangnest-robotics' ) . $number . '</a>';
+				$actions[] = '<a href="' . esc_url( self::reminder_url( (int) $invoice->id, 'send_reminder_whatsapp' ) ) . '" target="_blank" rel="noopener">' . esc_html__( 'Send payment reminder (WhatsApp)', 'tangnest-robotics' ) . $number . '</a>';
 			}
 			if ( 'paid' === $invoice->status || ( $unpaid && ! empty( array_filter( TR_Invoice_Lines::students_for_invoice( $family_id, (int) $invoice->id, $students ), [ 'TR_Online_Trials', 'is_running' ] ) ) ) ) {
 				$actions[] = '<a href="' . esc_url( self::row_action_url( 'rerun', (int) $invoice->id ) ) . '">' . esc_html__( 'Re-run enrollment', 'tangnest-robotics' ) . $number . '</a>';
@@ -328,6 +345,8 @@ class TR_Online_Page {
 			</td>
 			<td><?php echo empty( $trials ) ? '—' : implode( '<br>', array_map( static fn( $s ) => esc_html( TR_Online_Trials::end_date( $s ) ?: '—' ), $trials ) ); // Escaped here. ?></td>
 			<td><?php echo empty( $trials ) ? '—' : implode( '<br>', array_map( static fn( $s ) => esc_html( TR_Online_Trials::is_running( $s ) ? (string) TR_Online_Trials::days_left( $s ) : '—' ), $trials ) ); // Escaped here. ?></td>
+			<td><?php echo esc_html( TR_Access_Tokens::status_label( $row ) ); ?><div class="row-actions" style="position:static;"><?php echo implode( ' | ', TR_Admin_Menu::family_link_actions( $row, 'online' ) ); // Escaped where it is built. ?></div></td>
+			<td><?php echo esc_html( TR_Message_Tokens::status_label( $row ) ); ?></td>
 			<td><?php echo esc_html( substr( (string) $row->created_at, 0, 10 ) ); ?></td>
 		</tr>
 		<?php

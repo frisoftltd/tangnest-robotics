@@ -406,8 +406,8 @@ class TR_Online_Cards {
 				<?php endif; ?>
 				<?php if ( '' !== $link ) : ?>
 					<a class="tr-dashboard__button tr-dashboard__send" href="<?php echo esc_url( 'https://wa.me/?text=' . rawurlencode( $message ) ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Send the link to my child', 'tangnest-robotics' ); ?></a>
-					<a class="tr-dashboard__button tr-dashboard__open" href="<?php echo esc_url( $link ); ?>" rel="nofollow"><?php esc_html_e( 'Open the course', 'tangnest-robotics' ); ?></a>
-					<p class="tr-dashboard__hint"><?php echo esc_html( sprintf( /* translators: %s: child's first name */ __( 'This signs you out and signs %s in.', 'tangnest-robotics' ), $name ) ); ?></p>
+					<a class="tr-dashboard__button tr-dashboard__open" href="<?php echo esc_url( $link ); ?>" target="_blank" rel="nofollow noopener"><?php esc_html_e( 'Open the course', 'tangnest-robotics' ); ?></a>
+					<p class="tr-dashboard__hint"><?php echo esc_html( self::open_hint( $student ) ); ?></p>
 					<?php self::copy_button( __( 'Copy link', 'tangnest-robotics' ), $link, 'tr-dashboard__text-button' ); ?>
 				<?php endif; ?>
 				<?php if ( $is_ours ) : ?>
@@ -421,6 +421,12 @@ class TR_Online_Cards {
 		<?php
 	}
 
+	/** Under the button that opens the child's course. A new tab shares the browser's sign-in, so the parent is signed out in every tab. */
+	public static function open_hint( object $student ): string {
+		/* translators: %s: child's first name */
+		return sprintf( __( 'Opens in a new tab and signs this browser in as %s; to come back as parent, sign in again.', 'tangnest-robotics' ), self::name( $student ) );
+	}
+
 	/** The text to copy sits, hidden, right before its button. */
 	public static function copy_button( string $label, string $text, string $class ): void {
 		echo '<span class="tr-dashboard__login-both" hidden>' . esc_html( $text ) . '</span>'
@@ -432,7 +438,7 @@ class TR_Online_Cards {
 		?>
 		<div class="tr-dashboard__empty">
 			<p><?php echo esc_html( sprintf( /* translators: %s: child's first name */ __( 'You are signed in as %s.', 'tangnest-robotics' ), $child->first_name ? $child->first_name : $child->display_name ) ); ?></p>
-			<a class="tr-dashboard__button" href="<?php echo esc_url( wp_logout_url( TR_Parent_Dashboard::get_url() ) ); ?>"><?php esc_html_e( 'Sign in as parent', 'tangnest-robotics' ); ?></a>
+			<a class="tr-dashboard__button" href="<?php echo esc_url( TR_App::logout_url() ); ?>"><?php esc_html_e( 'Sign in as parent', 'tangnest-robotics' ); ?></a>
 		</div>
 		<?php
 	}

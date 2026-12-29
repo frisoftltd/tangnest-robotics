@@ -117,39 +117,13 @@ class TR_Admin_Menu {
 		$table = new TR_Families_Table();
 		$table->prepare_items();
 
-		$copy_link = null;
-		if ( isset( $_GET['tr_show_link'] ) ) {
-			$key       = 'tr_copy_link_' . get_current_user_id();
-			$copy_link = get_transient( $key );
-			if ( $copy_link ) {
-				delete_transient( $key );
-			}
-		}
 		?>
 		<div class="wrap tr-admin-wrap">
 			<h1 class="wp-heading-inline"><?php esc_html_e( 'Families', 'tangnest-robotics' ); ?></h1>
 			<a href="<?php echo esc_url( add_query_arg( [ 'page' => self::PAGE_FAMILIES, 'action' => 'add' ], admin_url( 'admin.php' ) ) ); ?>" class="page-title-action"><?php esc_html_e( 'Add New', 'tangnest-robotics' ); ?></a>
 			<hr class="wp-header-end">
 
-			<?php if ( $copy_link ) : ?>
-				<div class="notice notice-warning">
-					<p>
-						<strong>
-							<?php
-							echo $copy_link['regenerated']
-								? esc_html__( 'New access link generated — the previous link has stopped working.', 'tangnest-robotics' )
-								: esc_html__( 'Here is the family\'s current access link.', 'tangnest-robotics' );
-							?>
-						</strong>
-					</p>
-					<p>
-						<input type="text" readonly value="<?php echo esc_attr( $copy_link['url'] ); ?>" id="tr-copy-link-field" class="large-text" onclick="this.select();" style="max-width:480px;">
-						<button type="button" class="button" onclick="var f=document.getElementById('tr-copy-link-field'); f.select(); f.setSelectionRange(0,99999); document.execCommand('copy');"><?php esc_html_e( 'Copy', 'tangnest-robotics' ); ?></button>
-					</p>
-				</div>
-			<?php elseif ( isset( $_GET['tr_show_link'] ) ) : ?>
-				<div class="notice notice-error"><p><?php esc_html_e( 'Could not generate a link — check that a dashboard page is configured under Robotics → Settings.', 'tangnest-robotics' ); ?></p></div>
-			<?php endif; ?>
+			<?php self::render_copy_link_box(); ?>
 
 			<form method="get">
 				<input type="hidden" name="page" value="<?php echo esc_attr( self::PAGE_FAMILIES ); ?>">
@@ -161,6 +135,92 @@ class TR_Admin_Menu {
 			</form>
 		</div>
 		<?php
+	}
+
+	/** The link that "Copy link" or "Regenerate link" was pressed for, shown once. On Families and Online. */
+	public static function render_copy_link_box(): void {
+		if ( ! isset( $_GET['tr_show_link'] ) ) {
+			return;
+		}
+		$key       = 'tr_copy_link_' . get_current_user_id();
+		$copy_link = get_transient( $key );
+		if ( ! $copy_link ) {
+			?>
+			<div class="notice notice-error"><p><?php esc_html_e( 'Could not generate a link — check that a dashboard page is configured under Robotics → Settings.', 'tangnest-robotics' ); ?></p></div>
+			<?php
+			return;
+		}
+		delete_transient( $key );
+		?>
+		<div class="notice notice-warning">
+			<p>
+				<strong>
+					<?php
+					echo $copy_link['regenerated']
+						? esc_html__( 'New access link generated — the previous link has stopped working.', 'tangnest-robotics' )
+						: esc_html__( 'Here is the family\'s current access link.', 'tangnest-robotics' );
+					?>
+				</strong>
+			</p>
+			<p>
+				<input type="text" readonly value="<?php echo esc_attr( $copy_link['url'] ); ?>" id="tr-copy-link-field" class="large-text" onclick="this.select();" style="max-width:480px;">
+				<button type="button" class="button" onclick="var f=document.getElementById('tr-copy-link-field'); f.select(); f.setSelectionRange(0,99999); document.execCommand('copy');"><?php esc_html_e( 'Copy', 'tangnest-robotics' ); ?></button>
+			</p>
+		</div>
+		<?php
+	}
+
+	/** $return 'online': back to Robotics > Online afterwards, not to Families. */
+	public static function family_row_action_url( int $family_id, string $action, string $return = '' ): string {
+		return wp_nonce_url(
+			add_query_arg( [ 'page' => self::PAGE_FAMILIES, 'tr_row_action' => $action, 'id' => $family_id ] + ( '' !== $return ? [ 'tr_return' => $return ] : [] ), admin_url( 'admin.php' ) ),
+			'tr_family_row_action_' . $family_id
+		);
+	}
+
+	/** Welcome email and access link, for the parent's cell. @return array<string, string> action => link, escaped. */
+	public static function family_send_actions( object $family, string $return = '' ): array {
+		$id = (int) $family->id;
+
+		return [
+			'resend_welcome'     => sprintf( '<a href="%s">%s</a>', esc_url( self::family_row_action_url( $id, 'resend_welcome', $return ) ), esc_html__( 'Resend welcome email', 'tangnest-robotics' ) ),
+			// New tab: hits our own handler first (logs the send, generates or
+			// reuses the token), which then issues the raw header() redirect to
+			// web.whatsapp.com. Opening in a new tab just means that landing
+			// happens there instead of navigating the admin away from the list.
+			'send_link_whatsapp' => sprintf( '<a href="%s" target="_blank" rel="noopener">%s</a>', esc_url( self::family_row_action_url( $id, 'send_link_whatsapp', $return ) ), esc_html__( 'Send access link (WhatsApp)', 'tangnest-robotics' ) ),
+			'send_link_email'    => sprintf( '<a href="%s">%s</a>', esc_url( self::family_row_action_url( $id, 'send_link_email', $return ) ), esc_html__( 'Send access link (Email)', 'tangnest-robotics' ) ),
+		];
+	}
+
+	/** Copy, Regenerate and Revoke, for the Access Link cell. @return array<string, string> action => link, escaped. */
+	public static function family_link_actions( object $family, string $return = '' ): array {
+		$id      = (int) $family->id;
+		$actions = [
+			'copy_link' => sprintf( '<a href="%s">%s</a>', esc_url( self::family_row_action_url( $id, 'copy_link', $return ) ), esc_html__( 'Copy link', 'tangnest-robotics' ) ),
+		];
+
+		if ( ! empty( $family->access_token_hash ) ) {
+			$actions['regenerate_link'] = sprintf(
+				'<a href="%s" onclick="return confirm(\'%s\');">%s</a>',
+				esc_url( self::family_row_action_url( $id, 'regenerate_link', $return ) ),
+				esc_js( __( 'Generate a fresh access link for this family? The current link (on any device that has not yet consumed it) will stop working.', 'tangnest-robotics' ) ),
+				esc_html__( 'Regenerate link', 'tangnest-robotics' )
+			);
+			$actions['revoke_link'] = sprintf(
+				'<a href="%s" onclick="return confirm(\'%s\');">%s</a>',
+				esc_url( self::family_row_action_url( $id, 'revoke_link', $return ) ),
+				esc_js( __( 'Revoke this family\'s access link? They will no longer be able to use it.', 'tangnest-robotics' ) ),
+				esc_html__( 'Revoke', 'tangnest-robotics' )
+			);
+		}
+
+		return $actions;
+	}
+
+	/** The list a family row action was pressed on. */
+	private static function return_page(): string {
+		return 'online' === ( $_GET['tr_return'] ?? '' ) ? self::PAGE_ONLINE : self::PAGE_FAMILIES;
 	}
 
 	public function render_students_page(): void {
@@ -358,7 +418,7 @@ class TR_Admin_Menu {
 					$this->store_copy_link( $url, false );
 				}
 			}
-			wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE_FAMILIES, 'tr_show_link' => 1 ], admin_url( 'admin.php' ) ) );
+			wp_safe_redirect( add_query_arg( [ 'page' => self::return_page(), 'tr_show_link' => 1 ], admin_url( 'admin.php' ) ) );
 			exit;
 		}
 
@@ -369,7 +429,7 @@ class TR_Admin_Menu {
 					$this->store_copy_link( $url, true );
 				}
 			}
-			wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE_FAMILIES, 'tr_show_link' => 1 ], admin_url( 'admin.php' ) ) );
+			wp_safe_redirect( add_query_arg( [ 'page' => self::return_page(), 'tr_show_link' => 1 ], admin_url( 'admin.php' ) ) );
 			exit;
 		}
 
@@ -426,7 +486,7 @@ class TR_Admin_Menu {
 
 	private function redirect_with_notice( string $notice ): void {
 		wp_safe_redirect( add_query_arg( [
-			'page'      => self::PAGE_FAMILIES,
+			'page'      => self::return_page(),
 			'tr_notice' => $notice,
 		], admin_url( 'admin.php' ) ) );
 		exit;
@@ -462,7 +522,7 @@ class TR_Admin_Menu {
 
 		$lines = [
 			sprintf( __( 'Hello %s,', 'tangnest-robotics' ), $user->display_name ),
-			__( 'This is your Tangnest Robotics parent account. From here, you’ll be able to manage and pay your child’s INTYOZA LAB access fees.', 'tangnest-robotics' ),
+			TR_Notifications::account_line( $family ),
 			$access_url,
 			__( 'Open it on the phone you want to use. The link stops working after a short while — if you lose it, just ask us for a new one.', 'tangnest-robotics' ),
 		];
@@ -502,6 +562,7 @@ class TR_Admin_Menu {
 			'invoice_cancelled'       => [ 'success', __( 'Invoice cancelled.', 'tangnest-robotics' ) ],
 			'reminder_sent'           => [ 'success', __( 'Reminder email sent.', 'tangnest-robotics' ) ],
 			'reminder_failed'         => [ 'error', __( 'Reminder email failed to send. Check WP Mail SMTP → Email Log.', 'tangnest-robotics' ) ],
+			'reminder_not_needed'     => [ 'error', __( 'No reminder was sent: that invoice is not waiting for payment any more.', 'tangnest-robotics' ) ],
 			'whatsapp_reminder_failed' => [ 'error', __( 'Could not build a WhatsApp reminder — check the parent has a valid phone number on file.', 'tangnest-robotics' ) ],
 			'marked_overdue'          => [ 'success', __( 'Selected invoices marked overdue.', 'tangnest-robotics' ) ],
 			'no_invoices_selected'    => [ 'error', __( 'No invoices were selected.', 'tangnest-robotics' ) ],

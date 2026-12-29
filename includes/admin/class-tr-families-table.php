@@ -205,27 +205,7 @@ class TR_Families_Table extends WP_List_Table {
 			'edit' => sprintf( '<a href="%s">%s</a>', esc_url( $edit_url ), esc_html__( 'Edit', 'tangnest-robotics' ) ),
 		];
 
-		$actions['resend_welcome'] = sprintf(
-			'<a href="%s">%s</a>',
-			esc_url( $this->row_action_url( $item->id, 'resend_welcome' ) ),
-			esc_html__( 'Resend welcome email', 'tangnest-robotics' )
-		);
-
-		// New tab: hits our own handler first (logs the send, generates or
-		// reuses the token), which then issues the raw header() redirect to
-		// web.whatsapp.com. Opening in a new tab just means that landing
-		// happens there instead of navigating the admin away from the list.
-		$actions['send_link_whatsapp'] = sprintf(
-			'<a href="%s" target="_blank" rel="noopener">%s</a>',
-			esc_url( $this->row_action_url( $item->id, 'send_link_whatsapp' ) ),
-			esc_html__( 'Send access link (WhatsApp)', 'tangnest-robotics' )
-		);
-
-		$actions['send_link_email'] = sprintf(
-			'<a href="%s">%s</a>',
-			esc_url( $this->row_action_url( $item->id, 'send_link_email' ) ),
-			esc_html__( 'Send access link (Email)', 'tangnest-robotics' )
-		);
+		$actions += TR_Admin_Menu::family_send_actions( $item );
 
 		$actions['create_invoice'] = sprintf(
 			'<a href="%s">%s</a>',
@@ -235,7 +215,7 @@ class TR_Families_Table extends WP_List_Table {
 
 		$actions['delete'] = sprintf(
 			'<a href="%s" onclick="return confirm(\'%s\');">%s</a>',
-			esc_url( $this->row_action_url( $item->id, 'delete' ) ),
+			esc_url( TR_Admin_Menu::family_row_action_url( (int) $item->id, 'delete' ) ),
 			esc_js( sprintf(
 				/* translators: %s: parent name */
 				__( 'Permanently delete the family for %s, including their children? This cannot be undone. Families with a paid invoice cannot be deleted.', 'tangnest-robotics' ),
@@ -252,33 +232,7 @@ class TR_Families_Table extends WP_List_Table {
 	 * they act on, instead of crowding the Parent column with eight links.
 	 */
 	public function column_link_status( $item ): string {
-		$status_text = esc_html( TR_Access_Tokens::status_label( $item ) );
-
-		$actions = [
-			'copy_link' => sprintf(
-				'<a href="%s">%s</a>',
-				esc_url( $this->row_action_url( $item->id, 'copy_link' ) ),
-				esc_html__( 'Copy link', 'tangnest-robotics' )
-			),
-		];
-
-		if ( ! empty( $item->access_token_hash ) ) {
-			$actions['regenerate_link'] = sprintf(
-				'<a href="%s" onclick="return confirm(\'%s\');">%s</a>',
-				esc_url( $this->row_action_url( $item->id, 'regenerate_link' ) ),
-				esc_js( __( 'Generate a fresh access link for this family? The current link (on any device that has not yet consumed it) will stop working.', 'tangnest-robotics' ) ),
-				esc_html__( 'Regenerate link', 'tangnest-robotics' )
-			);
-
-			$actions['revoke_link'] = sprintf(
-				'<a href="%s" onclick="return confirm(\'%s\');">%s</a>',
-				esc_url( $this->row_action_url( $item->id, 'revoke_link' ) ),
-				esc_js( __( 'Revoke this family\'s access link? They will no longer be able to use it.', 'tangnest-robotics' ) ),
-				esc_html__( 'Revoke', 'tangnest-robotics' )
-			);
-		}
-
-		return $status_text . '<div class="tr-access-link-actions">' . $this->render_actions_html( $actions ) . '</div>';
+		return esc_html( TR_Access_Tokens::status_label( $item ) ) . '<div class="tr-access-link-actions">' . $this->render_actions_html( TR_Admin_Menu::family_link_actions( $item ) ) . '</div>';
 	}
 
 	/**
@@ -306,13 +260,6 @@ class TR_Families_Table extends WP_List_Table {
 		}
 
 		return '<div class="row-actions tr-row-actions">' . $items . '</div>';
-	}
-
-	private function row_action_url( int $family_id, string $action ): string {
-		return wp_nonce_url(
-			add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'tr_row_action' => $action, 'id' => $family_id ], admin_url( 'admin.php' ) ),
-			'tr_family_row_action_' . $family_id
-		);
 	}
 
 	public function no_items(): void {

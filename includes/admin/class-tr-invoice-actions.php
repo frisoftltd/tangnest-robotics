@@ -487,6 +487,13 @@ class TR_Invoice_Actions {
 			self::redirect_with_notice( TR_Payment::check_with_irembopay( $invoice_id ) );
 		}
 
+		// v0.18.1: an online family's reminders go in the family history, and never out for an invoice that was settled meanwhile.
+		$family    = null !== $invoice ? TR_Families::get( (int) $invoice->family_id ) : null;
+		$is_online = null !== $family && TR_Families::is_online( $family );
+		if ( $is_online && ! in_array( $invoice->status, [ 'pending', 'overdue' ], true ) && 0 === strpos( $row_action, 'send_reminder_' ) ) {
+			self::redirect_with_notice( 'reminder_not_needed' );
+		}
+
 		if ( 'send_reminder_email' === $row_action ) {
 			$sent = null !== $invoice && TR_Notifications::send_reminder_email( $invoice_id );
 			if ( $sent ) {
@@ -494,6 +501,10 @@ class TR_Invoice_Actions {
 				// can't suppress a later scheduled reminder for the same
 				// invoice. See TR_Invoices::record_manual_reminder().
 				TR_Invoices::record_manual_reminder( $invoice_id );
+				if ( $is_online ) {
+					/* translators: %d: invoice number */
+					TR_Family_Events::record( (int) $family->id, 'payment_reminder', sprintf( __( 'Payment reminder sent by email (invoice #%d)', 'tangnest-robotics' ), $invoice_id ), null, null, get_current_user_id() );
+				}
 			}
 			self::redirect_with_notice( $sent ? 'reminder_sent' : 'reminder_failed' );
 		}
@@ -504,6 +515,11 @@ class TR_Invoice_Actions {
 				self::redirect_with_notice( 'whatsapp_reminder_failed' );
 			}
 			TR_Invoices::record_manual_reminder( $invoice_id );
+			if ( $is_online ) {
+				// The plugin only opens WhatsApp: staff press Send there.
+				/* translators: %d: invoice number */
+				TR_Family_Events::record( (int) $family->id, 'payment_reminder', sprintf( __( 'Payment reminder opened in WhatsApp (invoice #%d)', 'tangnest-robotics' ), $invoice_id ), null, null, get_current_user_id() );
+			}
 			// See TR_Admin_Menu::build_access_link_whatsapp_url() for why
 			// this is a raw header() call, never wp_redirect()/esc_url().
 			header( 'Location: ' . $whatsapp_url );
@@ -565,7 +581,7 @@ class TR_Invoice_Actions {
 		$phone      = get_user_meta( (int) $family->parent_user_id, 'phone_number', true );
 		$access_url = TR_Message_Tokens::get_or_generate_url( (int) $family->id );
 
-		$lines = [
+		$lines = TR_Families::is_online( $family ) ? self::online_reminder_lines( $user, $invoice, $family, $access_url ) : [
 			sprintf( __( 'Hello %s,', 'tangnest-robotics' ), $user->display_name ),
 			TR_Notifications::reminder_due_line( $invoice->due_date ),
 			sprintf(
@@ -577,7 +593,7 @@ class TR_Invoice_Actions {
 			),
 		];
 
-		if ( '' !== $access_url ) {
+		if ( '' !== $access_url && ! TR_Families::is_online( $family ) ) {
 			$lines[] = __( 'You can view your payment schedule here:', 'tangnest-robotics' );
 			$lines[] = $access_url;
 		}
@@ -591,6 +607,28 @@ class TR_Invoice_Actions {
 		}
 
 		return $url;
+	}
+
+	/**
+	 * Short, for an online family (v0.18.1). The link is the payment page that
+	 * TR_Payment::payment_page_url() opens, with the sign-in token of the
+	 * reminder email in it: without one, a parent who never set a password
+	 * would stop at the sign-in form.
+	 */
+	private static function online_reminder_lines( WP_User $user, object $invoice, object $family, string $access_url ): array {
+		$lines = [
+			/* translators: %s: parent's name */
+			sprintf( __( 'Hello %s,', 'tangnest-robotics' ), $user->display_name ),
+			TR_Notifications::reminder_due_line( $invoice->due_date ),
+			/* translators: %s: amount and currency */
+			sprintf( __( 'Amount: %s.', 'tangnest-robotics' ), number_format( (float) $invoice->amount, 0 ) . ' ' . $invoice->currency ),
+		];
+		$pay_url = '' !== $access_url && TR_Payment::parents_can_pay( $invoice ) ? TR_Notifications::pay_url_with_token( (int) $invoice->id, TR_Message_Tokens::get_or_generate( (int) $family->id ) ) : '';
+		if ( '' !== $pay_url ) {
+			return array_merge( $lines, [ __( 'Pay here:', 'tangnest-robotics' ), $pay_url ] );
+		}
+
+		return array_merge( $lines, '' !== $access_url ? [ __( 'Your parent page:', 'tangnest-robotics' ), $access_url ] : [] );
 	}
 
 	public static function maybe_handle_bulk_actions(): void {
@@ -723,10 +761,11 @@ class TR_Invoice_Actions {
 	 * redirect.
 	 */
 	private static function redirect_with_notice( string $notice ): void {
-		$returns_to_camps = 'camps' === ( $_REQUEST['tr_return'] ?? '' );
+		$pages  = [ 'camps' => TR_Camps::PAGE, 'online' => TR_Admin_Menu::PAGE_ONLINE ];
+		$return = isset( $_REQUEST['tr_return'] ) && is_string( $_REQUEST['tr_return'] ) ? $_REQUEST['tr_return'] : '';
 
 		wp_safe_redirect( add_query_arg( [
-			'page'      => $returns_to_camps ? TR_Camps::PAGE : TR_Admin_Menu::PAGE_INVOICES,
+			'page'      => $pages[ $return ] ?? TR_Admin_Menu::PAGE_INVOICES,
 			'tr_notice' => $notice,
 		], admin_url( 'admin.php' ) ) );
 		exit;

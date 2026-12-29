@@ -51,7 +51,7 @@ check( 1 === preg_match( '#<div class="tr-dashboard__child-head">\s*<span class=
 pay( 1 ); $h = dashboard(); $c = cards( $h );
 check( 'You have 2 children. Everything is paid. Courses are open.' === top( $h ), 'all paid: the top line, no button' );
 check( 1 === preg_match( '/Paid\. Course: [^.]+ to [^.]+\./', $c['Kid1'] ) && false !== strpos( $c['Kid2'], 'Paid together with Kid1.' ) && 0 === strpos( substr( $c['Kid1'], strpos( $c['Kid1'], 'Kid1 Test' ) + 10 ), 'Active' ), 'all paid: Active, "Paid. Course: ..." and "Paid together with"' );
-check( $seq( words( $h ), [ 'Username', 'Password', 'Copy username and password', 'Send the link to my child', 'Open the course', 'This signs you out and signs Kid1 in.', 'Copy link', 'Get a new password', 'Paid.' ] ), 'the login box is in the agreed order, the paid line below it' );
+check( $seq( words( $h ), [ 'Username', 'Password', 'Copy username and password', 'Send the link to my child', 'Open the course', 'Opens in a new tab and signs this browser in as Kid1; to come back as parent, sign in again.', 'Copy link', 'Get a new password', 'Paid.' ] ), 'the login box is in the agreed order, the paid line below it' );
 check( 1 === preg_match( '#</div>\s*<a class="tr-dashboard__add-child"[^>]*>\+ Add another child</a></div>#', $h ), 'the "Add another child" tile is the last one in the same grid' );
 foreach ( [ 'learning accounts', 'Course fee', 'tr-dashboard__due-card', 'tr-online-trial-banner', 'tr-dashboard__section-title', 'My details' ] as $gone ) { check( false === strpos( $h, $gone ), "gone from the online view: $gone" ); }
 check( false !== strpos( $h, '<div class="tr-dashboard tr-dashboard--online">' ), 'the wide page is on for an online family' );
@@ -110,7 +110,7 @@ check( COURSE === open_link( $token, $me ) && $kid === $GLOBALS['ME'] && [ $me ]
 check( COURSE === open_link( $token, $kid ) && [] === $GLOBALS['LOGOUTS'] && [] === $GLOBALS['COOKIES'], 'already signed in as this child: straight to the course' );
 check( COURSE === open_link( $token, child_id( 1 ) ) && $kid === $GLOBALS['ME'], 'signed in as a brother or sister: changes to this child' );
 $GLOBALS['ME'] = $kid; $h = dashboard();
-check( 0 === strpos( words( $h ), 'You are signed in as Kid1. Sign in as parent' ) && false !== strpos( $h, 'http://example.test/logout?to=http://example.test/dashboard/' ) && false === strpos( $h, 'tr-dashboard__card' ) && false === strpos( $h, 'could not find' ), 'a child on the dashboard page: who they are and "Sign in as parent", nothing else' );
+check( 0 === strpos( words( $h ), 'You are signed in as Kid1. Sign in as parent' ) && false !== strpos( $h, 'http://example.test/logout?to=http://example.test/"' ) && false === strpos( $h, 'tr-dashboard__card' ) && false === strpos( $h, 'could not find' ), 'a child on the dashboard page: who they are and "Sign in as parent", nothing else' );
 $staff = parent_account( 'teacher' ); $GLOBALS['USERS'][ $staff ]->role = 'editor';
 check( 'http://example.test/dashboard/?tr_child_link=staff' === open_link( $token, $staff ) && $staff === $GLOBALS['ME'] && [] === $GLOBALS['COOKIES'], 'staff: their session is never replaced' );
 $GLOBALS['PREVIEW'] = true; check( '' === open_link( $token ) && 0 === $GLOBALS['ME'], 'a chat app fetching a preview signs nobody in' ); $GLOBALS['PREVIEW'] = false;

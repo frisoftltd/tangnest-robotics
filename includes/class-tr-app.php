@@ -175,8 +175,9 @@ class TR_App {
 		return $user->first_name ? $user->first_name : $user->display_name;
 	}
 
+	/** To the website's home page (v0.18.1). The sign-in card is for who opens the dashboard's address signed out. */
 	public static function logout_url(): string {
-		return wp_logout_url( TR_Parent_Dashboard::get_url() );
+		return wp_logout_url( home_url( '/' ) );
 	}
 
 	/**
@@ -246,10 +247,12 @@ class TR_App {
 		return wp_lostpassword_url( self::url( 'overview', [ self::NOTE_ARG => 'pw_asked' ] ) );
 	}
 
-	/** The signed-out page knows this one note only, and never says to which address. */
+	/** The signed-out page knows these notes only, and never says to which address. */
 	public static function render_login_note(): void {
-		if ( 'pw_asked' === ( $_GET[ self::NOTE_ARG ] ?? '' ) ) {
-			echo '<p class="tr-app__notice" role="status">' . esc_html__( 'We sent you an email. Open it and choose your password.', 'tangnest-robotics' ) . '</p>';
+		$notes = [ 'pw_asked' => __( 'We sent you an email. Open it and choose your password.', 'tangnest-robotics' ) ] + TR_Profile::link_notes();
+		$note  = isset( $_GET[ self::NOTE_ARG ] ) && is_string( $_GET[ self::NOTE_ARG ] ) ? $_GET[ self::NOTE_ARG ] : '';
+		if ( isset( $notes[ $note ] ) ) {
+			echo '<p class="tr-app__notice' . ( 'mail_bad' === $note ? ' tr-app__notice--bad' : '' ) . '" role="status">' . esc_html( $notes[ $note ] ) . '</p>';
 		}
 	}
 
@@ -260,10 +263,10 @@ class TR_App {
 			'pw_sent' => sprintf( __( 'We sent an email to %s. Open it and choose your password.', 'tangnest-robotics' ), $user->user_email ),
 			'pw_wait' => __( 'We sent you an email a moment ago. Please look for it, also in your spam folder. You can ask again in 5 minutes.', 'tangnest-robotics' ),
 			'pw_fail' => __( 'The email could not be sent. Please contact Tangnest.', 'tangnest-robotics' ),
-		];
+		] + TR_Profile::notes();
 		$note = isset( $_GET[ self::NOTE_ARG ] ) && is_string( $_GET[ self::NOTE_ARG ] ) ? $_GET[ self::NOTE_ARG ] : '';
 		if ( isset( $notes[ $note ] ) ) {
-			echo '<p class="tr-app__notice' . ( 'pw_fail' === $note ? ' tr-app__notice--bad' : '' ) . '" role="status">' . esc_html( $notes[ $note ] ) . '</p>';
+			echo '<p class="tr-app__notice' . ( in_array( $note, [ 'pw_fail', 'mail_bad', 'edit_no' ], true ) ? ' tr-app__notice--bad' : '' ) . '" role="status">' . esc_html( $notes[ $note ] ) . '</p>';
 		}
 	}
 }
