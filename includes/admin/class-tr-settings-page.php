@@ -529,10 +529,11 @@ class TR_Settings_Page {
 						<td><input type="number" id="tr-irembopay-expiry" name="irembopay_expiry_hours" min="1" value="<?php echo esc_attr( $irembopay['expiry_hours'] ); ?>"></td>
 					</tr>
 					<tr>
-						<th><label for="tr-irembopay-webhook-url"><?php esc_html_e( 'Webhook URL', 'tangnest-robotics' ); ?></label></th>
+						<th><label for="tr-irembopay-webhook-url"><?php esc_html_e( 'Notice address (webhook)', 'tangnest-robotics' ); ?></label></th>
 						<td>
 							<input type="text" id="tr-irembopay-webhook-url" class="regular-text" readonly value="<?php echo esc_attr( TR_IremboPay_Settings::webhook_url() ); ?>" onclick="this.select();">
-							<p class="description"><?php esc_html_e( 'Paste this into the IremboPay merchant dashboard.', 'tangnest-robotics' ); ?></p>
+							<p class="description"><?php esc_html_e( 'Set this address in your IremboPay portal. Until you do, notices still arrive at the old address:', 'tangnest-robotics' ); ?><br><code><?php echo esc_html( TR_IremboPay_Settings::old_webhook_url() ); ?></code></p>
+							<p class="description"><?php esc_html_e( 'Both addresses work for Tangnest Robotics payments, and the log says which one a notice used. Change it only when nothing is sold through WooCommerce any more: notices about WooCommerce orders are not handled at the new address.', 'tangnest-robotics' ); ?></p>
 						</td>
 					</tr>
 					<tr>

@@ -90,14 +90,14 @@ class TR_App {
 
 	// ----------------------------------------------------------------- screens
 
-	/** Only screens that exist. @return array<string, array{0:string, 1:string}> name => [ menu word, title ] */
+	/** Only screens that exist. @return array<string, array{0:string, 1:string}> name => [ short word for the phone's menu, title ] */
 	public static function screens(): array {
 		return [
 			'overview' => [ __( 'Overview', 'tangnest-robotics' ), __( 'Overview', 'tangnest-robotics' ) ],
-			'children' => [ __( 'Children', 'tangnest-robotics' ), __( 'My children', 'tangnest-robotics' ) ],
+			'children' => [ __( 'Children', 'tangnest-robotics' ), __( 'My Children', 'tangnest-robotics' ) ],
 			'payments' => [ __( 'Payments', 'tangnest-robotics' ), __( 'Payments', 'tangnest-robotics' ) ],
-			'profile'  => [ __( 'Profile', 'tangnest-robotics' ), __( 'My profile', 'tangnest-robotics' ) ],
-			'help'     => [ __( 'Help', 'tangnest-robotics' ), __( 'Help & support', 'tangnest-robotics' ) ],
+			'profile'  => [ __( 'Profile', 'tangnest-robotics' ), __( 'My Profile', 'tangnest-robotics' ) ],
+			'help'     => [ __( 'Help', 'tangnest-robotics' ), __( 'Help & Support', 'tangnest-robotics' ) ],
 		];
 	}
 
@@ -130,6 +130,41 @@ class TR_App {
 		return [ isset( self::screens()[ $view ] ) ? $view : 'overview', null ];
 	}
 
+	const ICONS = [
+		'overview' => 'M3 11.5 12 4l9 7.5M5.5 10v10h13V10M10 20v-6h4v6',
+		'children' => 'M8.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 11a3 3 0 1 0-1-5.8M17 14.2c2.9.3 5 2.5 5 5.8',
+		'payments' => 'M3 6h18v12H3zM3 10h18M7 15h4',
+		'profile'  => 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21c0-4 3.5-7 8-7s8 3 8 7',
+		'help'     => 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.5v.2',
+		'wallet'   => 'M4 7.5V18a2 2 0 0 0 2 2h14V9H6a2 2 0 0 1 0-4h11v4M16.5 14.5v.2',
+		'cap'      => 'M12 5 2 10l10 5 10-5-10-5ZM6 12.5V17c3.5 2.7 8.5 2.7 12 0v-4.5M22 10v6',
+		'mail'     => 'M3 6h18v12H3zM3.5 6.5 12 13l8.5-6.5',
+		'phone'    => 'M6 3h3.5l1.5 5-2.2 1.5a12 12 0 0 0 5.7 5.7L16 13l5 1.5V18a3 3 0 0 1-3 3C10.3 21 3 13.7 3 6a3 3 0 0 1 3-3Z',
+		'lock'     => 'M5 11h14v10H5zM8 11V8a4 4 0 0 1 8 0v3M12 15v2.5',
+		'open'     => 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
+		'check'    => 'M5 12.5 10 17.5 19.5 7',
+		'chevron'  => 'm9 5 7 7-7 7',
+	];
+
+	/** A line drawing, for the eye only: words are always next to it. */
+	public static function icon( string $name, string $class = 'tr-app__icon' ): string {
+		return '<svg class="' . esc_attr( $class ) . '" viewBox="0 0 24 24" aria-hidden="true"><path d="' . esc_attr( self::ICONS[ $name ] ) . '"/></svg>';
+	}
+
+	/** The age as a small coloured chip; '' without a believable date of birth. Two tints, by turns: they mean nothing. */
+	public static function age_chip( object $student ): string {
+		$age = TR_App_Data::age( $student );
+
+		return '' === $age ? '' : '<span class="tr-app__age tr-app__age--' . ( (int) $student->id % 2 ) . '">' . esc_html( $age ) . '</span>';
+	}
+
+	/** The slot assets/img/welcome-family.png (or .webp, .jpg), else the drawn robot. */
+	public static function welcome_picture(): string {
+		$url = TR_Child_Pictures::image_url( 'welcome-family', [ 'png', 'webp', 'jpg' ] );
+
+		return '' !== $url ? '<img class="tr-app__family" src="' . esc_url( $url ) . '" alt="">' : '<svg class="tr-app__robot" viewBox="0 0 160 130" aria-hidden="true"><path d="M80 24V10" stroke="#f5b400" stroke-width="5" stroke-linecap="round"/><circle cx="80" cy="9" r="7" fill="#f5b400"/><rect x="36" y="24" width="88" height="62" rx="18" fill="#19b7e6"/><rect x="47" y="36" width="66" height="36" rx="12" fill="#0f2a47"/><circle cx="66" cy="52" r="6" fill="#fff"/><circle cx="94" cy="52" r="6" fill="#fff"/><path d="M70 63q10 7 20 0" fill="none" stroke="#f5b400" stroke-width="4" stroke-linecap="round"/><path d="M28 46v20M132 46v20" stroke="#f5b400" stroke-width="7" stroke-linecap="round"/><rect x="50" y="92" width="60" height="38" rx="12" fill="#1a86f0"/><path d="M50 104 30 92M110 104l22-18" stroke="#19b7e6" stroke-width="8" stroke-linecap="round"/><circle cx="80" cy="110" r="7" fill="#f5b400"/></svg>';
+	}
+
 	/** A part of the app. $vars are its variables. */
 	public static function part( string $name, array $vars = [] ): void {
 		extract( $vars, EXTR_SKIP );
@@ -150,18 +185,18 @@ class TR_App {
 	 * address the site's theme is given, else '' (no link).
 	 */
 	public static function enroll_url(): string {
-		$settings = TR_Online::settings();
-		if ( $settings['enabled'] && $settings['page_id'] > 0 && 'publish' === get_post_status( $settings['page_id'] ) ) {
-			return (string) get_permalink( $settings['page_id'] );
+		$page = TR_Online_Registration::open_url();
+		if ( '' !== $page ) {
+			return $page;
 		}
 		$url = apply_filters( 'tangnest_theme_enroll_url', '' );
 
 		return is_string( $url ) ? $url : '';
 	}
 
-	/** The child's circle. The filter may return a picture's address (later: pictures parents can pick). */
+	/** The child's circle. The picture the parent or staff chose, or the first letter. The filter may return another address. */
 	public static function avatar( object $student ): string {
-		$picture = (string) apply_filters( 'tr_child_avatar_url', '', $student );
+		$picture = (string) apply_filters( 'tr_child_avatar_url', TR_Child_Pictures::url( TR_Child_Pictures::chosen( (int) $student->id ) ), $student );
 		$class   = 'tr-app__avatar tr-app__avatar--' . ( (int) $student->id % 6 );
 
 		return '' !== $picture
@@ -169,7 +204,7 @@ class TR_App {
 			: '<span class="' . esc_attr( $class ) . '" aria-hidden="true">' . esc_html( mb_strtoupper( mb_substr( TR_Online_Cards::name( $student ), 0, 1 ) ) ) . '</span>';
 	}
 
-	/** "Get a new password" was pressed: back to the screen it is on. */
+	/** "Generate new password" was pressed: back to the screen it is on. */
 	public static function after_new_password( int $student_id ): string {
 		$back = isset( $_POST['tr_app_back'] ) && is_string( $_POST['tr_app_back'] ) ? $_POST['tr_app_back'] : '';
 		if ( 'child' === $back ) {

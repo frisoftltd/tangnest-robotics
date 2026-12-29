@@ -58,6 +58,20 @@ class TR_Online_Registration {
 		return $url ? $url : home_url( '/' );
 	}
 
+	/** The page chosen in the settings while parents can really register there, else ''. */
+	public static function open_url(): string {
+		$settings = TR_Online::settings();
+
+		return $settings['enabled'] && $settings['page_id'] > 0 && 'publish' === get_post_status( $settings['page_id'] ) ? (string) get_permalink( $settings['page_id'] ) : '';
+	}
+
+	/** v0.18.0: ?tr_package=ID from a course page. Only a package that is on the form; anything else chooses nothing. */
+	private static function asked_package( array $packages ): int {
+		$asked = isset( $_GET[ TR_Course_Gate::PACKAGE_ARG ] ) && is_scalar( $_GET[ TR_Course_Gate::PACKAGE_ARG ] ) ? absint( $_GET[ TR_Course_Gate::PACKAGE_ARG ] ) : 0;
+
+		return in_array( $asked, array_map( static fn( $package ) => (int) $package->id, $packages ), true ) ? $asked : 0;
+	}
+
 	private function is_registration_page(): bool {
 		$page_id = TR_Online::settings()['page_id'];
 
@@ -738,7 +752,7 @@ class TR_Online_Registration {
 		$errors = $state['errors'] ?? [];
 
 		$children = ! empty( $values['children'] ) ? $values['children'] : [ [ 'first_name' => '', 'last_name' => '', 'email' => '' ] ];
-		$selected = (int) ( $values['package_id'] ?? 0 );
+		$selected = (int) ( $values['package_id'] ?? self::asked_package( $packages ) );
 		if ( 0 === $selected && 1 === count( $packages ) ) {
 			$selected = (int) $packages[0]->id;
 		}

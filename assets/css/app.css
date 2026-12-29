@@ -1,13 +1,15 @@
 /*
- * The parent app -- v0.16.0. Every rule is under .tr-app and nothing comes from
+ * The parent app -- v0.18.0. Every rule is under .tr-app and nothing comes from
  * the theme. Mobile first; the menu is a bottom bar below 1024px and a column
- * from there. Colours: change them here only.
+ * from there. Colours: change them here only. --blue is a little darker than
+ * the bright blue of the design, so that white words on it can be read.
  */
 @font-face { font-family: "TR Inter"; src: url("../fonts/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 
-body.tr-app-page { margin: 0; padding: 0; background: #eef6fb; }
+body.tr-app-page { margin: 0; padding: 0; background: #f3f7fb; }
 .tr-app {
-	--navy: #132241; --teal: #0b6f7c; --turquoise: #06d5d9; --yellow: #ffd166; --page: #eef6fb; --text: #20364f; --muted: #52677d; --line: #d5e4eb;
+	--navy: #0f2a47; --blue: #1775d8; --bright: #1a86f0; --turquoise: #19b7e6; --page: #f3f7fb; --text: #132241; --muted: #56677d; --line: #e1eaf3;
+	--yellow: #f5b400; --yellow-bg: #fff6d6; --green: #22a35f; --green-bg: #e6f7ee; --blue-bg: #e3f0ff; --shadow: 0 4px 18px rgba(15, 42, 71, .07);
 	min-height: 100vh; background: var(--page); color: var(--text); text-align: left;
 	font: 400 16px/1.5 "TR Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; overflow-wrap: break-word;
 }
@@ -16,50 +18,57 @@ body.tr-app-page { margin: 0; padding: 0; background: #eef6fb; }
 .tr-app h1, .tr-app h2, .tr-app h3 { margin: 0; padding: 0; color: var(--navy); font: 700 18px/1.3 "TR Inter", system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
 .tr-app h2 { font-size: 20px; }
 .tr-app p { margin: 0; padding: 0; }
-.tr-app a { color: var(--teal); }
+.tr-app a { color: var(--blue); }
 .tr-app a:focus-visible, .tr-app button:focus-visible, .tr-app summary:focus-visible, .tr-app input:focus-visible, .tr-app select:focus-visible { outline: 3px solid var(--turquoise); outline-offset: 2px; }
 
 /* ------------------------------------------------------------ menu and top */
+.tr-app .tr-app__icon { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .tr-app .tr-app__nav { position: fixed; z-index: 50; right: 0; bottom: 0; left: 0; padding-bottom: env(safe-area-inset-bottom); background: var(--navy); }
 .tr-app .tr-app__nav ul { display: flex; margin: 0; padding: 0; list-style: none; }
 .tr-app .tr-app__nav li { flex: 1 1 0; min-width: 0; margin: 0; padding: 0; }
-.tr-app .tr-app__nav li a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 62px; border-top: 3px solid transparent; color: #e2effe; font-size: 12px; font-weight: 600; line-height: 1.2; text-decoration: none; }
-.tr-app .tr-app__nav svg { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.tr-app .tr-app__nav a.is-here { border-color: var(--turquoise); color: var(--turquoise); }
-.tr-app .tr-app__brand, .tr-app .tr-app__logout { display: none; }
-.tr-app .tr-app__top { position: sticky; z-index: 40; top: var(--wp-admin--admin-bar--height, 0); display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; padding: 8px 16px; background: #fff; border-bottom: 1px solid var(--line); }
-.tr-app .tr-app__top h1 { min-width: 0; font-size: 20px; }
-.tr-app .tr-app__user { position: relative; flex: none; }
-.tr-app .tr-app__user summary { display: flex; align-items: center; gap: 8px; min-height: 48px; font-weight: 600; list-style: none; cursor: pointer; }
-.tr-app .tr-app__user summary::-webkit-details-marker { display: none; }
-.tr-app .tr-app__user summary::after { width: 8px; height: 8px; margin: -4px 2px 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); content: ""; }
+.tr-app .tr-app__nav li a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 62px; border-top: 3px solid transparent; color: #dbe8f6; font-size: 12px; font-weight: 600; line-height: 1.2; text-decoration: none; }
+.tr-app .tr-app__nav a.is-here { border-color: var(--turquoise); color: #5fd2f5; }
+.tr-app .tr-app__brand, .tr-app .tr-app__account, .tr-app .tr-app__long, .tr-app .tr-app__home-crumb, .tr-app .tr-app__slash, .tr-app .tr-app__ask { display: none; }
+.tr-app .tr-app__top { position: sticky; z-index: 40; top: var(--wp-admin--admin-bar--height, 0); display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: #fff; }
+.tr-app .tr-app__crumbs { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--muted); }
+.tr-app .tr-app__crumbs h1 { min-width: 0; font-size: 18px; }
+.tr-app .tr-app__home-crumb { color: var(--muted); font-weight: 500; text-decoration: none; }
+.tr-app .tr-app__tools { display: flex; flex: none; align-items: center; gap: 12px; }
+.tr-app .tr-app__ask { align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 50%; color: var(--muted); }
+.tr-app .tr-app__ask:hover { background: var(--page); color: var(--bright); }
+.tr-app .tr-app__user, .tr-app .tr-app__account { position: relative; flex: none; }
+.tr-app .tr-app__user summary, .tr-app .tr-app__account summary { display: flex; align-items: center; gap: 8px; min-height: 48px; font-weight: 600; list-style: none; cursor: pointer; }
+.tr-app summary::-webkit-details-marker { display: none; }
+.tr-app .tr-app__user summary::after, .tr-app .tr-app__account summary::after { width: 8px; height: 8px; margin: -4px 2px 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); content: ""; }
 .tr-app .tr-app__user-name { overflow: hidden; max-width: 110px; text-overflow: ellipsis; white-space: nowrap; }
-.tr-app .tr-app__initial { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; background: var(--yellow); color: var(--navy); font-weight: 700; }
-.tr-app .tr-app__user div { position: absolute; top: 100%; right: 0; min-width: 190px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 8px 24px rgba(19, 34, 65, .16); }
-.tr-app .tr-app__user div a { display: flex; align-items: center; min-height: 48px; padding: 0 12px; border-radius: 8px; color: var(--text); font-weight: 600; text-decoration: none; }
-.tr-app .tr-app__user div a:hover { background: var(--page); }
-.tr-app .tr-app__main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 1120px; margin: 0 auto; padding: 16px 16px 96px; }
+.tr-app .tr-app__initial { display: flex; flex: none; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; background: var(--bright); color: #fff; font-size: 18px; font-weight: 700; }
+.tr-app .tr-app__user div, .tr-app .tr-app__account div { position: absolute; top: 100%; right: 0; min-width: 190px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 10px 28px rgba(15, 42, 71, .18); }
+.tr-app .tr-app__user div a, .tr-app .tr-app__account div a { display: flex; align-items: center; min-height: 48px; padding: 0 12px; border-radius: 8px; color: var(--text); font-weight: 600; text-decoration: none; }
+.tr-app .tr-app__user div a:hover, .tr-app .tr-app__account div a:hover { background: var(--page); }
+.tr-app .tr-app__main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 1280px; margin: 0 auto; padding: 16px 16px 96px; }
 
 /* ---------------------------------------------------------------- building blocks */
-.tr-app .tr-app__panel, .tr-app .tr-app__card, .tr-app .tr-app__tile, .tr-app .tr-app__row, .tr-app .tr-app-form, .tr-app .tr-dashboard__card, .tr-app .tr-dashboard__due-card, .tr-app .tr-dashboard__invoice-row { padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
-.tr-app .tr-app__panel, .tr-app .tr-app__card, .tr-app .tr-app__tile, .tr-app .tr-app__access { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+.tr-app .tr-app__panel, .tr-app .tr-app__card, .tr-app .tr-app__tile, .tr-app .tr-app__row, .tr-app .tr-app-form, .tr-app .tr-dashboard__card, .tr-app .tr-dashboard__due-card, .tr-app .tr-dashboard__invoice-row { padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: var(--shadow); }
+.tr-app .tr-app__panel, .tr-app .tr-app__card, .tr-app .tr-app__access { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
 .tr-app .tr-app__cards, .tr-app .tr-app__panels, .tr-app .tr-app__tiles, .tr-app .tr-dashboard__cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .tr-app .tr-app__section, .tr-app .tr-dashboard__section-title { margin-top: 8px; font-size: 18px; }
 .tr-app .tr-app__small, .tr-app .tr-dashboard__hint, .tr-app .tr-dashboard__due-sub, .tr-app .tr-dashboard__progress-label, .tr-app .tr-dashboard__invoice-range, .tr-app .tr-dashboard__invoice-meta { color: var(--muted); font-size: 14px; font-weight: 400; }
 .tr-app .tr-app__btn, .tr-app .tr-payment-button, .tr-app .tr-dashboard__button, .tr-app .tr-app__login input[type="submit"], .tr-app .tr-app-form__submit {
-	display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; margin: 0; padding: 10px 18px; border: 2px solid var(--teal); border-radius: 12px; background: var(--teal); box-shadow: none; color: #fff;
+	display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; margin: 0; padding: 10px 14px; border: 2px solid var(--blue); border-radius: 10px; background: var(--blue); box-shadow: none; color: #fff;
 	font: 600 16px/1.25 "TR Inter", system-ui, sans-serif; letter-spacing: 0; text-align: center; text-decoration: none; text-transform: none; cursor: pointer;
 }
-.tr-app .tr-app__btn:hover, .tr-app .tr-payment-button:hover, .tr-app .tr-dashboard__button:hover, .tr-app .tr-app__login input[type="submit"]:hover, .tr-app .tr-app-form__submit:hover { border-color: #095a65; background: #095a65; }
-.tr-app .tr-app__btn--second, .tr-app .tr-app-form__add { border: 2px solid var(--teal); background: #fff; color: var(--teal); }
-.tr-app .tr-app__btn--second:hover { border-color: var(--teal); background: var(--page); }
-.tr-app .tr-app__text-btn { display: block; width: 100%; min-height: 48px; margin: 0; padding: 0 8px; border: 0; background: none; box-shadow: none; color: var(--teal); font: 600 15px/1.3 "TR Inter", system-ui, sans-serif; text-decoration: underline; cursor: pointer; }
+.tr-app .tr-app__btn:hover, .tr-app .tr-payment-button:hover, .tr-app .tr-dashboard__button:hover, .tr-app .tr-app__login input[type="submit"]:hover, .tr-app .tr-app-form__submit:hover { border-color: #1064bd; background: #1064bd; }
+.tr-app .tr-app__btn--second, .tr-app .tr-app-form__add { border: 2px solid var(--blue); background: #fff; color: var(--blue); }
+.tr-app .tr-app__btn--second:hover { border-color: var(--blue); background: var(--blue-bg); }
+.tr-app .tr-app__btn[disabled] { border-color: #cfd9e4; background: #f3f6f9; color: #6a7a8d; cursor: default; }
+.tr-app .tr-app__btn .tr-app__icon { width: 18px; height: 18px; stroke-width: 2.2; }
+.tr-app .tr-app__text-btn { display: block; width: 100%; min-height: 48px; margin: 0; padding: 0 8px; border: 0; background: none; box-shadow: none; color: var(--blue); font: 600 15px/1.3 "TR Inter", system-ui, sans-serif; text-decoration: underline; cursor: pointer; }
 .tr-app .tr-app__link { display: inline-flex; align-items: center; min-height: 48px; font-weight: 600; overflow-wrap: anywhere; }
 .tr-app form { margin: 0; }
 .tr-app .tr-app__badge, .tr-app .tr-dashboard__status, .tr-app .tr-badge { display: inline-block; padding: 4px 12px; border-radius: 99px; background: #e8edf3; color: #3f4f63; font-size: 14px; font-weight: 600; line-height: 1.4; }
-.tr-app .tr-app__badge--ok, .tr-app .tr-dashboard__status--active, .tr-app .tr-badge--paid, .tr-app .tr-badge--waived { background: #dff5e6; color: #146534; }
-.tr-app .tr-app__badge--pay, .tr-app .tr-badge--pending { background: #fff1c9; color: #6b4e00; }
-.tr-app .tr-app__badge--trial { background: #ddf7f8; color: #0a5964; }
+.tr-app .tr-app__badge--ok, .tr-app .tr-dashboard__status--active, .tr-app .tr-badge--paid, .tr-app .tr-badge--waived { background: var(--green-bg); color: #13693c; }
+.tr-app .tr-app__badge--pay, .tr-app .tr-badge--pending { background: var(--yellow-bg); color: #6b4e00; }
+.tr-app .tr-app__badge--trial { background: #dcf4fc; color: #0b5670; }
 .tr-app .tr-app__badge--paused, .tr-app .tr-badge--overdue { background: #fde5e3; color: #9b2119; }
 .tr-app .tr-app__notice, .tr-app .tr-dashboard__notice, .tr-app .tr-app-form__notice { padding: 14px 16px; border: 1px solid var(--line); border-left: 4px solid var(--turquoise); border-radius: 12px; background: #fff; }
 .tr-app .tr-app__notice--bad, .tr-app .tr-dashboard__notice--dead, .tr-app .tr-app-form__notice--error { border-left-color: #b3261e; }
@@ -68,34 +77,97 @@ body.tr-app-page { margin: 0; padding: 0; background: #eef6fb; }
 .tr-app .tr-app__pair { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
 .tr-app .tr-app__pair > span { min-width: 5.5em; color: var(--muted); }
 .tr-app .tr-app__pair > strong { color: var(--navy); overflow-wrap: anywhere; user-select: all; }
-.tr-app .tr-app__access .tr-app__pair > strong { font-size: 19px; }
 .tr-app .tr-app__access { gap: 8px; }
+.tr-app .tr-app__label { color: var(--muted); font-size: 14px; font-weight: 600; }
+.tr-app .tr-app__field { display: flex; align-items: center; min-height: 52px; padding-left: 14px; border: 1px solid #d3dfeb; border-radius: 10px; background: #f8fbfe; }
+.tr-app .tr-app__field > strong { flex: 1; min-width: 0; color: var(--text); font-size: 18px; overflow-wrap: anywhere; user-select: all; }
+.tr-app .tr-app__field > span { padding: 8px 14px 8px 0; }
+.tr-app .tr-app__copy { position: relative; flex: none; overflow: hidden; width: 50px; height: 50px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: none; box-shadow: none; color: var(--bright); font-size: 0; cursor: pointer; }
+.tr-app .tr-app__copy::before { position: absolute; inset: 14px; background: currentColor; content: ""; -webkit-mask: var(--sign) center / contain no-repeat; mask: var(--sign) center / contain no-repeat; --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M9 9h11v11H9zM5 15H4V4h11v1'/%3E%3C/svg%3E"); }
+.tr-app .tr-app__copy.is-copied { color: var(--green); }
+.tr-app .tr-app__copy.is-copied::before { --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5 10 17.5 19.5 7'/%3E%3C/svg%3E"); }
+.tr-app .tr-app__copy:hover { background: var(--blue-bg); }
+.tr-app .tr-app__pair-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.tr-app .tr-app__pair-buttons .tr-app__btn { height: 100%; padding-right: 8px; padding-left: 8px; font-size: 15px; line-height: 1.3; }
+.tr-app .tr-app__info { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 10px; background: var(--blue-bg); color: #0f4f96; font-size: 14px; }
+.tr-app .tr-app__info .tr-app__icon { width: 20px; height: 20px; }
+.tr-app .tr-app__tag { display: inline-block; padding: 2px 9px; border-radius: 99px; background: var(--blue-bg); color: #0f4f96; font-size: 12px; font-weight: 600; line-height: 1.5; }
+.tr-app .tr-app__age { display: inline-block; white-space: nowrap; padding: 2px 11px; border-radius: 99px; background: #e3f0ff; color: #0f4f96; font-size: 13px; font-weight: 600; }
+.tr-app .tr-app__age--1 { background: #ffe5ef; color: #97204f; }
+.tr-app .tr-app__round { display: block; width: 44px; height: 44px; padding: 10px; border-radius: 50%; background: var(--blue-bg); color: var(--bright); }
 .tr-app .tr-dashboard__login-both { white-space: pre-line; overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- overview */
-.tr-app .tr-app__welcome { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px; border-radius: 20px; background: var(--navy); color: #e2effe; }
-.tr-app .tr-app__welcome h2 { margin-bottom: 4px; color: #fff; font-size: 22px; }
+.tr-app .tr-app__welcome { display: flex; align-items: center; justify-content: space-between; gap: 12px; overflow: hidden; padding: 20px; border: 1px solid #d9e9f8; border-radius: 16px; background: linear-gradient(100deg, #fff 0%, #eef7ff 45%, #dbeeff 100%); box-shadow: var(--shadow); }
+.tr-app .tr-app__welcome > div { min-width: 0; }
+.tr-app .tr-app__welcome h2 { margin-bottom: 6px; font-size: 24px; font-weight: 800; }
+.tr-app .tr-app__today { margin-top: 8px; color: var(--navy); font-weight: 600; }
 .tr-app .tr-app__robot { flex: none; width: 92px; height: auto; }
-.tr-app .tr-app__tile { gap: 6px; }
-.tr-app .tr-app__tile h3 { color: var(--muted); font-size: 15px; font-weight: 600; }
-.tr-app .tr-app__tile--due { border-top: 4px solid var(--yellow); }
-.tr-app .tr-app__figure { color: var(--navy); font-size: 24px; font-weight: 700; line-height: 1.25; }
-.tr-app .tr-app__card-head { display: flex; align-items: center; gap: 14px; }
-.tr-app .tr-app__card-head > div { min-width: 0; }
-.tr-app .tr-app__avatar { display: flex; flex: none; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 50%; background: var(--teal); color: #fff; font-size: 22px; font-weight: 700; object-fit: cover; }
+.tr-app .tr-app__family { flex: none; width: 120px; max-height: 180px; margin: -8px 0 -20px; object-fit: contain; object-position: bottom; }
+.tr-app .tr-app__tile { position: relative; display: flex; align-items: center; gap: 14px; padding-right: 40px; color: var(--text); text-decoration: none; }
+.tr-app .tr-app__tile::after { position: absolute; top: 50%; right: 18px; width: 9px; height: 9px; margin-top: -5px; border: solid var(--muted); border-width: 2px 2px 0 0; transform: rotate(45deg); content: ""; }
+.tr-app .tr-app__tile:hover { border-color: #b9d6f3; }
+.tr-app .tr-app__tile > div { min-width: 0; }
+.tr-app .tr-app__tile .tr-app__round { width: 56px; height: 56px; padding: 13px; }
+.tr-app .tr-app__tile--yellow { background: linear-gradient(120deg, #fff 30%, var(--yellow-bg)); }
+.tr-app .tr-app__tile--yellow .tr-app__round { background: #ffefb8; color: #a87900; }
+.tr-app .tr-app__tile--green { background: linear-gradient(120deg, #fff 30%, var(--green-bg)); }
+.tr-app .tr-app__tile--green .tr-app__round { background: #d0f0de; color: var(--green); }
+.tr-app .tr-app__tile--blue { background: linear-gradient(120deg, #fff 30%, #edf5ff); }
+.tr-app .tr-app__tile h3 { color: var(--muted); font-size: 14px; font-weight: 600; }
+.tr-app .tr-app__figure { color: var(--navy); font-size: 23px; font-weight: 800; line-height: 1.3; }
+.tr-app .tr-app__heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; }
+.tr-app .tr-app__link { color: var(--blue); text-decoration: none; }
+.tr-app .tr-app__link:hover { text-decoration: underline; }
+.tr-app .tr-app__card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.tr-app .tr-app__card-head > div { flex: 1 1 130px; min-width: 0; }
+.tr-app .tr-app__card-head > .tr-app__badge { flex: none; align-self: flex-start; }
+.tr-app .tr-app__card-head h3 { font-size: 19px; }
+.tr-app .tr-app__course { color: var(--navy); font-weight: 700; }
+.tr-app .tr-app__avatar { display: flex; flex: none; align-items: center; justify-content: center; width: 80px; height: 80px; border-radius: 50%; background: #1775d8; color: #fff; font-size: 32px; font-weight: 700; object-fit: cover; }
+.tr-app .tr-dashboard__card .tr-app__avatar { width: 56px; height: 56px; font-size: 24px; }
 .tr-app .tr-app__avatar--1 { background: #6a4bb5; }
 .tr-app .tr-app__avatar--2 { background: #b3472f; }
 .tr-app .tr-app__avatar--3 { background: #2b62b8; }
 .tr-app .tr-app__avatar--4 { background: #a8326b; }
 .tr-app .tr-app__avatar--5 { background: #3c7429; }
 .tr-app .tr-app__progress { display: grid; gap: 6px; }
+.tr-app .tr-app__bar-row { display: flex; align-items: center; gap: 12px; }
+.tr-app .tr-app__bar-row .tr-app__bar { flex: 1; }
 .tr-app .tr-app__bar, .tr-app .tr-dashboard__progress-bar { overflow: hidden; height: 10px; border-radius: 99px; background: #dce9f0; }
-.tr-app .tr-app__bar span, .tr-app .tr-dashboard__progress-fill { display: block; height: 100%; border-radius: 99px; background: var(--turquoise); }
+.tr-app .tr-app__bar span, .tr-app .tr-dashboard__progress-fill { display: block; height: 100%; border-radius: 99px; background: var(--bright); }
 .tr-app .tr-app__actions { display: grid; gap: 10px; }
-.tr-app .tr-dashboard__money--due { display: grid; gap: 10px; padding: 14px; border: 1px solid #f3dfa4; border-radius: 12px; background: #fff9e8; }
+.tr-app .tr-dashboard__money--due { display: grid; gap: 10px; padding: 14px; border: 1px solid #f6e2a0; border-radius: 12px; background: var(--yellow-bg); }
 .tr-app .tr-dashboard__money--paid { color: #146534; font-weight: 600; }
-.tr-app .tr-dashboard__add-child { display: flex; align-items: center; justify-content: center; min-height: 72px; padding: 16px; border: 2px dashed var(--teal); border-radius: 16px; background: #fff; font-weight: 600; text-decoration: none; }
-.tr-app .tr-app__pick { display: grid; gap: 6px; }
+.tr-app .tr-dashboard__add-child { display: flex; align-items: center; justify-content: center; min-height: 72px; padding: 16px; border: 2px dashed var(--blue); border-radius: 16px; background: #fff; font-weight: 600; text-decoration: none; }
+.tr-app #tr-app-access { position: relative; }
+.tr-app .tr-app__pick { position: absolute; z-index: 1; top: 58px; right: 18px; left: 18px; }
+.tr-app .tr-app__pick select { height: 72px; opacity: 0; cursor: pointer; }
+.tr-app .tr-app__picked { position: relative; display: flex; align-items: center; gap: 12px; min-height: 72px; margin-bottom: 12px; padding: 9px 12px; border: 1px solid #d3dfeb; border-radius: 12px; background: #fff; }
+.tr-app .tr-app__pick:focus-within ~ .tr-app__kid .tr-app__picked { outline: 3px solid var(--turquoise); outline-offset: 2px; }
+.tr-app .tr-app__picked > div { flex: 1; min-width: 0; }
+.tr-app .tr-app__picked h3 { font-size: 16px; }
+.tr-app .tr-app__picked .tr-app__avatar { width: 48px; height: 48px; font-size: 20px; }
+.tr-app .tr-app__picked .tr-app__tag { position: absolute; top: -11px; right: 12px; border: 1px solid #c5defa; }
+.tr-app .tr-app__picked .tr-app__icon { width: 16px; height: 16px; color: var(--muted); transform: rotate(90deg); }
+.tr-app #tr-app-access:not(.has-pick) .tr-app__tag, .tr-app #tr-app-access:not(.has-pick) .tr-app__picked .tr-app__icon { display: none; }
+.tr-app #tr-app-access:not(.has-pick) .tr-app__kid + .tr-app__kid { margin-top: 12px; }
+.tr-app .tr-app__facts, .tr-app .tr-app__events { display: grid; margin: 0; padding: 0; list-style: none; }
+.tr-app .tr-app__facts li, .tr-app .tr-app__events li { display: flex; align-items: center; gap: 12px; margin: 0; padding: 11px 0; border-top: 1px solid var(--line); }
+.tr-app .tr-app__facts li:first-child, .tr-app .tr-app__events li:first-child { padding-top: 0; border-top: 0; }
+.tr-app .tr-app__facts li > div, .tr-app .tr-app__events li > div { min-width: 0; }
+.tr-app .tr-app__facts strong { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.tr-app .tr-app__events li .tr-app__round { width: 38px; height: 38px; padding: 9px; background: var(--green-bg); color: var(--green); }
+.tr-app .tr-app__events .tr-app__event--payment .tr-app__round { background: var(--yellow-bg); color: #a87900; }
+.tr-app .tr-app__events p { line-height: 1.4; }
+
+/* ------------------------------------------------------------ choose a picture */
+.tr-app .tr-app__picture summary { display: inline-flex; align-items: center; min-height: 48px; color: var(--blue); font-weight: 600; list-style: none; cursor: pointer; }
+.tr-app .tr-app__pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; padding-top: 4px; }
+.tr-app .tr-app__pictures button { display: flex; align-items: center; justify-content: center; min-height: 64px; margin: 0; padding: 4px; border: 3px solid transparent; border-radius: 16px; background: none; box-shadow: none; cursor: pointer; }
+.tr-app .tr-app__pictures button:hover { background: var(--blue-bg); }
+.tr-app .tr-app__pictures button[aria-pressed="true"] { border-color: var(--bright); }
+.tr-app .tr-app__pictures img, .tr-app .tr-app__pictures .tr-app__avatar { width: 56px; height: 56px; border-radius: 50%; font-size: 22px; object-fit: cover; }
 
 /* ------------------------------------------------------ one child, payments */
 .tr-app .tr-app__lessons { margin: 0; padding: 0; list-style: none; }
@@ -103,7 +175,7 @@ body.tr-app-page { margin: 0; padding: 0; background: #eef6fb; }
 .tr-app .tr-app__lessons li > span:nth-child(2) { flex: 1; min-width: 0; }
 .tr-app .tr-app__lessons li > .tr-app__small { flex: none; }
 .tr-app .tr-app__tick { display: flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border: 2px solid #b7cdd8; border-radius: 50%; font-size: 15px; font-weight: 700; }
-.tr-app .is-done .tr-app__tick { border-color: var(--teal); background: var(--teal); color: #fff; }
+.tr-app .is-done .tr-app__tick { border-color: #1b8a50; background: #1b8a50; color: #fff; }
 .tr-app .tr-app__rows { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .tr-app .tr-app__row { display: grid; gap: 10px; margin: 0; }
 .tr-app .tr-app__sum, .tr-app .tr-dashboard__invoice-amount { color: var(--navy); font-size: 18px; font-weight: 700; }
@@ -136,7 +208,7 @@ body.tr-app-page { margin: 0; padding: 0; background: #eef6fb; }
 .tr-app .tr-app-form__error { margin-top: 6px; color: #9b2119; font-size: 14px; font-weight: 600; }
 .tr-app .tr-app-form__consent { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; align-items: start; }
 .tr-app .tr-app-form__consent label { margin: 0; padding: 10px 0; font-weight: 400; }
-.tr-app input[type="checkbox"] { width: 24px; height: 24px; margin: 10px 0 0; accent-color: var(--teal); }
+.tr-app input[type="checkbox"] { width: 24px; height: 24px; margin: 10px 0 0; accent-color: var(--blue); }
 .tr-app .tr-app-form__price { padding: 16px; border-radius: 12px; background: var(--page); }
 .tr-app .tr-app-form__price > span { display: block; }
 .tr-app .tr-app-form__price-amount { color: var(--navy); font-size: 24px; font-weight: 700; }
@@ -148,36 +220,59 @@ body.tr-app-page { margin: 0; padding: 0; background: #eef6fb; }
 .tr-app .tr-app__login-links { display: grid; justify-items: start; padding-top: 8px; border-top: 1px solid var(--line); }
 .tr-app--plain .tr-app__main { padding-bottom: 32px; }
 
+@media (min-width: 480px) {
+	.tr-app .tr-app__actions { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+	.tr-app .tr-app__actions > :only-child, .tr-app .tr-app__actions > .tr-app__small { grid-column: 1 / -1; }
+}
 @media (min-width: 640px) {
-	.tr-app .tr-app__cards, .tr-app .tr-dashboard__cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-	.tr-app .tr-app__tiles { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); align-items: stretch; }
+	.tr-app .tr-app__tiles { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); align-items: stretch; }
 	.tr-app .tr-app__row { grid-template-columns: minmax(0, 1fr) auto minmax(150px, auto); align-items: center; gap: 20px; }
 	.tr-app .tr-app__row > :last-child { justify-self: end; width: auto; text-align: right; }
-	.tr-app .tr-dashboard__due-card .tr-payment-button, .tr-app .tr-dashboard__invoice-row .tr-payment-button { width: auto; justify-self: start; }
+	.tr-app .tr-dashboard__due-card .tr-payment-button, .tr-app .tr-dashboard__invoice-row .tr-payment-button { width: auto; justify-self: start; padding-right: 20px; padding-left: 20px; }
+	.tr-app .tr-app__row .tr-app__btn { padding-right: 20px; padding-left: 20px; }
 	.tr-app .tr-app__user-name { max-width: 220px; }
+	.tr-app .tr-app__ask { display: flex; }
+	.tr-app .tr-app__home-crumb { display: inline-flex; align-items: center; min-height: 48px; }
+	.tr-app .tr-app__slash { display: inline; }
 	.tr-app .tr-app-form, .tr-app .tr-app__narrow { width: 100%; max-width: 680px; }
 	.tr-app .tr-app-form { padding: 28px; }
 	.tr-app .tr-app-form__row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 	.tr-app .tr-app__robot { width: 130px; }
+	.tr-app .tr-app__family { width: 260px; }
+	.tr-app .tr-app__welcome { padding: 26px 34px; }
+	.tr-app .tr-app__welcome h2 { font-size: 30px; }
+}
+@media (min-width: 760px) {
+	.tr-app .tr-app__cards, .tr-app .tr-dashboard__cards, .tr-app .tr-app__panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 1024px) {
-	.tr-app { display: grid; grid-template-columns: 240px minmax(0, 1fr); }
+	.tr-app { display: grid; grid-template-columns: 260px minmax(0, 1fr); }
 	.tr-app--plain { grid-template-columns: minmax(0, 1fr); }
-	.tr-app .tr-app__nav { position: sticky; top: var(--wp-admin--admin-bar--height, 0); right: auto; bottom: auto; left: auto; display: flex; flex-direction: column; height: calc(100vh - var(--wp-admin--admin-bar--height, 0px)); padding: 24px 14px; overflow-y: auto; }
-	.tr-app .tr-app__brand { display: block; flex: none; margin: -8px 0 18px; padding: 8px 14px; border-radius: 12px; color: #fff; font-size: 22px; font-weight: 800; line-height: 33px; text-decoration: none; }
-	.tr-app .tr-app__user div .tr-app__home { display: none; }
-	.tr-app .tr-app__brand span { color: var(--turquoise); }
+	.tr-app .tr-app__nav { position: sticky; top: var(--wp-admin--admin-bar--height, 0); right: auto; bottom: auto; left: auto; display: flex; flex-direction: column; height: calc(100vh - var(--wp-admin--admin-bar--height, 0px)); padding: 20px 14px 16px; background: var(--navy) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 260 220' preserveAspectRatio='none'%3E%3Cpath d='M0 70C60 20 110 110 170 70S240 20 260 40V220H0Z' fill='%2319b7e6' fill-opacity='.10'/%3E%3Cpath d='M0 130C50 90 120 170 180 125S245 95 260 105V220H0Z' fill='%231a86f0' fill-opacity='.18'/%3E%3C/svg%3E") bottom / 100% 220px no-repeat; }
+	.tr-app .tr-app__brand { display: flex; flex: none; align-items: center; gap: 12px; min-height: 56px; margin: 0 0 24px; padding: 4px 8px; border-radius: 12px; color: #fff; text-decoration: none; }
+	.tr-app .tr-app__logo { display: flex; flex: none; align-items: center; justify-content: center; width: 46px; height: 46px; border-radius: 13px; background: linear-gradient(140deg, var(--turquoise), var(--bright)); font-size: 26px; font-weight: 800; }
+	.tr-app .tr-app__brand-words { display: grid; line-height: 1.2; }
+	.tr-app .tr-app__brand strong { font-size: 23px; font-weight: 800; }
+	.tr-app .tr-app__brand small { color: #4fcdf2; font-size: 12px; font-weight: 700; letter-spacing: .09em; }
+	.tr-app .tr-app__short { display: none; }
+	.tr-app .tr-app__long { display: inline; }
 	.tr-app .tr-app__nav ul { flex-direction: column; gap: 6px; }
 	.tr-app .tr-app__nav li { flex: none; }
-	.tr-app .tr-app__nav li a { flex-direction: row; justify-content: flex-start; gap: 14px; min-height: 50px; padding: 0 14px; border: 0; border-radius: 12px; font-size: 16px; }
-	.tr-app .tr-app__nav li a:hover { background: rgba(226, 239, 254, .1); }
-	.tr-app .tr-app__nav a.is-here, .tr-app .tr-app__nav a.is-here:hover { background: var(--turquoise); color: var(--navy); }
-	.tr-app .tr-app__logout { display: flex; align-items: center; min-height: 50px; margin-top: auto; padding: 0 14px; border-radius: 12px; color: #e2effe; font-weight: 600; text-decoration: none; }
-	.tr-app .tr-app__logout:hover { background: rgba(226, 239, 254, .1); }
-	.tr-app .tr-app__top { min-height: 76px; padding: 12px 32px; }
-	.tr-app .tr-app__top h1 { font-size: 24px; }
-	.tr-app .tr-app__main { gap: 22px; padding: 28px 32px 48px; }
-	.tr-app .tr-app__panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-	.tr-app .tr-app__welcome { padding: 26px 34px; }
-	.tr-app .tr-app__welcome h2 { font-size: 28px; }
+	.tr-app .tr-app__nav li a { flex-direction: row; justify-content: flex-start; gap: 14px; min-height: 48px; padding: 0 16px; border: 0; border-radius: 12px; font-size: 16px; }
+	.tr-app .tr-app__nav li a:hover { background: rgba(219, 232, 246, .1); }
+	.tr-app .tr-app__nav a.is-here, .tr-app .tr-app__nav a.is-here:hover { background: var(--turquoise); color: #fff; font-weight: 700; }
+	.tr-app .tr-app__account { display: block; margin-top: auto; padding-top: 20px; color: #fff; }
+	.tr-app .tr-app__account summary { min-height: 56px; padding: 0 14px 0 10px; border-radius: 12px; background: rgba(219, 232, 246, .1); }
+	.tr-app .tr-app__account summary::after { margin-top: 4px; margin-left: auto; transform: rotate(225deg); }
+	.tr-app .tr-app__account div { top: auto; right: 0; bottom: 100%; left: 0; margin-bottom: -12px; }
+	.tr-app .tr-app__user div .tr-app__home { display: none; }
+	.tr-app .tr-app__top { min-height: 72px; padding: 10px 32px; }
+	.tr-app .tr-app__crumbs h1 { font-size: 20px; }
+	.tr-app .tr-app__main { gap: 20px; padding: 24px 32px 48px; }
+	.tr-app .tr-app__cards, .tr-app .tr-dashboard__cards, .tr-app .tr-app__panels, .tr-app .tr-app__tiles { gap: 20px; }
+	.tr-app .tr-app__card { padding: 22px; }
+	.tr-app .tr-app__welcome { min-height: 150px; }
+}
+@media (min-width: 1200px) {
+	.tr-app .tr-app__panels--three { grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); }
 }

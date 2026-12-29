@@ -658,7 +658,8 @@ class TR_Online {
 			// $fire_hook stays true: Tutor Pro's bookkeeping hangs off Tutor's
 			// enrollment hooks. Its emails to a placeholder address are dropped by
 			// filter_pre_wp_mail().
-			$enrollment_id = (int) $tutor->do_enroll( $course_id, 0, $user_id );
+			// v0.18.0: nobody else can enrol in this course; the gate is open for this one call.
+			$enrollment_id = (int) TR_Course_Gate::as_plugin( static fn() => $tutor->do_enroll( $course_id, 0, $user_id ) );
 			if ( $enrollment_id <= 0 ) {
 				return 'failed';
 			}

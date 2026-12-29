@@ -77,8 +77,8 @@ function wp_set_password( $p, $id ) { $GLOBALS['PASSWORDS'][ $id ] = $p; $GLOBAL
 function get_current_user_id() { return $GLOBALS['ME']; } function is_user_logged_in() { return $GLOBALS['ME'] > 0; }
 function wp_get_current_user() { return get_userdata( $GLOBALS['ME'] ) ?: new WP_User(); }
 function user_can( $u, $c ) { $u = $u instanceof WP_User ? $u : get_userdata( $u ); return $u && 'editor' === $u->role; }
-function current_user_can( $c ) { return false; }
-function is_page( $id = 0 ) { return true; } function is_admin() { return false; }
+function current_user_can( $c ) { return in_array( $c, $GLOBALS['CAPS'] ?? [], true ); }
+function is_page( $id = 0 ) { return true; } function is_admin() { return ! empty( $GLOBALS['ADMIN'] ); }
 function get_post_type( $id ) { return 'courses'; } function get_bloginfo() { return 'Tangnest'; } function has_shortcode() { return false; }
 function wp_login_form( $a = [] ) { echo 'LOGIN FORM'; }
 function nocache_headers() {}
@@ -193,7 +193,7 @@ class Memory_DB {
 	}
 }
 
-foreach ( [ 'db', 'programs', 'families', 'students', 'invoices', 'family-events', 'camps', 'camp-registration', 'invoice-lines', 'child-passwords', 'access-tokens', 'online', 'online-registration', 'online-trials', 'online-add-child', 'child-links', 'online-cards', 'tutor-progress', 'app-data', 'app' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
+foreach ( [ 'db', 'programs', 'families', 'students', 'invoices', 'family-events', 'camps', 'camp-registration', 'invoice-lines', 'child-passwords', 'access-tokens', 'online', 'online-registration', 'online-trials', 'online-add-child', 'child-links', 'online-cards', 'tutor-progress', 'course-gate', 'child-pictures', 'app-data', 'app' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
 
 $failures = 0; $passes = 0;
 function check( bool $ok, string $label ): void { global $failures, $passes; if ( $ok ) { $passes++; echo "PASS: $label\n"; } else { $failures++; echo "FAIL: $label\n"; } }

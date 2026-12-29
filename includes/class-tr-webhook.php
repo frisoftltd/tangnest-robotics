@@ -14,8 +14,12 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  * at the payload before that route's own callback runs, claims it if the
  * invoiceNumber is one of ours, and otherwise returns $result completely
  * untouched so WooCommerce's own handler processes it exactly as it
- * always has. Our own route stays registered and working too, in case
- * the merchant account ever allows a second callback URL.
+ * always has.
+ *
+ * v0.18.0: our own route is the address to set in the IremboPay portal once
+ * nothing is sold through WooCommerce any more. The old address keeps working
+ * for our invoices, also with the WooCommerce plugins switched off:
+ * rest_pre_dispatch runs before WordPress looks for a route.
  *
  * permission_callback is '__return_true' on purpose: authenticity comes
  * from the HMAC signature, not from WordPress auth — IremboPay's servers
@@ -41,6 +45,10 @@ class TR_Webhook {
 	// slash, e.g. "/irembopay/v1/webhook".
 	const INTERCEPT_ROUTE_PATH = '/irembopay/v1/webhook';
 
+	/** v0.18.0: which address a notice came in on, for the log. */
+	const ADDRESS_OWN = 'own: /tangnest-robotics/v1/webhook';
+	const ADDRESS_OLD = 'old: /irembopay/v1/webhook';
+
 	/** The documented header first, then the one this plugin used to read. */
 	const SIGNATURE_HEADERS = [ 'irembopay-signature', 'x-irembopay-signature' ];
 
@@ -61,7 +69,7 @@ class TR_Webhook {
 	}
 
 	public function handle( WP_REST_Request $request ): WP_REST_Response {
-		return self::process( $request->get_body(), self::signature_headers( $request ) );
+		return self::process( $request->get_body(), self::signature_headers( $request ), self::ADDRESS_OWN );
 	}
 
 	/** @return array<string,string> Header name => value, only the ones that arrived. */
@@ -202,7 +210,7 @@ class TR_Webhook {
 			}
 
 			$claimed  = true;
-			$response = self::process( $raw_body, self::signature_headers( $request ) );
+			$response = self::process( $raw_body, self::signature_headers( $request ), self::ADDRESS_OLD );
 			$outcome  = 'http_' . $response->get_status();
 
 			return $response;
@@ -237,8 +245,9 @@ class TR_Webhook {
 	 * duplicates the idempotency check or the mark_paid_and_advance() call.
 	 *
 	 * @param array<string,string> $signatures See signature_headers().
+	 * @param string               $address    ADDRESS_OWN or ADDRESS_OLD. For the log only: both are handled the same.
 	 */
-	public static function process( string $raw_body, array $signatures = [] ): WP_REST_Response {
+	public static function process( string $raw_body, array $signatures = [], string $address = self::ADDRESS_OWN ): WP_REST_Response {
 		// Logged first, before any parsing — this is the line you want at
 		// 2am when this misbehaves.
 		TR_Logger::debug( 'IremboPay webhook received', [ 'raw_body' => $raw_body ] );
@@ -247,7 +256,7 @@ class TR_Webhook {
 		$enforce = TR_IremboPay_Settings::enforces_signatures();
 		$refuse  = $enforce && ( ! $check['valid'] || false === $check['fresh'] );
 
-		TR_Logger::log( 'IremboPay webhook signature', $refuse ? 'error' : 'info', $check + [ 'mode' => $enforce ? 'enforce' : 'observe', 'refused' => $refuse ] );
+		TR_Logger::log( 'IremboPay webhook signature', $refuse ? 'error' : 'info', $check + [ 'address' => $address, 'mode' => $enforce ? 'enforce' : 'observe', 'refused' => $refuse ] );
 
 		if ( $refuse ) {
 			return new WP_REST_Response( [ 'error' => 'invalid_signature' ], 401 );

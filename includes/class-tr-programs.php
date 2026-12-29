@@ -292,6 +292,7 @@ class TR_Programs {
 		}
 		$args[] = current_time( 'mysql' );
 		$args[] = $id;
+		TR_Course_Gate::forget();
 
 		return false !== $wpdb->query( $wpdb->prepare(
 			"UPDATE " . self::table() . " SET show_on_online_form = %d, tutor_course_id = {$course_sql}, trial_days = {$trial_sql}, updated_at = %s WHERE id = %d",

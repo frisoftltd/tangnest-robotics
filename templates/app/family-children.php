@@ -6,7 +6,7 @@ foreach ( $data->blocks as $tr_app_index => $block ) :
 		echo '<h2 class="tr-app__section">' . esc_html( TR_App_Data::type_label( $block['type'] ) ) . '</h2>';
 	}
 	if ( 'online' !== $block['type'] ) {
-		TR_App::part( 'parts/class-children', TR_App_Data::class_family_vars( $block ) + [ 'may_add' => $full && $data->may_add ] );
+		TR_App::part( 'parts/class-children', TR_App_Data::class_family_vars( $block ) + [ 'may_add' => $full && $data->may_add, 'avatars' => true ] );
 	} else {
 		if ( empty( $block['students'] ) ) {
 			echo '<p class="tr-app__empty">' . esc_html__( 'No children are enrolled yet.', 'tangnest-robotics' ) . '</p>';

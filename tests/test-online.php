@@ -218,6 +218,7 @@ require_once __DIR__ . '/../includes/class-tr-camp-registration.php';
 require_once __DIR__ . '/../includes/class-tr-invoice-lines.php';
 require_once __DIR__ . '/../includes/class-tr-child-passwords.php';
 require_once __DIR__ . '/../includes/class-tr-online.php';
+require_once __DIR__ . '/../includes/class-tr-course-gate.php';
 require_once __DIR__ . '/../includes/class-tr-online-add-child.php';
 require_once __DIR__ . '/../includes/class-tr-online-registration.php';
 require_once __DIR__ . '/../includes/class-tr-online-trials.php';

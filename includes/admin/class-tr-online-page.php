@@ -161,6 +161,10 @@ class TR_Online_Page {
 				<div class="notice notice-error"><p><?php esc_html_e( 'Tutor LMS is not active on this site. Registration still works, but paid children cannot be enrolled until it is (then use "Re-run enrollment").', 'tangnest-robotics' ); ?></p></div>
 			<?php endif; ?>
 
+			<?php foreach ( TR_Course_Gate::staff_notices() as $tr_words ) : ?>
+				<div class="notice notice-warning"><p><?php echo esc_html( $tr_words ); ?></p></div>
+			<?php endforeach; ?>
+
 			<p class="description">
 				<?php esc_html_e( 'Online-course revenue is reported here, separately from the programme\'s monthly figures on the Invoices screen and from camps. A package with no free trial enrolls the children in Tutor only when the invoice is paid; a package with a trial enrolls them at registration, and access is paused if the invoice is not paid in time.', 'tangnest-robotics' ); ?>
 			</p>

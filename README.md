@@ -278,7 +278,7 @@ Would create 12 invoices, total 1,032,500 RWF
 No changes made. Re-run with --execute to apply.
 ```
 
-### `wp tangnest test-notice <invoice_id> [--amount=<amount>] [--yes]`
+### `wp tangnest test-notice <invoice_id> [--amount=<amount>] [--address=<old|own>] [--yes]`
 
 Staging only: posts a made-up, correctly signed PAID notice to the site's own
 IremboPay callback address. The invoice really becomes paid there and its
@@ -348,9 +348,30 @@ The parent dashboard page is a full screen of its own, for online, programme and
 - **Help:** phone, WhatsApp number and email come from Robotics → Settings → Help for parents. An empty field shows no line.
 - **Log out** links carry the class `tn-parent-logout`.
 - **Ways out:** the brand in the menu (on phones: under the name) goes to the website. The sign-in card has "Lost your password?", "Enroll your child" and "Back to the website". After a parent asked for the password email, the card says that it was sent. "Enroll your child" opens the registration page from the settings while online registration is on, else the address given by the filter `tangnest_theme_enroll_url`, else the line is hidden.
-- **Child pictures:** a coloured circle with the first letter; the filter `tr_child_avatar_url` can give a picture.
+- **Child pictures:** a coloured circle with the first letter, or the picture that was chosen (see below); the filter `tr_child_avatar_url` can give another one.
 - The shortcode on any other page still shows the 0.15.2 view.
 - The font is Inter, in `assets/fonts` with its licence.
+
+### One way into a Robotics course (v0.18.0)
+
+A "Robotics course" is every Tutor course that a package points to. For those courses only:
+
+- **Course page and course cards** show the package's price ("47,500 RWF per child") and "Enroll your child", which opens the registration form with that course chosen (`?tr_package=ID`). A signed-in parent of the course sees a link to the parent dashboard. A child who has the course sees Tutor's own "Continue learning". When registration is off, the page says so and has no button.
+- **Nobody can enroll themselves.** Every enrollment in Tutor goes through the filter `tutor_allow_course_enrollment`, and the plugin refuses it there. Only the plugin, WP-CLI and staff in the WordPress admin can enroll. Tutor's cart and checkout, WooCommerce's cart and enrolling after sign-in are refused earlier, with a sentence and the link to the form.
+- **"Public course"** in Tutor is read as off for these courses. Free lesson previews stay as set in Tutor.
+- **Prices:** parents see and pay the package price. When Tutor asks another price, or "Public course" is on, Robotics → Online tells staff.
+- It works with WooCommerce on or off, and with free and paid Tutor courses. The code is in `includes/class-tr-course-gate.php`.
+
+### Pictures (v0.18.0)
+
+- **Children:** eight pictures in `assets/img/avatars/`, `avatar-1` to `avatar-8`. A `.png`, `.webp` or `.jpg` file wins over the drawn `.svg`. The parent chooses on the child's page, staff on the family screen. The choice is kept in the option `tangnest_robotics_child_pictures` (student id => number). Nothing is uploaded.
+- **Welcome strip:** put a picture at `assets/img/welcome-family.png` (or `.webp`, `.jpg`), about 520 px wide with a transparent background. Without it the robot is shown.
+
+### Two addresses for IremboPay notices (v0.18.0)
+
+- **Our own:** `/wp-json/tangnest-robotics/v1/webhook`. Set it in the IremboPay portal once nothing is sold through WooCommerce any more.
+- **The old one:** `/wp-json/irembopay/v1/webhook`, of the WooCommerce IremboPay plugin. It keeps working for our invoices, also with that plugin switched off.
+- Both do the same, and the log says which one a notice used. `wp tangnest test-notice ID --address=own` tests ours; without `--address` it tests the old one.
 
 ### The parent dashboard of an online family (v0.15.2)
 
@@ -382,6 +403,16 @@ The parent dashboard always shows each child's username and password, with copy 
 - Simple passwords are easy to guess by trying. Limit login attempts on the site.
 
 ## Changelog
+
+### v0.18.0
+
+- New: the course page and the course cards send parents to the registration form, with the package's price. Enrolling oneself in a Robotics course is blocked (see above).
+- New: our own address for IremboPay notices is shown in the settings; the old one keeps working.
+- New: parents and staff can choose a picture for a child; the age is shown when the date of birth is known.
+- New: "Recent activity" on the Overview: lessons completed and payments received.
+- Changed: the parent dashboard has a new look, with a menu on the left and three tiles that are links. The tile with the amount leads to Payments; the Pay button is on the child's card and on Payments.
+- Changed words: "Generate new password", "Reset password", "My Children", "My Profile", "Help & Support".
+- No database table change (DB stays 0.15.0).
 
 ### v0.16.0
 

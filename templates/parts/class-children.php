@@ -49,6 +49,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 				<div class="tr-dashboard__cards">
 					<?php foreach ( $students as $student ) : ?>
 						<div class="tr-dashboard__card<?php echo 'active' !== $student->status ? ' tr-dashboard__card--inactive' : ''; ?>">
+							<?php if ( ! empty( $avatars ) ) { echo TR_App::avatar( $student ); } // Only in the app. Escaped where it is built. ?>
 							<h3><?php echo esc_html( trim( $student->first_name . ' ' . $student->last_name ) ); ?></h3>
 							<p class="tr-dashboard__program"><?php echo esc_html( $family_package->name ?? __( 'No package yet', 'tangnest-robotics' ) ); ?></p>
 							<?php if ( $is_camp_family ) : ?>

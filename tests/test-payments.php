@@ -121,7 +121,7 @@ function do_action( $h, ...$a ) { $GLOBALS['ACTIONS'][ $h ][] = $a; if ( 'tr_inv
 function is_wp_error( $v ) { return $v instanceof WP_Error; }
 function wp_remote_retrieve_response_code( $r ) { return $r['response']['code']; }
 function wp_remote_retrieve_body( $r ) { return $r['body']; }
-function wp_remote_post( $url, $args ) { $GLOBALS['POSTED'][] = [ $url, $args ]; $res = rest( '/irembopay/v1/webhook', $args['body'], $args['headers'] ); return [ 'response' => [ 'code' => $res->get_status() ], 'body' => json_encode( $res->get_data() ) ]; }
+function wp_remote_post( $url, $args ) { $GLOBALS['POSTED'][] = [ $url, $args ]; $res = rest( explode( '/wp-json', $url )[1], $args['body'], $args['headers'] ); return [ 'response' => [ 'code' => $res->get_status() ], 'body' => json_encode( $res->get_data() ) ]; }
 
 /** WordPress's own order of work: the rest_pre_dispatch filter first, then the routes that exist, then 404. */
 function rest( string $route, string $body, array $headers = [], string $method = 'POST' ): WP_REST_Response {
@@ -560,6 +560,12 @@ $out = test_notice( [ '1' ] );
 check( 'paid' === status() && false !== strpos( $out, 'no_key_saved' ) && 'no_key_saved' === sig_log()['reason'], 'test-notice: works before any sandbox key exists' );
 site( 'staging' );
 check( false !== strpos( test_notice( [ '1' ], [ 'amount' => '1' ] ), '"held"' ) && 'pending' === status(), 'test-notice: --amount shows a mismatch being held' );
+check( false !== strpos( sig_log()['address'], '/irembopay/v1/webhook' ), 'two addresses: the log says "old"' );
+site( 'staging', [ 'webhook_secret' => HOOK_SECRET ] ); $out = test_notice( [ '1' ], [ 'address' => 'own' ] );
+check( 'paid' === status() && 'https://lms.example/wp-json/tangnest-robotics/v1/webhook' === $GLOBALS['POSTED'][0][0] && false !== strpos( $out, 'HTTP 200' ) && false !== strpos( sig_log()['address'], '/tangnest-robotics/v1/webhook' ) && true === sig_log()['valid'], 'two addresses: --address=own goes to our own, same handling, and the log says so' );
+$b = (string) $GLOBALS['POSTED'][0][1]['body']; $again = rest( '/irembopay/v1/webhook', $b, $GLOBALS['POSTED'][0][1]['headers'] ); check( 200 === $again->get_status() && 1 === $GLOBALS['MONTHS'], 'two addresses: the same notice at both counts once' );
+site( 'staging' ); check( false !== strpos( test_notice( [ '1' ], [ 'address' => 'http://evil.test' ] ), 'ERROR' ) && [] === $GLOBALS['POSTED'], 'two addresses: only "old" or "own"' );
+$h = render( [ 'TR_Settings_Page', 'render' ] ); check( false !== strpos( $h, '/tangnest-robotics/v1/webhook' ) && false !== strpos( $h, '/irembopay/v1/webhook' ) && false !== strpos( $h, 'Set this address in your IremboPay portal. Until you do, notices still arrive at the old address' ), 'two addresses: both on the settings page' );
 site( 'staging', [], [ 'status' => 'paid' ] );
 check( false !== strpos( test_notice( [ '1' ] ), 'ERROR' ) && [] === $GLOBALS['POSTED'], 'test-notice: refuses an invoice that is not due' );
 

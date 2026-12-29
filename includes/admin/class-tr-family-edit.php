@@ -276,6 +276,10 @@ class TR_Family_Edit {
 			}
 		}
 
+		if ( $family_id > 0 ) {
+			TR_Child_Pictures::save_for_family( $family_id, wp_unslash( $_POST['child_pictures'] ?? null ) );
+		}
+
 		update_user_meta( $user_id, 'phone_number', $phone );
 		$user = get_userdata( $user_id );
 		update_user_meta( $user_id, 'parent_name', $user->display_name );
@@ -1418,13 +1422,14 @@ class TR_Family_Edit {
 			<thead>
 				<tr>
 					<th><?php esc_html_e( 'Name', 'tangnest-robotics' ); ?></th>
+					<th><?php esc_html_e( 'Picture', 'tangnest-robotics' ); ?></th>
 					<th><?php esc_html_e( 'Status', 'tangnest-robotics' ); ?></th>
 					<th><?php esc_html_e( 'Actions', 'tangnest-robotics' ); ?></th>
 				</tr>
 			</thead>
 			<tbody>
 				<?php if ( empty( $students ) ) : ?>
-					<tr><td colspan="3"><?php esc_html_e( 'No students yet.', 'tangnest-robotics' ); ?></td></tr>
+					<tr><td colspan="4"><?php esc_html_e( 'No students yet.', 'tangnest-robotics' ); ?></td></tr>
 				<?php else : ?>
 					<?php foreach ( $students as $student ) : ?>
 						<?php
@@ -1438,6 +1443,14 @@ class TR_Family_Edit {
 						?>
 						<tr>
 							<td><?php echo esc_html( trim( $student->first_name . ' ' . $student->last_name ) ); ?></td>
+							<td>
+								<?php $picture = TR_Child_Pictures::chosen( (int) $student->id ); // Saved with the family. ?>
+								<?php if ( $picture > 0 ) : ?><img src="<?php echo esc_url( TR_Child_Pictures::url( $picture ) ); ?>" alt="" width="32" height="32" style="vertical-align:middle;border-radius:50%;"><?php endif; ?>
+								<select name="child_pictures[<?php echo esc_attr( (int) $student->id ); ?>]" aria-label="<?php esc_attr_e( 'Picture on the parent dashboard', 'tangnest-robotics' ); ?>">
+									<option value="0"><?php esc_html_e( 'First letter', 'tangnest-robotics' ); ?></option>
+									<?php for ( $n = 1; $n <= TR_Child_Pictures::COUNT; $n++ ) : ?><option value="<?php echo esc_attr( $n ); ?>" <?php selected( $picture, $n ); ?>><?php echo esc_html( sprintf( /* translators: %d: number */ __( 'Picture %d', 'tangnest-robotics' ), $n ) ); ?></option><?php endfor; ?>
+								</select>
+							</td>
 							<td><?php echo esc_html( ucfirst( $student->status ) ); ?></td>
 							<td>
 								<a href="<?php echo esc_url( $url ); ?>" onclick="return confirm('<?php echo esc_js( $confirm ); ?>');"><?php echo esc_html( $label ); ?></a>

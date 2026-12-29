@@ -31,7 +31,7 @@ class TR_Tutor_Progress {
 	/**
 	 * The course's published lessons, in course order.
 	 *
-	 * @return array{done:int, total:int, lessons:array<int, array{title:string, done:bool}>}|null
+	 * @return array{done:int, total:int, lessons:array<int, array{title:string, done:bool, at:int}>}|null
 	 */
 	public static function lessons( int $course_id, int $child_id ): ?array {
 		if ( $child_id <= 0 || ! self::course_ready( $course_id ) || ! is_callable( [ tutor_utils(), 'get_course_contents_by_id' ] ) || ! is_callable( [ tutor_utils(), 'is_completed_lesson' ] ) ) {
@@ -44,9 +44,11 @@ class TR_Tutor_Progress {
 			if ( tutor()->lesson_post_type !== $content->post_type ) {
 				continue;
 			}
+			$when = tutor_utils()->is_completed_lesson( (int) $content->ID, $child_id );
 			$lessons[ (int) $content->ID ] = [
 				'title' => trim( wp_strip_all_tags( (string) $content->post_title ) ),
-				'done'  => (bool) tutor_utils()->is_completed_lesson( (int) $content->ID, $child_id ),
+				'done'  => (bool) $when,
+				'at'    => is_numeric( $when ) && (int) $when > 1000000000 ? (int) $when : 0, // Tutor saves the time, in the site's own time. 0: not known.
 			];
 		}
 

@@ -228,6 +228,11 @@ class TR_IremboPay_Settings {
 		return rest_url( 'tangnest-robotics/v1/webhook' );
 	}
 
+	/** The WooCommerce IremboPay plugin's address, where notices arrive until the portal is changed. */
+	public static function old_webhook_url(): string {
+		return rest_url( 'irembopay/v1/webhook' );
+	}
+
 	// ----------------------------------------------------- checks for the forms
 
 	public static function is_live_value( string $value ): bool {

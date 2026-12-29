@@ -4,7 +4,6 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 [ $block, $card ] = $kid;
 $student  = $card['student'];
 $badge    = TR_App_Data::badge( $card, $block['family'] );
-$age      = TR_App_Data::age( $student );
 $dates    = TR_Programs::format_date_range( $block['family']->program_start_date, $block['family']->program_end_date );
 $progress = TR_App_Data::progress( $block, $card );
 ?>
@@ -15,11 +14,11 @@ $progress = TR_App_Data::progress( $block, $card );
 			<?php echo TR_App::avatar( $student ); // Escaped where it is built. ?>
 			<div>
 				<h2><?php echo esc_html( $block['course'] ); ?></h2>
-				<?php if ( '' !== $age ) : ?><p class="tr-app__small"><?php echo esc_html( $age ); ?></p><?php endif; ?>
+				<?php echo TR_App::age_chip( $student ); // Escaped where it is built. ?>
 				<?php if ( '' !== $dates ) : ?><p class="tr-app__small"><?php echo esc_html( $dates ); ?></p><?php endif; ?>
 			</div>
+			<span class="tr-app__badge tr-app__badge--<?php echo esc_attr( $badge[1] ); ?>"><?php echo esc_html( $badge[0] ); ?></span>
 		</div>
-		<p><span class="tr-app__badge tr-app__badge--<?php echo esc_attr( $badge[1] ); ?>"><?php echo esc_html( $badge[0] ); ?></span></p>
 		<?php
 		if ( 'problem' === $card['state'] ) {
 			echo '<p>' . esc_html__( 'The course could not be opened automatically. Tangnest has been told and will fix it. You do not need to do anything.', 'tangnest-robotics' ) . '</p>';
@@ -36,6 +35,7 @@ $progress = TR_App_Data::progress( $block, $card );
 		if ( empty( $card['money'] ) && 'active' === $student->status ) {
 			echo '<p>' . esc_html__( 'Please contact Tangnest to open the course.', 'tangnest-robotics' ) . '</p>';
 		}
+		TR_App::part( 'app/picture', [ 'student' => $student ] );
 		?>
 	</section>
 	<?php if ( null !== TR_Online_Cards::access( $block['family'], $student, false ) ) : ?>

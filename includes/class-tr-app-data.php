@@ -189,6 +189,36 @@ class TR_App_Data {
 		return null;
 	}
 
+	/**
+	 * The newest things that are known for certain: lessons with the time Tutor
+	 * saved, and payments with their date. Programme and camp families have
+	 * payments only.
+	 *
+	 * @return array<int, array{at:int, kind:string, text:string}> Newest first. "at" is in the site's own time.
+	 */
+	public function activity( int $limit = 5 ): array {
+		$events = [];
+		foreach ( $this->blocks as $block ) {
+			foreach ( $block['facts']['cards'] ?? [] as $card ) {
+				foreach ( self::progress( $block, $card )['lessons'] ?? [] as $lesson ) {
+					if ( $lesson['at'] > 0 ) {
+						/* translators: 1: child's first name, 2: lesson */
+						$events[] = [ 'at' => $lesson['at'], 'kind' => 'lesson', 'text' => sprintf( __( '%1$s completed "%2$s"', 'tangnest-robotics' ), TR_Online_Cards::name( $card['student'] ), $lesson['title'] ) ];
+					}
+				}
+			}
+			foreach ( TR_Invoices::get_by_family( (int) $block['family']->id ) as $invoice ) {
+				if ( 'paid' === $invoice->status && ! empty( $invoice->paid_at ) ) {
+					/* translators: %s: amount, e.g. "47,500 RWF" */
+					$events[] = [ 'at' => (int) strtotime( (string) $invoice->paid_at ), 'kind' => 'payment', 'text' => sprintf( __( 'Payment of %s received', 'tangnest-robotics' ), self::amount( (float) $invoice->amount, (string) $invoice->currency ) ) ];
+				}
+			}
+		}
+		usort( $events, static fn( $a, $b ) => $b['at'] <=> $a['at'] );
+
+		return array_slice( $events, 0, $limit );
+	}
+
 	// ---------------------------------------------------------------- payments
 
 	/** "Paid on 12 December 2026, online". What is not known is left out. */

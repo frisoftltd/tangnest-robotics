@@ -19,11 +19,11 @@ $online  = $data->has_type( 'online' );
 		<p><?php esc_html_e( 'Open Payments and press "Pay now". A secure payment window opens. When the payment is confirmed, it shows as paid here. If you see no "Pay now" button, please contact Tangnest.', 'tangnest-robotics' ); ?></p>
 		<?php if ( $online ) : ?>
 			<h3><?php esc_html_e( 'My child forgot the password. What now?', 'tangnest-robotics' ); ?></h3>
-			<p><?php esc_html_e( 'Open Children, then "View details". You find the username and password there. "Get a new password" makes a new one; the old one stops working.', 'tangnest-robotics' ); ?></p>
+			<p><?php esc_html_e( 'Open My Children, then "View details". You find the username and password there. "Generate new password" makes a new one; the old one stops working.', 'tangnest-robotics' ); ?></p>
 			<h3><?php esc_html_e( 'What is the link for my child?', 'tangnest-robotics' ); ?></h3>
-			<p><?php esc_html_e( 'With "Send the link to my child" your child opens the course without typing a password. The link is only for your child: do not share it with others. If somebody else has it, press "Get a new password" and the old link stops working.', 'tangnest-robotics' ); ?></p>
+			<p><?php esc_html_e( 'With "Send the link to my child" your child opens the course without typing a password. The link is only for your child: do not share it with others. If somebody else has it, press "Generate new password" and the old link stops working.', 'tangnest-robotics' ); ?></p>
 		<?php endif; ?>
 		<h3><?php esc_html_e( 'How do I set or change my own password?', 'tangnest-robotics' ); ?></h3>
-		<p><?php esc_html_e( 'Open Profile and press "Send me an email to set a password". Then open the email and choose your password.', 'tangnest-robotics' ); ?></p>
+		<p><?php esc_html_e( 'Open My Profile and press "Reset password". We send you an email. Open it and choose your password.', 'tangnest-robotics' ); ?></p>
 	</section>
 </div>

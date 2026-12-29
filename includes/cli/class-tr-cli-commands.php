@@ -1236,12 +1236,22 @@ class TR_CLI_Command {
 	 * [--amount=<amount>]
 	 * : Report this amount instead of the invoice's own, to see a mismatch held.
 	 *
+	 * [--address=<address>]
+	 * : Where to send it. "old" is the WooCommerce IremboPay plugin's address, "own" is this plugin's.
+	 * ---
+	 * default: old
+	 * options:
+	 *   - old
+	 *   - own
+	 * ---
+	 *
 	 * [--yes]
 	 * : Skip the confirmation question.
 	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp tangnest test-notice 12
+	 *     wp tangnest test-notice 12 --address=own
 	 *     wp tangnest test-notice 12 --amount=1
 	 *
 	 * @subcommand test-notice
@@ -1260,6 +1270,12 @@ class TR_CLI_Command {
 		if ( ! in_array( $invoice->status, [ 'pending', 'overdue' ], true ) ) {
 			WP_CLI::error( "Invoice {$invoice_id} is \"{$invoice->status}\". Only a pending or overdue invoice can be tested." );
 		}
+
+		$address = $assoc_args['address'] ?? 'old';
+		if ( ! in_array( $address, [ 'old', 'own' ], true ) ) {
+			WP_CLI::error( 'Address must be "old" or "own".' );
+		}
+		$url = 'own' === $address ? TR_IremboPay_Settings::webhook_url() : TR_IremboPay_Settings::old_webhook_url();
 
 		$amount = $assoc_args['amount'] ?? null;
 		if ( null !== $amount && ! is_numeric( $amount ) ) {
@@ -1295,7 +1311,7 @@ class TR_CLI_Command {
 		}
 		$timestamp = (string) (int) round( microtime( true ) * 1000 );
 
-		$response = wp_remote_post( rest_url( 'irembopay/v1/webhook' ), [
+		$response = wp_remote_post( $url, [
 			'timeout' => 30,
 			'headers' => [
 				'Content-Type'        => 'application/json',
@@ -1309,10 +1325,10 @@ class TR_CLI_Command {
 		}
 
 		$after = TR_Invoices::get( $invoice_id );
-		WP_CLI::line( 'Notice sent to:  ' . rest_url( 'irembopay/v1/webhook' ) );
+		WP_CLI::line( 'Notice sent to:  ' . $url );
 		WP_CLI::line( 'Answer:          HTTP ' . (int) wp_remote_retrieve_response_code( $response ) . ' ' . substr( wp_strip_all_tags( (string) wp_remote_retrieve_body( $response ) ), 0, 200 ) );
 		WP_CLI::line( 'Invoice is now:  ' . ( $after ? $after->status : 'missing' ) );
-		WP_CLI::line( 'Signature check: see "IremboPay webhook signature" in today\'s plugin log.' );
+		WP_CLI::line( 'Address and signature check: see "IremboPay webhook signature" in today\'s plugin log.' );
 	}
 
 	/**
