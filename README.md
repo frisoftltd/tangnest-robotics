@@ -347,7 +347,7 @@ The parent dashboard page is a full screen of its own, for online, programme and
 - **Set a password:** the parent gets the normal WordPress password email, at most once in 5 minutes.
 - **Help:** phone, WhatsApp number and email come from Robotics → Settings → Help for parents. An empty field shows no line.
 - **Log out** links carry the class `tn-parent-logout`.
-- **Ways out:** the brand in the menu (on phones: under the name) goes to the website. The sign-in card has "Lost your password?", "Enroll your child" and "Back to the website". "Enroll your child" opens the registration page from the settings while online registration is on, else the address given by the filter `tangnest_theme_enroll_url`, else the line is hidden.
+- **Ways out:** the brand in the menu (on phones: under the name) goes to the website. The sign-in card has "Lost your password?", "Enroll your child" and "Back to the website". After a parent asked for the password email, the card says that it was sent. "Enroll your child" opens the registration page from the settings while online registration is on, else the address given by the filter `tangnest_theme_enroll_url`, else the line is hidden.
 - **Child pictures:** a coloured circle with the first letter; the filter `tr_child_avatar_url` can give a picture.
 - The shortcode on any other page still shows the 0.15.2 view.
 - The font is Inter, in `assets/fonts` with its licence.

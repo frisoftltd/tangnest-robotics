@@ -206,6 +206,18 @@ class TR_App {
 		exit;
 	}
 
+	/** Where WordPress sends the parent after "Lost your password?" worked: the sign-in card, with one line. */
+	public static function lost_password_url(): string {
+		return wp_lostpassword_url( self::url( 'overview', [ self::NOTE_ARG => 'pw_asked' ] ) );
+	}
+
+	/** The signed-out page knows this one note only, and never says to which address. */
+	public static function render_login_note(): void {
+		if ( 'pw_asked' === ( $_GET[ self::NOTE_ARG ] ?? '' ) ) {
+			echo '<p class="tr-app__notice" role="status">' . esc_html__( 'We sent you an email. Open it and choose your password.', 'tangnest-robotics' ) . '</p>';
+		}
+	}
+
 	/** Words only: the parameter carries no data. */
 	public static function render_note( WP_User $user ): void {
 		$notes = [

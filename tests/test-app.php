@@ -180,8 +180,12 @@ check( ! isset( links( $h )['Lost your password?'] ) && ! isset( links( $h )['En
 $GLOBALS['ME'] = 0; $GLOBALS['PAGES'][77] = 'http://example.test/register/'; $o = $GLOBALS['OPTIONS'][ TR_Online::OPTION ] ?? [];
 $enroll = static function ( array $set ) use ( $o ) { $GLOBALS['OPTIONS'][ TR_Online::OPTION ] = $set + $o; $h = app(); $to = links( $h )['Enroll your child'][0] ?? ''; check( ( '' !== $to ) === ( false !== strpos( words( $h ), 'New to Tangnest?' ) ), 'the question and its link come and go together' ); return $to; };
 check( 'http://example.test/register/' === $enroll( [ 'enabled' => 1, 'page_id' => 77 ] ), 'signed out: Enroll your child opens the registration page' );
-$l = links( app() ); check( 'http://example.test/wp-login.php?action=lostpassword&redirect_to=http%3A%2F%2Fexample.test%2Fdashboard%2F' === $l['Lost your password?'][0], 'signed out: lost password, and back to the dashboard' );
+$l = links( app() ); check( 'http://example.test/wp-login.php?action=lostpassword&redirect_to=http%3A%2F%2Fexample.test%2Fdashboard%2F%3Ftr_note%3Dpw_asked' === $l['Lost your password?'][0], 'signed out: lost password, and back to the dashboard' );
 check( 'http://example.test/' === $l['Back to the website'][0], 'signed out: back to the website' );
+$sent = 'We sent you an email. Open it and choose your password.'; $plain = app();
+check( false === strpos( $plain, $sent ) && false !== strpos( app( [ 'tr_note' => 'pw_asked' ] ), 'role="status">' . $sent . '</p>' ), 'signed out: after asking for the password email the card says so, not before' );
+check( $plain === app( [ 'tr_note' => 'someone@example.test<b>' ] ) && $plain === app( [ 'tr_note' => [ 'pw_asked' ] ] ) && $plain === app( [ 'tr_note' => 'pw_sent' ] ), 'signed out: any other note changes nothing on the page' );
+$GLOBALS['ME'] = $me; check( false === strpos( app( [ 'tr_note' => 'pw_asked' ] ), $sent ), 'signed in: that line is not shown' ); $GLOBALS['ME'] = 0;
 check( '' === $enroll( [ 'enabled' => 1, 'page_id' => 0 ] ) && '' === $enroll( [ 'enabled' => 0, 'page_id' => 77 ] ), 'no registration page, or registration is off: no line' );
 $GLOBALS['COURSE_STATUS'] = 'draft'; check( '' === $enroll( [ 'enabled' => 1, 'page_id' => 77 ] ), 'the registration page is not published: no line' ); unset( $GLOBALS['COURSE_STATUS'] );
 $GLOBALS['ANSWERS']['tangnest_theme_enroll_url'] = 'http://example.test/enroll/'; check( 'http://example.test/enroll/' === $enroll( [ 'enabled' => 1, 'page_id' => 0 ] ) && 'http://example.test/register/' === $enroll( [ 'enabled' => 1, 'page_id' => 77 ] ), 'the theme\'s address only when there is no page of our own' );
