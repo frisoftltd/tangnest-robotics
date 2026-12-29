@@ -19,6 +19,7 @@ class DieCalled extends Exception {}
 class WP_Error { private string $m; private string $c; public function __construct( $c = '', $m = '' ) { $this->m = $m; $this->c = $c; } public function get_error_code() { return $this->c; } public function get_error_message() { return $this->m; } }
 class WP_User { public $ID = 0; public $user_email = ''; public $user_login = ''; public $display_name = ''; public $first_name = ''; public $last_name = ''; public $user_pass = ''; public $role = 'subscriber'; }
 
+defined( 'WEEK_IN_SECONDS' ) || define( 'WEEK_IN_SECONDS', 604800 );
 function current_time( $t ) { return [ 'mysql' => '2026-12-11 09:00:00', 'Y-m-d' => '2026-12-11', 'Y-m' => '2026-12' ][ $t ] ?? time(); }
 function current_datetime() { return new DateTimeImmutable( '2026-12-11 09:00:00' ); }
 function wp_timezone() { return new DateTimeZone( 'UTC' ); }
@@ -105,7 +106,7 @@ class TR_Parent_Dashboard {
 	public static function get_url(): string { return 'http://example.test/dashboard/'; } public static function generate_raw_token(): string { return rtrim( strtr( base64_encode( random_bytes( 16 ) ), '+/', '-_' ), '=' ); } public static function consume_token_login_notice( $i ) { return false; } public static function just_paid() { return false; } public static function consume_dead_token_notice( ...$a ) { return false; } public static function build_access_url( $t ) { return 'http://example.test/p/' . $t; }
 	const SHORT_TOKEN_PATTERN = '[A-Za-z0-9_-]{22}'; public static function short_link_base() { return 'p'; } public static function is_link_previewer_request() { return ! empty( $GLOBALS['PREVIEW'] ); }
 }
-class TR_IremboPay_Settings { public static function is_enabled() { return true; } public static function parents_can_pay() { return true; } public static function test_label_html() { return ''; } public static function is_test_mode() { return false; } public static function is_live_paused() { return false; } }
+class TR_IremboPay_Settings { public static function is_enabled() { return true; } public static function parents_can_pay() { return true; } public static function test_label_html() { return $GLOBALS['TEST_LABEL'] ?? ''; } public static function show_test_label() { return '' !== ( $GLOBALS['TEST_LABEL'] ?? '' ); } public static function is_test_mode() { return false; } public static function is_live_paused() { return false; } }
 class TR_Payment {
 	public static function can_check( $i ) { return false; } public static function is_payable( $i ) { return in_array( $i->status, [ 'pending', 'overdue' ], true ); } public static function parents_can_pay( $i ) { return self::is_payable( $i ); }
 	public static function payment_page_url( int $id ) { return 'http://example.test/dashboard/?tr_pay=' . $id; } public static function clear_hold( $i ) {}
@@ -199,7 +200,7 @@ class Memory_DB {
 	}
 }
 
-foreach ( [ 'db', 'programs', 'families', 'students', 'invoices', 'family-events', 'camps', 'camp-registration', 'invoice-lines', 'child-passwords', 'access-tokens', 'online', 'online-registration', 'online-trials', 'online-add-child', 'child-links', 'online-cards', 'tutor-progress', 'course-gate', 'child-pictures', 'app-data', 'app', 'profile' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
+foreach ( [ 'db', 'programs', 'families', 'students', 'invoices', 'family-events', 'camps', 'camp-registration', 'invoice-lines', 'child-passwords', 'access-tokens', 'online', 'online-registration', 'online-trials', 'online-add-child', 'child-links', 'online-cards', 'tutor-progress', 'course-gate', 'child-pictures', 'parent-picture', 'app-data', 'app', 'profile' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
 
 $failures = 0; $passes = 0;
 function check( bool $ok, string $label ): void { global $failures, $passes; if ( $ok ) { $passes++; echo "PASS: $label\n"; } else { $failures++; echo "FAIL: $label\n"; } }

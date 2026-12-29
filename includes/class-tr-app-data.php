@@ -150,7 +150,7 @@ class TR_App_Data {
 		if ( 'active' === $card['state'] ) {
 			return in_array( 'due', array_column( $card['money'], 'kind' ), true )
 				? [ __( 'Payment pending', 'tangnest-robotics' ), 'pay' ]
-				: [ __( 'Payment up to date', 'tangnest-robotics' ), 'ok' ];
+				: [ in_array( 'paid', array_column( $card['money'], 'kind' ), true ) ? __( 'Paid', 'tangnest-robotics' ) : __( 'No payment needed', 'tangnest-robotics' ), 'ok' ];
 		}
 		if ( 'waiting' === $card['state'] ) {
 			return [ __( 'Payment pending', 'tangnest-robotics' ), 'pay' ];
@@ -166,7 +166,7 @@ class TR_App_Data {
 		return null !== $progress && ( self::is_open( $card ) || $progress['done'] > 0 ) ? $progress : null;
 	}
 
-	/** "9 years old", or '' without a believable date of birth. */
+	/** "Age 9", or '' without a believable date of birth. */
 	public static function age( object $student ): string {
 		$born = DateTimeImmutable::createFromFormat( '!Y-m-d', (string) ( $student->date_of_birth ?? '' ) );
 		if ( false === $born ) {
@@ -175,7 +175,7 @@ class TR_App_Data {
 		$years = (int) $born->diff( new DateTimeImmutable( current_time( 'Y-m-d' ) ) )->format( '%r%y' );
 
 		/* translators: %d: age in years */
-		return $years > 0 && $years < 100 ? sprintf( _n( '%d year old', '%d years old', $years, 'tangnest-robotics' ), $years ) : '';
+		return $years > 0 && $years < 100 ? sprintf( __( 'Age %d', 'tangnest-robotics' ), $years ) : '';
 	}
 
 	/** A child of an online family of THIS parent. @return array{0:array, 1:array}|null The block and the card. */
@@ -194,29 +194,62 @@ class TR_App_Data {
 	 * saved, and payments with their date. Programme and camp families have
 	 * payments only.
 	 *
-	 * @return array<int, array{at:int, kind:string, text:string}> Newest first. "at" is in the site's own time.
+	 * @return array<int, array{at:int, kind:string, text:string, about:string, student:?object}> Newest first. "at" is in the site's own time.
 	 */
-	public function activity( int $limit = 5 ): array {
+	public function activity( int $limit = 4 ): array {
 		$events = [];
 		foreach ( $this->blocks as $block ) {
 			foreach ( $block['facts']['cards'] ?? [] as $card ) {
 				foreach ( self::progress( $block, $card )['lessons'] ?? [] as $lesson ) {
 					if ( $lesson['at'] > 0 ) {
 						/* translators: 1: child's first name, 2: lesson */
-						$events[] = [ 'at' => $lesson['at'], 'kind' => 'lesson', 'text' => sprintf( __( '%1$s completed "%2$s"', 'tangnest-robotics' ), TR_Online_Cards::name( $card['student'] ), $lesson['title'] ) ];
+						$events[] = [ 'at' => $lesson['at'], 'kind' => 'lesson', 'text' => sprintf( __( '%1$s completed "%2$s"', 'tangnest-robotics' ), TR_Online_Cards::name( $card['student'] ), $lesson['title'] ), 'about' => $block['course'], 'student' => $card['student'] ];
 					}
 				}
 			}
 			foreach ( TR_Invoices::get_by_family( (int) $block['family']->id ) as $invoice ) {
 				if ( 'paid' === $invoice->status && ! empty( $invoice->paid_at ) ) {
 					/* translators: %s: amount, e.g. "47,500 RWF" */
-					$events[] = [ 'at' => (int) strtotime( (string) $invoice->paid_at ), 'kind' => 'payment', 'text' => sprintf( __( 'Payment of %s received', 'tangnest-robotics' ), self::amount( (float) $invoice->amount, (string) $invoice->currency ) ) ];
+					$events[] = [ 'at' => (int) strtotime( (string) $invoice->paid_at ), 'kind' => 'payment', 'text' => sprintf( __( 'Payment of %s received', 'tangnest-robotics' ), self::amount( (float) $invoice->amount, (string) $invoice->currency ) ), 'about' => $block['course'] ?? self::type_label( $block['type'] ), 'student' => null ];
 				}
 			}
 		}
 		usort( $events, static fn( $a, $b ) => $b['at'] <=> $a['at'] );
 
 		return array_slice( $events, 0, $limit );
+	}
+
+	/** "2 hours ago"; from a week on the date. $at is in the site's own time. */
+	public static function ago( int $at ): string {
+		$seconds = (int) strtotime( current_time( 'mysql' ) ) - $at;
+		if ( $seconds >= WEEK_IN_SECONDS || $seconds < -DAY_IN_SECONDS ) {
+			return date_i18n( 'j F Y', $at );
+		}
+		if ( $seconds < MINUTE_IN_SECONDS ) {
+			return __( 'Just now', 'tangnest-robotics' );
+		}
+		if ( $seconds < HOUR_IN_SECONDS ) {
+			$n = intdiv( $seconds, MINUTE_IN_SECONDS );
+			/* translators: %d: number of minutes */
+			return sprintf( _n( '%d minute ago', '%d minutes ago', $n, 'tangnest-robotics' ), $n );
+		}
+		if ( $seconds < DAY_IN_SECONDS ) {
+			$n = intdiv( $seconds, HOUR_IN_SECONDS );
+			/* translators: %d: number of hours */
+			return sprintf( _n( '%d hour ago', '%d hours ago', $n, 'tangnest-robotics' ), $n );
+		}
+		$n = intdiv( $seconds, DAY_IN_SECONDS );
+
+		/* translators: %d: number of days */
+		return sprintf( _n( '%d day ago', '%d days ago', $n, 'tangnest-robotics' ), $n );
+	}
+
+	/** On a card the first name is enough, unless two children of the family share it. @param object[] $students */
+	public static function card_name( object $student, array $students ): string {
+		$first = TR_Online_Cards::name( $student );
+		$same  = array_filter( $students, static fn( $s ) => TR_Online_Cards::name( $s ) === $first );
+
+		return '' === $first || count( $same ) > 1 ? TR_Invoice_Lines::child_name( $student ) : $first;
 	}
 
 	// ---------------------------------------------------------------- payments

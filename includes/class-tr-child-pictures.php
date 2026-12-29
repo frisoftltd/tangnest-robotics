@@ -3,11 +3,11 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 /**
  * The picture of a child on the parent dashboard (v0.18.0): one of the bundled
- * pictures 1 to 8, chosen by the parent or by staff. Never an upload.
+ * pictures 1 to 8, chosen by the parent or by staff. Never an upload. A child for whom nobody
+ * chose gets one of the eight by its number (v0.19.0).
  *
- * Kept in ONE option: student id => number. No table change. The files are
- * assets/img/avatars/avatar-1 … avatar-8; a .png, .webp or .jpg there wins over
- * the drawn .svg of the same name.
+ * Kept in ONE option: student id => number, 0 for the first letter. No table
+ * change. The files are assets/img/avatars/avatar-1 … avatar-8.
  */
 class TR_Child_Pictures {
 	const OPTION = 'tangnest_robotics_child_pictures';
@@ -33,22 +33,24 @@ class TR_Child_Pictures {
 		return $number >= 1 && $number <= self::COUNT ? self::image_url( 'avatars/avatar-' . $number, [ 'png', 'webp', 'jpg', 'svg' ] ) : '';
 	}
 
-	/** 0: none chosen, the first letter is shown. */
+	/** The picture everybody sees: the chosen one, else the automatic one. 0: the first letter was chosen. */
 	public static function chosen( int $student_id ): int {
-		$number = (int) ( ( (array) get_option( self::OPTION, [] ) )[ $student_id ] ?? 0 );
+		$number = ( (array) get_option( self::OPTION, [] ) )[ $student_id ] ?? null;
 
-		return $number >= 1 && $number <= self::COUNT ? $number : 0;
+		return is_numeric( $number ) && $number >= 0 && $number <= self::COUNT ? (int) $number : self::automatic( $student_id );
+	}
+
+	/** Always the same one for a child. */
+	public static function automatic( int $student_id ): int {
+		return abs( $student_id ) % self::COUNT + 1;
 	}
 
 	public static function choose( int $student_id, int $number ): bool {
 		if ( $student_id <= 0 || $number < 0 || $number > self::COUNT ) {
 			return false;
 		}
-		$all = (array) get_option( self::OPTION, [] );
-		unset( $all[ $student_id ] );
-		if ( $number > 0 ) {
-			$all[ $student_id ] = $number;
-		}
+		$all                = (array) get_option( self::OPTION, [] );
+		$all[ $student_id ] = $number;
 		update_option( self::OPTION, $all, false );
 
 		return true;

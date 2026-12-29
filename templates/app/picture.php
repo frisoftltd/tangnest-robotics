@@ -4,7 +4,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 $chosen = TR_Child_Pictures::chosen( (int) $student->id );
 ?>
 <details class="tr-app__picture">
-	<summary><?php esc_html_e( 'Choose a picture', 'tangnest-robotics' ); ?></summary>
+	<summary class="tr-app__link"><?php esc_html_e( 'Choose a picture', 'tangnest-robotics' ); ?></summary>
 	<form method="post" action="">
 		<?php wp_nonce_field( TR_Child_Pictures::ACTION . (int) $student->id, 'tr_child_picture_nonce' ); ?>
 		<input type="hidden" name="<?php echo esc_attr( TR_Child_Pictures::ACTION ); ?>" value="<?php echo esc_attr( (int) $student->id ); ?>">

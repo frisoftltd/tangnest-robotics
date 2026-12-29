@@ -367,8 +367,9 @@ A "Robotics course" is every Tutor course that a package points to. For those co
 
 ### Pictures (v0.18.0)
 
-- **Children:** eight pictures in `assets/img/avatars/`, `avatar-1` to `avatar-8`. A `.png`, `.webp` or `.jpg` file wins over the drawn `.svg`. The parent chooses on the child's page, staff on the family screen. The choice is kept in the option `tangnest_robotics_child_pictures` (student id => number). Nothing is uploaded.
-- **Welcome strip:** put a picture at `assets/img/welcome-family.png` (or `.webp`, `.jpg`), about 520 px wide with a transparent background. Without it the robot is shown.
+- **Children:** eight pictures in `assets/img/avatars/`, `avatar-1.png` to `avatar-8.png`. A child for whom nobody chose gets one of them by its number (student id modulo 8), always the same one. The parent chooses on the child's page, staff on the family screen. The choice is kept in the option `tangnest_robotics_child_pictures` (student id => number, 0 for the first letter). Never an upload.
+- **Parent (v0.19.0):** `assets/img/parent-portrait.png`, one of the eight pictures, or the first letter. The parent chooses on My Profile; kept in the user meta `tr_parent_picture`.
+- **Welcome strip:** `assets/img/welcome-family.webp`, with `welcome-family.png` for old browsers. Without the PNG the robot is shown.
 
 ### Two addresses for IremboPay notices (v0.18.0)
 
@@ -420,6 +421,17 @@ On My Profile (`TR_Profile`, `includes/class-tr-profile.php`), for a parent with
 The welcome email and access-link actions of Families, through the same code (`TR_Admin_Menu::family_send_actions()` and `family_link_actions()`); `tr_return=online` brings staff back to Online. For an unpaid invoice there is also "Send payment reminder", by email (the reminder of the Invoices screen) or WhatsApp. The WhatsApp text has the payment link with a sign-in token, so a parent without a password can pay from it. Both are recorded in the family history; for WhatsApp the plugin knows only that it was opened.
 
 ## Changelog
+
+### v0.19.0
+
+- Changed: the parent app looks like the approved design. The page uses the whole window, and the whole Overview with up to two children fits on one screen from 1280 x 800. The sizes grow from 1280 px to 1586 px wide: see "The big screen" in `assets/css/app.css`.
+- New: every child has a picture without choosing one, and parents choose their own picture on My Profile.
+- New: "Security & Password" in the menu opens My Profile at the password form.
+- Changed: test mode is a small red pill in the top bar. The whole sentence stays on Payments, on "Add a child", on the payment page and in emails.
+- Changed: what "Open learner dashboard" does to the sign-in is behind the "i" on the button; the access-link sentence is a small line at the bottom.
+- Changed: on the Overview the amount to pay is in the tile, with a short line about the trial; the whole sentence is on Payments. The coloured box with the amount stays on My Children and on the child's page.
+- Changed: tablets from 768 px get a narrow menu at the side; the bottom bar is for phones only.
+- No database change.
 
 ### v0.18.1
 

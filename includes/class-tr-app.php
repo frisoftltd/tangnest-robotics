@@ -97,14 +97,16 @@ class TR_App {
 			'children' => [ __( 'Children', 'tangnest-robotics' ), __( 'My Children', 'tangnest-robotics' ) ],
 			'payments' => [ __( 'Payments', 'tangnest-robotics' ), __( 'Payments', 'tangnest-robotics' ) ],
 			'profile'  => [ __( 'Profile', 'tangnest-robotics' ), __( 'My Profile', 'tangnest-robotics' ) ],
+			'security' => [ __( 'Password', 'tangnest-robotics' ), __( 'Security & Password', 'tangnest-robotics' ) ],
 			'help'     => [ __( 'Help', 'tangnest-robotics' ), __( 'Help & Support', 'tangnest-robotics' ) ],
 		];
 	}
 
 	public static function url( string $view = 'overview', array $args = [] ): string {
 		$args = ( 'overview' === $view ? [] : [ self::VIEW_ARG => $view ] ) + $args;
+		$url  = empty( $args ) ? TR_Parent_Dashboard::get_url() : add_query_arg( $args, TR_Parent_Dashboard::get_url() );
 
-		return empty( $args ) ? TR_Parent_Dashboard::get_url() : add_query_arg( $args, TR_Parent_Dashboard::get_url() );
+		return 'security' === $view ? $url . '#tr-password' : $url; // My Profile, at the password form.
 	}
 
 	public static function child_url( int $student_id ): string {
@@ -144,7 +146,39 @@ class TR_App {
 		'open'     => 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
 		'check'    => 'M5 12.5 10 17.5 19.5 7',
 		'chevron'  => 'm9 5 7 7-7 7',
+		'security' => 'M12 3 4.5 6v5.5c0 4.6 3 7.9 7.5 9.5 4.5-1.6 7.5-4.9 7.5-9.5V6ZM8.8 12l2.3 2.3 4.2-4.4',
+		'again'    => 'M20 11a8 8 0 0 0-14.5-3.5L4 9M4 4v5h5M4 13a8 8 0 0 0 14.5 3.5L20 15M20 20v-5h-5',
+		'copy'     => 'M9 9h11v11H9zM5 15H4V4h11v1',
+		'history'  => 'M3.5 9A9 9 0 1 1 3 12M3 4.5V9h4.5M12 7v5.5l3.5 2',
 	];
+
+	/** Filled drawings, for the coloured circles, the headings and the pills. */
+	const SOLID = [
+		'eye'      => 'M12 5C5.5 5 1.5 12 1.5 12s4 7 10.5 7 10.5-7 10.5-7-4-7-10.5-7ZM12 7.8a4.2 4.2 0 1 1 0 8.4 4.2 4.2 0 0 1 0-8.4ZM12 9.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Z',
+		'home'     => 'M12 2.5 1.5 11.5H5V21h5v-6h4v6h5v-9.5h3.5Z',
+		'children' => 'M9 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8ZM1.5 20c0-4 3.3-6.5 7.5-6.5s7.5 2.5 7.5 6.5ZM15 11.6a6 6 0 0 0 .4-6.8 3.5 3.5 0 1 1-.4 6.8ZM18.2 20c0-2.7-1-4.7-2.6-6.3 4-.5 6.9 2 6.9 6.3Z',
+		'wallet'   => 'M5 4h12.5v3H5.5v1H20a1.2 1.2 0 0 1 1.2 1.2v2.6H16a2.7 2.7 0 0 0 0 5.4h5.2v2.6A1.2 1.2 0 0 1 20 21H5a2.5 2.5 0 0 1-2.5-2.5v-12A2.5 2.5 0 0 1 5 4ZM16 13h6v3h-6a1.5 1.5 0 0 1 0-3Z',
+		'cap'      => 'M12 4 .8 9.7 12 15.4l8.5-4.3V17h1.9V9.7ZM5 13.7V17c3.5 3.2 10.5 3.2 14 0v-3.3l-7 3.6Z',
+		'mail'     => 'M2.5 7.5 12 13.5l9.5-6V18a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 18ZM3 5.5h18L12 11.2Z',
+		'phone'    => 'M6 3h3.5l1.5 5-2.2 1.5a12 12 0 0 0 5.7 5.7L16 13l5 1.5V18a3 3 0 0 1-3 3C10.3 21 3 13.7 3 6a3 3 0 0 1 3-3Z',
+		'lock'     => 'M7 9.5V7.5a5 5 0 0 1 10 0v2h1a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 20v-9A1.5 1.5 0 0 1 6 9.5ZM9 9.5h6v-2a3 3 0 0 0-6 0ZM12 13a1.6 1.6 0 0 0-.9 2.9V18h1.8v-2.1A1.6 1.6 0 0 0 12 13Z',
+		'security' => 'M12 2 3.5 5.3v6C3.5 16.5 7 20.3 12 22c5-1.7 8.5-5.5 8.5-10.7v-6ZM10.9 16 7.3 12.4l1.5-1.5 2.1 2.1 4.3-4.3 1.5 1.5Z',
+		'ok'       => 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM10.4 16.8 5.9 12.3l1.6-1.6 2.9 2.9 6.1-6.1 1.6 1.6Z',
+		'pay'      => 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM10.9 6.5h2.2v7h-2.2ZM10.9 15.3h2.2v2.2h-2.2Z',
+		'trial'    => 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM11 6h2v5.4l3.7 2.2-1 1.7L11 12.5Z',
+		'info'     => 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM10.9 10.5h2.2v7h-2.2ZM10.9 6.5h2.2v2.2h-2.2Z',
+	];
+
+	public static function solid( string $name, string $class = '' ): string {
+		return '<svg class="' . esc_attr( trim( 'tr-app__icon tr-app__solid ' . $class ) ) . '" viewBox="0 0 24 24" aria-hidden="true"><path d="' . esc_attr( self::SOLID[ $name ] ) . '"/></svg>';
+	}
+
+	/** Paid, Payment pending, Trial until ...: the word, a colour and a sign. $badge is from TR_App_Data::badge(). */
+	public static function pill( array $badge ): string {
+		$sign = [ 'ok' => 'ok', 'pay' => 'pay', 'trial' => 'trial', 'problem' => 'info' ][ $badge[1] ] ?? '';
+
+		return '<span class="tr-app__badge tr-app__badge--' . esc_attr( $badge[1] ) . '">' . ( '' !== $sign ? self::solid( $sign ) : '' ) . esc_html( $badge[0] ) . '</span>';
+	}
 
 	/** A line drawing, for the eye only: words are always next to it. */
 	public static function icon( string $name, string $class = 'tr-app__icon' ): string {
@@ -158,11 +192,12 @@ class TR_App {
 		return '' === $age ? '' : '<span class="tr-app__age tr-app__age--' . ( (int) $student->id % 2 ) . '">' . esc_html( $age ) . '</span>';
 	}
 
-	/** The slot assets/img/welcome-family.png (or .webp, .jpg), else the drawn robot. */
+	/** assets/img/welcome-family.webp, and .png or .jpg for a browser that cannot show it. Neither is there: the drawn robot. */
 	public static function welcome_picture(): string {
-		$url = TR_Child_Pictures::image_url( 'welcome-family', [ 'png', 'webp', 'jpg' ] );
+		$url  = TR_Child_Pictures::image_url( 'welcome-family', [ 'png', 'jpg' ] );
+		$webp = TR_Child_Pictures::image_url( 'welcome-family', [ 'webp' ] );
 
-		return '' !== $url ? '<img class="tr-app__family" src="' . esc_url( $url ) . '" alt="">' : '<svg class="tr-app__robot" viewBox="0 0 160 130" aria-hidden="true"><path d="M80 24V10" stroke="#f5b400" stroke-width="5" stroke-linecap="round"/><circle cx="80" cy="9" r="7" fill="#f5b400"/><rect x="36" y="24" width="88" height="62" rx="18" fill="#19b7e6"/><rect x="47" y="36" width="66" height="36" rx="12" fill="#0f2a47"/><circle cx="66" cy="52" r="6" fill="#fff"/><circle cx="94" cy="52" r="6" fill="#fff"/><path d="M70 63q10 7 20 0" fill="none" stroke="#f5b400" stroke-width="4" stroke-linecap="round"/><path d="M28 46v20M132 46v20" stroke="#f5b400" stroke-width="7" stroke-linecap="round"/><rect x="50" y="92" width="60" height="38" rx="12" fill="#1a86f0"/><path d="M50 104 30 92M110 104l22-18" stroke="#19b7e6" stroke-width="8" stroke-linecap="round"/><circle cx="80" cy="110" r="7" fill="#f5b400"/></svg>';
+		return '' !== $url ? '<picture class="tr-app__family">' . ( '' !== $webp ? '<source type="image/webp" srcset="' . esc_url( $webp ) . '">' : '' ) . '<img src="' . esc_url( $url ) . '" alt=""></picture>' : '<svg class="tr-app__robot" viewBox="0 0 160 130" aria-hidden="true"><path d="M80 24V10" stroke="#f5b400" stroke-width="5" stroke-linecap="round"/><circle cx="80" cy="9" r="7" fill="#f5b400"/><rect x="36" y="24" width="88" height="62" rx="18" fill="#19b7e6"/><rect x="47" y="36" width="66" height="36" rx="12" fill="#0f2a47"/><circle cx="66" cy="52" r="6" fill="#fff"/><circle cx="94" cy="52" r="6" fill="#fff"/><path d="M70 63q10 7 20 0" fill="none" stroke="#f5b400" stroke-width="4" stroke-linecap="round"/><path d="M28 46v20M132 46v20" stroke="#f5b400" stroke-width="7" stroke-linecap="round"/><rect x="50" y="92" width="60" height="38" rx="12" fill="#1a86f0"/><path d="M50 104 30 92M110 104l22-18" stroke="#19b7e6" stroke-width="8" stroke-linecap="round"/><circle cx="80" cy="110" r="7" fill="#f5b400"/></svg>';
 	}
 
 	/** A part of the app. $vars are its variables. */
@@ -195,7 +230,7 @@ class TR_App {
 		return is_string( $url ) ? $url : '';
 	}
 
-	/** The child's circle. The picture the parent or staff chose, or the first letter. The filter may return another address. */
+	/** The child's circle. The picture the parent or staff chose, the automatic one, or the first letter. The filter may return another address. */
 	public static function avatar( object $student ): string {
 		$picture = (string) apply_filters( 'tr_child_avatar_url', TR_Child_Pictures::url( TR_Child_Pictures::chosen( (int) $student->id ) ), $student );
 		$class   = 'tr-app__avatar tr-app__avatar--' . ( (int) $student->id % 6 );

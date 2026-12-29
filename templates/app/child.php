@@ -3,12 +3,11 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 /** One child. $kid: the block and the card, from TR_App_Data::child(), so it is a child of this parent. */
 [ $block, $card ] = $kid;
 $student  = $card['student'];
-$badge    = TR_App_Data::badge( $card );
 $dates    = TR_Programs::format_date_range( $block['family']->program_start_date, $block['family']->program_end_date );
 $progress = TR_App_Data::progress( $block, $card );
 ?>
 <p><a class="tr-app__link" href="<?php echo esc_url( TR_App::url( 'children' ) ); ?>">&larr; <?php esc_html_e( 'All my children', 'tangnest-robotics' ); ?></a></p>
-<div class="tr-app__panels">
+<div class="tr-app__panels tr-app__panels--three">
 	<section class="tr-app__panel">
 		<div class="tr-app__card-head">
 			<?php echo TR_App::avatar( $student ); // Escaped where it is built. ?>
@@ -17,7 +16,7 @@ $progress = TR_App_Data::progress( $block, $card );
 				<?php echo TR_App::age_chip( $student ); // Escaped where it is built. ?>
 				<?php if ( '' !== $dates ) : ?><p class="tr-app__small"><?php echo esc_html( $dates ); ?></p><?php endif; ?>
 			</div>
-			<span class="tr-app__badge tr-app__badge--<?php echo esc_attr( $badge[1] ); ?>"><?php echo esc_html( $badge[0] ); ?></span>
+			<?php echo TR_App::pill( TR_App_Data::badge( $card ) ); // Escaped where it is built. ?>
 		</div>
 		<?php
 		if ( 'problem' === $card['state'] ) {
@@ -44,8 +43,7 @@ $progress = TR_App_Data::progress( $block, $card );
 			<?php TR_App::part( 'app/access', [ 'block' => $block, 'card' => $card, 'back' => 'child' ] ); ?>
 		</section>
 	<?php endif; ?>
-</div>
-<?php if ( null !== $progress ) : ?>
+	<?php if ( null !== $progress ) : ?>
 	<section class="tr-app__panel">
 		<h2><?php esc_html_e( 'Lessons', 'tangnest-robotics' ); ?></h2>
 		<ol class="tr-app__lessons">
@@ -54,4 +52,5 @@ $progress = TR_App_Data::progress( $block, $card );
 			<?php endforeach; ?>
 		</ol>
 	</section>
-<?php endif; ?>
+	<?php endif; ?>
+</div>

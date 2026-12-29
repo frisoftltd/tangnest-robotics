@@ -167,8 +167,9 @@ class TR_Online_Cards {
 	 * One sentence about the free trial that ends first, with what has to be
 	 * paid for it. When there is more to pay than that, the children are named
 	 * and the total follows. '' when nothing unpaid is about a trial.
+	 * $short (v0.19.0): a few words, for the tile that already shows the amount.
 	 */
-	public static function trial_sentence( array $facts ): string {
+	public static function trial_sentence( array $facts, bool $short = false ): string {
 		$groups = [];
 		foreach ( $facts['cards'] as $card ) {
 			$student = $card['student'];
@@ -198,6 +199,17 @@ class TR_Online_Cards {
 		$rest  = count( $facts['due'] ) > count( $first['due'] );
 		$pay   = $total( $first['due'] );
 		$date  = '' !== $first['end'] ? date_i18n( 'j F', strtotime( $first['end'] ) ) : '';
+
+		if ( $short ) {
+			$texts = [
+				/* translators: %s: date */
+				'running' => sprintf( __( 'Trial until %s. Pay before then.', 'tangnest-robotics' ), $date ),
+				'over'    => __( 'The trial is over. Pay now.', 'tangnest-robotics' ),
+				'paused'  => __( 'Trial over. Pay to open the course.', 'tangnest-robotics' ),
+			];
+
+			return $texts[ $first['kind'] ];
+		}
 
 		if ( ! $rest && 1 === count( $groups ) ) {
 			$texts = [

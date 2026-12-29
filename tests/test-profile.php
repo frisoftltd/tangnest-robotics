@@ -94,7 +94,7 @@ check( $phone === get_user_meta( $me, 'phone_number' ) && RIGHT === $GLOBALS['PA
 $GLOBALS['SESSION'] = []; $kid = child_id(); $kid_pw = $GLOBALS['PASSWORDS'][ $kid ]; $GLOBALS['ME'] = $kid; check( 'edit_no' === send_form( 'password', [ 'tr_current' => $kid_pw, 'tr_new' => 'a new secret', 'tr_again' => 'a new secret' ] ) && $kid_pw === $GLOBALS['PASSWORDS'][ $kid ] && false === strpos( see(), 'tr-app-form' ), 'a child\'s account: no forms, and nothing is changed' );
 $GLOBALS['ME'] = parent_account( 'nobody' ); check( 'edit_no' === send_form( 'phone', [ 'tr_phone' => '+250788555999' ] ) && false === strpos( $h = see(), 'tr-app-form' ) && false !== strpos( $h, 'please contact Tangnest' ), 'an account without a family: no forms' );
 $GLOBALS['ME'] = 0; check( '' === send_form( 'phone', [ 'tr_phone' => '+250788555999' ] ), 'signed out: nothing' );
-$GLOBALS['ME'] = $me; $h = see( [] ); check( 1 === preg_match( '#<a class="tr-app__btn tr-app__btn--second" href="http://example.test/dashboard/\?tr_view=profile">Edit</a>#', $h ) && false === strpos( $h, 'tr-app-form' ), 'overview: "Edit" leads to the Profile' );
+$GLOBALS['ME'] = $me; $h = see( [] ); check( 3 === preg_match_all( '#<a class="tr-app__btn tr-app__btn--second" href="http://example.test/dashboard/\?tr_view=profile\#tr-(email|phone|password)" aria-label="Edit [a-z ]+">Edit</a>#', $h ) && false === strpos( $h, 'tr-app-form' ), 'overview: "Edit" leads to the Profile' );
 
 // ============================================================================
 // 5. Log out, and the course in a new tab
@@ -103,7 +103,7 @@ $out = 'http://example.test/logout?to=http://example.test/"'; $h = see(); check(
 $GLOBALS['ME'] = child_id(); check( 1 === substr_count( $h = see( [] ), $out ) && 1 === substr_count( $h, 'http://example.test/logout?to=' ), '"Sign in as parent" logs out to the home page' );
 $GLOBALS['ME'] = 0; check( false !== strpos( see( [] ), 'LOGIN FORM' ), 'the dashboard\'s address, signed out: the sign-in card' );
 $GLOBALS['ME'] = $me; pay( 1 ); $hint = 'Opens in a new tab and signs this browser in as Kid1; to come back as parent, sign in again.';
-foreach ( [ [], [ 'tr_view' => 'children' ], [ 'tr_view' => 'child', 'tr_kid' => '1' ] ] as $get ) { $h = see( $get ); preg_match_all( '#<a class="tr-app__btn tr-app__open"[^>]*>#', $h, $m ); check( count( $m[0] ) > 0 && [ 'target="_blank" rel="nofollow noopener"' ] === array_values( array_unique( array_map( static fn( $a ) => preg_match( '/target=.*(?=>)/', $a, $x ) ? $x[0] : '', $m[0] ) ) ) && count( $m[0] ) === substr_count( text_of( $h ), $hint ), 'the course opens in a new tab, with the hint: ' . json_encode( $get ) ); }
+foreach ( [ [], [ 'tr_view' => 'children' ], [ 'tr_view' => 'child', 'tr_kid' => '1' ] ] as $get ) { $h = see( $get ); preg_match_all( '#<a class="tr-app__btn tr-app__open"[^>]*>#', $h, $m ); check( count( $m[0] ) > 0 && [ 'target="_blank" rel="nofollow noopener"' ] === array_values( array_unique( array_map( static fn( $a ) => preg_match( '/target="[^"]*" rel="[^"]*"/', $a, $x ) ? $x[0] : '', $m[0] ) ) ) && count( $m[0] ) === substr_count( text_of( $h ), $hint ), 'the course opens in a new tab, with the hint: ' . json_encode( $get ) ); }
 
 echo "\n" . ( $failures ? "{$failures} failure(s), {$passes} passed.\n" : "All {$passes} tests passed.\n" );
 exit( $failures ? 1 : 0 );
