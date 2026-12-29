@@ -7,7 +7,8 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  *
  * Only a parent with a family who signed in with a password: whoever came
  * through an access link sees the forms but cannot use them, because a link can
- * be forwarded. A child's account is never changed here.
+ * be forwarded. The one exception (v0.19.1): a parent who never set a password
+ * may create one through the link, once. A child's account is never changed here.
  *
  * The email address changes only when the link sent to the NEW address is
  * opened. What waits for that is one user meta on the parent: the new address, a
@@ -19,6 +20,7 @@ class TR_Profile {
 	const NONCE      = 'tr_profile_nonce';
 	const LINK_ARG   = 'tr_email_ok';
 	const META_EMAIL = 'tr_email_change';
+	const META_SET   = '_tr_password_set'; // 1 as soon as the parent chose a password. Empty: never, or before v0.19.1.
 	const TRIES_KEY  = 'tr_profile_tries_';
 	const TRIES      = 5;
 	const TRIES_TIME = 15 * MINUTE_IN_SECONDS;
@@ -35,6 +37,9 @@ class TR_Profile {
 		add_action( 'template_redirect', [ __CLASS__, 'maybe_save' ], 7 );
 		// A new password, set in whatever way, also ends an email change that someone else may have started.
 		add_action( 'wp_set_password', [ __CLASS__, 'on_password_set' ], 10, 2 );
+		// Before TR_Parent_Dashboard signs the parent in and ends the request, at 10.
+		add_action( 'after_password_reset', [ __CLASS__, 'on_password_reset' ], 5 );
+		add_action( 'profile_update', [ __CLASS__, 'on_profile_update' ], 10, 2 ); // WordPress's or a shop's own account page.
 	}
 
 	/** Do the forms belong on this person's Profile at all? */
@@ -44,6 +49,20 @@ class TR_Profile {
 
 	public static function can_edit( WP_User $user ): bool {
 		return self::has_forms( $user ) && ! TR_Access_Tokens::is_link_session();
+	}
+
+	/** Came through an access link and never set a password: may create one, without the current one. */
+	public static function can_create( WP_User $user ): bool {
+		return self::has_forms( $user ) && TR_Access_Tokens::is_link_session() && ! self::has_password( (int) $user->ID );
+	}
+
+	public static function has_password( int $user_id ): bool {
+		return '' !== (string) get_user_meta( $user_id, self::META_SET, true );
+	}
+
+	/** For staff, under the status of the access link. */
+	public static function password_label( object $family ): string {
+		return self::has_password( (int) $family->parent_user_id ) ? __( 'Password: set', 'tangnest-robotics' ) : __( 'Password: not set', 'tangnest-robotics' );
 	}
 
 	public static function error( string $field ): string {
@@ -61,13 +80,13 @@ class TR_Profile {
 			return;
 		}
 		$what = sanitize_key( $_POST[ self::FIELD ] );
-		if ( ! in_array( $what, [ 'phone', 'password', 'email', 'email_cancel' ], true ) ) {
+		if ( ! in_array( $what, [ 'phone', 'password', 'create', 'email', 'email_cancel' ], true ) ) {
 			return;
 		}
 		check_admin_referer( 'tr_profile_' . $what, self::NONCE );
 
 		$user = wp_get_current_user();
-		if ( ! self::can_edit( $user ) ) {
+		if ( 'create' === $what ? ! self::can_create( $user ) : ! self::can_edit( $user ) ) {
 			self::back( 'edit_no' );
 		}
 
@@ -75,6 +94,8 @@ class TR_Profile {
 			self::save_phone( $user );
 		} elseif ( 'password' === $what ) {
 			self::save_password( $user );
+		} elseif ( 'create' === $what ) {
+			self::create_password( $user );
 		} elseif ( 'email' === $what ) {
 			self::ask_email( $user );
 		} else {
@@ -113,7 +134,8 @@ class TR_Profile {
 		self::back( 'phone_ok' );
 	}
 
-	private static function save_password( WP_User $user ): void {
+	/** The new password, typed twice. '' when it cannot be used; $errors then says why. */
+	private static function new_password(): string {
 		$new = self::secret( 'tr_new' );
 		if ( mb_strlen( wp_unslash( $new ) ) < self::MIN_LENGTH ) {
 			/* translators: %d: number of characters */
@@ -121,22 +143,46 @@ class TR_Profile {
 		} elseif ( $new !== self::secret( 'tr_again' ) ) {
 			self::$errors['again'] = __( 'The two new passwords are not the same.', 'tangnest-robotics' );
 		}
-		if ( ! empty( self::$errors ) || ! self::password_is_right( $user, 'password' ) ) {
+
+		return empty( self::$errors ) ? $new : '';
+	}
+
+	private static function save_password( WP_User $user ): void {
+		$new = self::new_password();
+		if ( '' === $new || ! self::password_is_right( $user, 'password' ) ) {
 			return;
 		}
+		self::set_password( $user, $new, __( 'The parent changed the password', 'tangnest-robotics' ) );
+		self::back( 'pass_ok' );
+	}
 
+	/** The first password, through the access link. The new session is an ordinary one: the forms are open afterwards. */
+	private static function create_password( WP_User $user ): void {
+		if ( ! self::may_try( (int) $user->ID ) ) {
+			self::$errors['new'] = self::too_many();
+			return;
+		}
+		$new = self::new_password();
+		if ( '' === $new ) {
+			return;
+		}
+		self::set_password( $user, $new, __( 'Password created through access link', 'tangnest-robotics' ) );
+		self::back( 'pass_new' );
+	}
+
+	private static function set_password( WP_User $user, string $new, string $line ): void {
 		$remember = self::is_remembered( $user->ID );
 		wp_set_password( $new, $user->ID );
+		self::remember_password( (int) $user->ID ); // Also where WordPress is older than the wp_set_password hook (6.2).
 		delete_user_meta( $user->ID, self::META_EMAIL );
 		// Everywhere else the parent is signed out; here they stay signed in.
 		WP_Session_Tokens::get_instance( $user->ID )->destroy_all();
 		wp_set_auth_cookie( $user->ID, $remember );
 
-		self::history( $user->ID, 'password_changed', __( 'The parent changed the password', 'tangnest-robotics' ) );
+		self::history( $user->ID, 'password_changed', $line );
 		self::mail( $user, $user->user_email, __( 'Your Tangnest password was changed', 'tangnest-robotics' ),
 			'<p>' . esc_html__( 'The password of your Tangnest parent account was just changed on your profile page.', 'tangnest-robotics' ) . '</p>'
 			. '<p>' . esc_html__( 'If this was not you, ask for a new password on the sign-in page now and contact Tangnest.', 'tangnest-robotics' ) . '</p>' );
-		self::back( 'pass_ok' );
 	}
 
 	/** Was "Remember me" on for this session? The same rule as in wp_update_user(). */
@@ -148,17 +194,29 @@ class TR_Profile {
 	}
 
 	/** Counts every try, also the right ones: the forms can then not be used to send many emails either. */
-	private static function password_is_right( WP_User $user, string $form ): bool {
-		$field = 'current_' . $form;
-		$key   = self::TRIES_KEY . $user->ID;
+	private static function may_try( int $user_id ): bool {
+		$key   = self::TRIES_KEY . $user_id;
 		$saved = get_transient( $key );
 		$tries = is_array( $saved ) && $saved['until'] > time() ? $saved : [ 'count' => 0, 'until' => time() + self::TRIES_TIME ];
 		if ( $tries['count'] >= self::TRIES ) {
-			self::$errors[ $field ] = __( 'Too many tries. Please wait 15 minutes and try again.', 'tangnest-robotics' );
 			return false;
 		}
 		$tries['count']++;
 		set_transient( $key, $tries, max( 1, $tries['until'] - time() ) );
+
+		return true;
+	}
+
+	private static function too_many(): string {
+		return __( 'Too many tries. Please wait 15 minutes and try again.', 'tangnest-robotics' );
+	}
+
+	private static function password_is_right( WP_User $user, string $form ): bool {
+		$field = 'current_' . $form;
+		if ( ! self::may_try( (int) $user->ID ) ) {
+			self::$errors[ $field ] = self::too_many();
+			return false;
+		}
 
 		$typed = self::secret( 'tr_current' );
 		if ( '' !== $typed && wp_check_password( $typed, $user->user_pass, $user->ID ) ) {
@@ -253,6 +311,26 @@ class TR_Profile {
 
 	public static function on_password_set( $password, $user_id ): void {
 		delete_user_meta( (int) $user_id, self::META_EMAIL );
+		self::remember_password( (int) $user_id );
+	}
+
+	public static function on_password_reset( $user ): void {
+		self::remember_password( (int) $user->ID );
+	}
+
+	public static function on_profile_update( $user_id, $old_user ): void {
+		$user = get_userdata( (int) $user_id );
+		if ( $user && isset( $old_user->user_pass ) && $user->user_pass !== $old_user->user_pass ) {
+			self::remember_password( (int) $user_id );
+		}
+	}
+
+	/** Everybody but the children: who has an account today may be a parent tomorrow. */
+	private static function remember_password( int $user_id ): void {
+		$user = get_userdata( $user_id );
+		if ( $user && ! TR_Online::is_child_user( $user ) ) {
+			update_user_meta( $user_id, self::META_SET, 1 );
+		}
 	}
 
 	// ------------------------------------------------------------------ shared
@@ -283,6 +361,7 @@ class TR_Profile {
 		return self::link_notes() + [
 			'phone_ok'    => __( 'Your phone number is saved.', 'tangnest-robotics' ),
 			'pass_ok'     => __( 'Your password is changed. You are still signed in here.', 'tangnest-robotics' ),
+			'pass_new'    => __( 'Your password is saved. From now on sign in with your email and this password.', 'tangnest-robotics' ),
 			'mail_wait'   => __( 'We sent an email to your new address. Open the link in it to confirm.', 'tangnest-robotics' ),
 			'mail_cancel' => __( 'The email change is cancelled. Your address stays as it was.', 'tangnest-robotics' ),
 			'edit_no'     => __( 'Sign in with your password to change this.', 'tangnest-robotics' ),

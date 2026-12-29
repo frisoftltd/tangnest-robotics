@@ -408,12 +408,13 @@ The parent dashboard always shows each child's username and password, with copy 
 
 ### The parent changes their own details (v0.18.1)
 
-On My Profile (`TR_Profile`, `includes/class-tr-profile.php`), for a parent with a family who signed in **with a password**. Through an access link the three forms are read only.
+On My Profile (`TR_Profile`, `includes/class-tr-profile.php`), for a parent with a family who signed in **with a password**. Through an access link the three forms are read only, but see "First password".
 
 - **Phone**: saved at once, same format check as the registration form. Phone numbers are kept in one place, the parent's user meta `phone_number`; the staff screens read it there.
 - **Password**: current password, new one twice, at least 8 characters. The parent stays signed in on this device and is signed out on every other one. An email says that the password was changed.
+- **First password** (v0.19.1): a parent who came through an access link and never set a password gets "Create a password" in place of "Change your password", without the current one. It works once: the user meta `_tr_password_set` is 1 from then on, and through a link everything is read only again. The meta is also set by any other way of choosing a password (`wp_set_password`, a WordPress reset, an account page). It is not guessed for parents from before v0.19.1: it stays empty until their next new password. Staff see "Password: set / not set" under the access link status.
 - **Email**: a link goes to the new address and works for 24 hours; the old address gets a notice. The address changes when the link is opened, not before. The user meta `tr_email_change` holds the new address, a hash of the token and the end time. "Cancel", or any new password, ends it.
-- 5 tries of the current password per 15 minutes, for the password and email forms together; right ones count too.
+- 5 tries per 15 minutes, for the password and email forms and "Create a password" together; right ones count too.
 - Every change is a line in the history of each of the parent's families. Children's accounts are not touched.
 
 ### Staff actions on the Online screen (v0.18.1)
@@ -421,6 +422,13 @@ On My Profile (`TR_Profile`, `includes/class-tr-profile.php`), for a parent with
 The welcome email and access-link actions of Families, through the same code (`TR_Admin_Menu::family_send_actions()` and `family_link_actions()`); `tr_return=online` brings staff back to Online. For an unpaid invoice there is also "Send payment reminder", by email (the reminder of the Invoices screen) or WhatsApp. The WhatsApp text has the payment link with a sign-in token, so a parent without a password can pay from it. Both are recorded in the family history; for WhatsApp the plugin knows only that it was opened.
 
 ## Changelog
+
+### v0.19.1
+
+- New: a parent who never set a password creates one on My Profile through the access link, once, without an email.
+- Changed: when the password email cannot be sent, the notice has the Help phone and WhatsApp from the settings.
+- New: Families and Online show "Password: set / not set" under the access link status.
+- No database change.
 
 ### v0.19.0
 

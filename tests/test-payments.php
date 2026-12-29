@@ -225,7 +225,7 @@ class Invoice_DB {
 	}
 }
 
-foreach ( [ 'app-data', 'irembopay-settings', 'irembopay-api', 'invoices', 'payment', 'webhook', 'online-trials', 'online-cards' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
+foreach ( [ 'app-data', 'irembopay-settings', 'irembopay-api', 'invoices', 'payment', 'webhook', 'online-trials', 'online-cards', 'profile' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
 foreach ( [ 'admin-menu', 'settings-page', 'invoice-actions', 'online-page', 'invoices-table' ] as $f ) { require_once ROOT . "includes/admin/class-tr-$f.php"; }
 require_once ROOT . 'includes/cli/class-tr-cli-commands.php';
 
@@ -441,7 +441,7 @@ $_GET = [ 'tr_notice' => 'check_proxy_refused' ];
 check( false !== strpos( render( [ menu(), 'render_action_notices' ] ), 'The proxy does not allow this check yet' ), 'button: the result is shown on the Invoices screen' );
 // The same on the Online screen.
 site( 'staging', $on, [ 'irembopay_invoice_number' => 'GOOD' ] );
-$row  = (object) [ 'id' => 999, 'invoices' => [ TR_Invoices::get( 1 ) ], 'display_name' => 'Made Up', 'user_email' => 'madeup@example.com', 'active_students' => 1, 'package_name' => 'P', 'monthly_amount' => 47500, 'trial_status' => 'none', 'trial_ends_at' => null, 'trial_days' => null, 'created_at' => '2026-12-01 00:00:00' ];
+$row  = (object) [ 'id' => 999, 'parent_user_id' => 999, 'invoices' => [ TR_Invoices::get( 1 ) ], 'display_name' => 'Made Up', 'user_email' => 'madeup@example.com', 'active_students' => 1, 'package_name' => 'P', 'monthly_amount' => 47500, 'trial_status' => 'none', 'trial_ends_at' => null, 'trial_days' => null, 'created_at' => '2026-12-01 00:00:00' ];
 $html = render( static fn() => call( 'TR_Online_Page', 'render_row', $row ) );
 check( false !== strpos( $html, 'Check with IremboPay' ) && false !== strpos( $html, 'tr_row_action=check&' ), 'button: offered on the Online screen' );
 $table = ( new ReflectionClass( 'TR_Invoices_Table' ) )->newInstanceWithoutConstructor(); $m = new ReflectionMethod( $table, 'row_actions_for' ); $m->setAccessible( true );

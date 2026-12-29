@@ -301,7 +301,21 @@ class TR_App {
 		] + TR_Profile::notes();
 		$note = isset( $_GET[ self::NOTE_ARG ] ) && is_string( $_GET[ self::NOTE_ARG ] ) ? $_GET[ self::NOTE_ARG ] : '';
 		if ( isset( $notes[ $note ] ) ) {
-			echo '<p class="tr-app__notice' . ( in_array( $note, [ 'pw_fail', 'mail_bad', 'edit_no' ], true ) ? ' tr-app__notice--bad' : '' ) . '" role="status">' . esc_html( $notes[ $note ] ) . '</p>';
+			echo '<p class="tr-app__notice' . ( in_array( $note, [ 'pw_fail', 'mail_bad', 'edit_no' ], true ) ? ' tr-app__notice--bad' : '' ) . '" role="status">' . esc_html( $notes[ $note ] ) . ( 'pw_fail' === $note ? self::contact_html() : '' ) . '</p>';
 		}
+	}
+
+	/** The Help phone and WhatsApp from Settings, as links, escaped. '' when none is set. */
+	private static function contact_html(): string {
+		$contact = TR_App_Data::contact();
+		$html    = '';
+		if ( '' !== $contact['phone'] ) {
+			$html .= ' ' . esc_html__( 'Phone:', 'tangnest-robotics' ) . ' <a class="tr-app__link" href="' . esc_url( 'tel:' . preg_replace( '/[^\d+]/', '', $contact['phone'] ) ) . '">' . esc_html( $contact['phone'] ) . '</a>.';
+		}
+		if ( '' !== $contact['whatsapp'] ) {
+			$html .= ' ' . esc_html__( 'WhatsApp:', 'tangnest-robotics' ) . ' <a class="tr-app__link" href="' . esc_url( 'https://wa.me/' . preg_replace( '/\D/', '', $contact['whatsapp'] ) ) . '" target="_blank" rel="noopener noreferrer">' . esc_html( $contact['whatsapp'] ) . '</a>.';
+		}
+
+		return $html;
 	}
 }

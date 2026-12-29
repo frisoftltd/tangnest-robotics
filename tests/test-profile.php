@@ -105,5 +105,49 @@ $GLOBALS['ME'] = 0; check( false !== strpos( see( [] ), 'LOGIN FORM' ), 'the das
 $GLOBALS['ME'] = $me; pay( 1 ); $hint = 'Opens in a new tab and signs this browser in as Kid1; to come back as parent, sign in again.';
 foreach ( [ [], [ 'tr_view' => 'children' ], [ 'tr_view' => 'child', 'tr_kid' => '1' ] ] as $get ) { $h = see( $get ); preg_match_all( '#<a class="tr-app__btn tr-app__open"[^>]*>#', $h, $m ); check( count( $m[0] ) > 0 && [ 'target="_blank" rel="nofollow noopener"' ] === array_values( array_unique( array_map( static fn( $a ) => preg_match( '/target="[^"]*" rel="[^"]*"/', $a, $x ) ? $x[0] : '', $m[0] ) ) ) && count( $m[0] ) === substr_count( text_of( $h ), $hint ), 'the course opens in a new tab, with the hint: ' . json_encode( $get ) ); }
 
+// ============================================================================
+// 6. A password through the access link (v0.19.1)
+// ============================================================================
+$NEW = 'my first secret'; $line = 'Sign in with your password to change this.'; $set = static fn( int $id ) => (string) get_user_meta( $id, TR_Profile::META_SET );
+/** A parent who never chose a password, here through an access link. */
+$by_link = static function (): int { $me = signed_in(); unset( $GLOBALS['USERMETA'][ $me ][ TR_Profile::META_SET ] ); $GLOBALS['SESSION'] = [ 'tr_access_link' => 1 ]; $GLOBALS['AUTH'] = [ 'expiration' => time() + 14 * DAY_IN_SECONDS ]; $GLOBALS['TRANSIENTS'] = []; return $me; };
+$create = static fn( string $a, ?string $b = null, string $nonce = 'good' ) => send_form( 'create', [ 'tr_new' => $a, 'tr_again' => $b ?? $a ], $nonce );
+
+$me = $by_link(); $u = get_userdata( $me ); $h = see(); $t = text_of( $h );
+check( false !== strpos( $t, 'Create a password' ) && 1 === substr_count( $h, 'value="create"' ) && 1 === substr_count( $h, 'name="tr_new"' ) && 1 === substr_count( $h, 'name="tr_again"' ), 'link, no password yet: the form is there, once' );
+check( 2 === substr_count( $h, '<fieldset disabled>' ) && 2 === substr_count( $h, $line ) && false === strpos( $t, 'Change your password' ) && 1 === substr_count( $h, 'name="tr_current"' ), 'link, no password yet: phone and email stay read only, and no current password is asked for' );
+foreach ( [ 'phone' => [ 'tr_phone' => '+250788555999' ], 'password' => [ 'tr_current' => RIGHT, 'tr_new' => $NEW, 'tr_again' => $NEW ], 'email' => [ 'tr_email' => 'z@example.test', 'tr_current' => RIGHT ] ] as $what => $f ) { check( 'edit_no' === send_form( $what, $f ), "link, no password yet: $what is still refused" ); }
+check( 'stopped' === $create( $NEW, null, 'bad' ) && '' === $set( $me ), 'create: not without the form\'s own key' );
+check( '' === $create( 'short12' ) && false !== strpos( see(), 'needs at least 8 characters' ) && '' === $create( $NEW, 'other secret' ) && false !== strpos( $h = see(), 'are not the same' ) && false === strpos( $h, $NEW ) && '' === $set( $me ) && RIGHT === $GLOBALS['PASSWORDS'][ $me ], 'create: too short or not twice the same: nothing is saved' );
+check( 'pass_new' === $create( $NEW ) && $NEW === $GLOBALS['PASSWORDS'][ $me ] && '1' === $set( $me ), 'create: saved, and remembered that there is one' );
+check( [ $me ] === $GLOBALS['SIGNED_OUT'] && [ [ $me, true ] ] === array_map( static fn( $c ) => array_slice( $c, 0, 2 ), $GLOBALS['COOKIES'] ) && ! TR_Access_Tokens::is_link_session(), 'create: signed in with an ordinary session, the link session is over' );
+check( [ 'Your Tangnest password was changed' ] === mails_to( $u->user_email ) && false === strpos( json_encode( [ $GLOBALS['MAIL'], $GLOBALS['LOG'], rows( 'family_events' ) ] ), $NEW ), 'create: the usual email; the password is not in it, in the log or in the history' );
+$e = events( 'password_changed' ); check( 1 === count( $e ) && 'Password created through access link' === $e[0]->summary && (string) $me === (string) $e[0]->recorded_by, 'create: one line in the history, by the parent' );
+$h = see( [ 'tr_view' => 'profile', 'tr_note' => 'pass_new' ] ); check( false !== strpos( text_of( $h ), 'Your password is saved. From now on sign in with your email and this password.' ) && 0 === substr_count( $h, '<fieldset disabled>' ) && false !== strpos( $h, 'Change your password' ) && false === strpos( $h, 'value="create"' ), 'afterwards: the notice, and the three forms as for everybody' );
+check( 'edit_no' === $create( 'another secret' ) && $NEW === $GLOBALS['PASSWORDS'][ $me ], 'signed in with a password: "create" is refused' );
+$GLOBALS['SESSION'] = [ 'tr_access_link' => 1 ]; $h = see(); check( false === strpos( $h, 'value="create"' ) && 3 === substr_count( $h, $line ) && 'edit_no' === $create( 'another secret' ) && $NEW === $GLOBALS['PASSWORDS'][ $me ], 'through a link again: no form, read only, and refused also when it is sent by hand' );
+
+$me = $by_link(); $GLOBALS['SESSION'] = []; check( false === strpos( $h = see(), 'value="create"' ) && false !== strpos( $h, 'Change your password' ) && 'edit_no' === $create( $NEW ) && RIGHT === $GLOBALS['PASSWORDS'][ $me ], 'no link: no form, although it is not known that there is a password' );
+$me = $by_link(); for ( $i = 1; $i <= 5; $i++ ) { $create( 'short12' ); } check( '' === $create( $NEW ) && RIGHT === $GLOBALS['PASSWORDS'][ $me ] && '' === $set( $me ) && false !== strpos( see(), 'Too many tries. Please wait 15 minutes' ), 'create: the 6th try has to wait' );
+$GLOBALS['TRANSIENTS'][ TR_Profile::TRIES_KEY . $me ]['until'] = time() - 1; check( 'pass_new' === $create( $NEW ), 'create: 15 minutes later it works' );
+$me = $by_link(); $GLOBALS['ME'] = child_id(); check( 'edit_no' === $create( $NEW ) && false === strpos( see(), 'value="create"' ), 'create: never for a child\'s account' );
+$GLOBALS['ME'] = parent_account( 'nobody2' ); check( 'edit_no' === $create( $NEW ), 'create: not for an account without a family' );
+
+$me = $by_link(); $fam = (object) [ 'parent_user_id' => (string) $me ]; check( 'Password: not set' === TR_Profile::password_label( $fam ), 'staff: not set' );
+wp_set_password( $NEW, $me ); check( '1' === $set( $me ) && 'Password: set' === TR_Profile::password_label( $fam ), 'staff: set, after a password set in whatever way' );
+$me = $by_link(); do_action( 'after_password_reset', get_userdata( $me ), $NEW ); check( '1' === $set( $me ), 'the email of WordPress was used: remembered' );
+$me = $by_link(); $was = clone get_userdata( $me ); TR_Profile::on_profile_update( $me, $was ); check( '' === $set( $me ), 'an account saved without a new password: not a guess' ); $was->user_pass = 'other'; TR_Profile::on_profile_update( $me, $was ); check( '1' === $set( $me ), 'a new password on an account page: remembered' );
+$kid = child_id(); wp_set_password( 'kid12345', $kid ); check( '' === $set( $kid ), 'a child\'s password is not a parent\'s' );
+
+// ============================================================================
+// 7. The password email could not be sent
+// ============================================================================
+$me = signed_in(); $fail = static fn() => see( [ 'tr_view' => 'profile', 'tr_note' => 'pw_fail' ] ); $words = 'The email could not be sent. Please contact Tangnest.';
+unset( $GLOBALS['OPTIONS'][ TR_App_Data::CONTACT_OPTION ] ); check( false !== strpos( $h = $fail(), $words . '</p>' ), 'no phone in the settings: the sentence only' );
+update_option( TR_App_Data::CONTACT_OPTION, [ 'phone' => '+250 788 000 001', 'whatsapp' => '+250788000002', 'email' => 'help@example.test' ] );
+$h = $fail(); check( false !== strpos( text_of( $h ), $words . ' Phone: +250 788 000 001 . WhatsApp: +250788000002 .' ) && false !== strpos( $h, 'href="tel:+250788000001"' ) && false !== strpos( $h, 'href="https://wa.me/250788000002"' ), 'the Help phone and WhatsApp behind it, as links' );
+update_option( TR_App_Data::CONTACT_OPTION, [ 'phone' => '', 'whatsapp' => '+250788000002', 'email' => '' ] ); check( false !== strpos( $h = $fail(), 'WhatsApp:' ) && false === strpos( $h, 'Phone:' ), 'only what is set' );
+check( false === strpos( see( [ 'tr_view' => 'profile', 'tr_note' => 'pw_sent' ] ), 'WhatsApp:' ), 'and not behind the other notices' );
+
 echo "\n" . ( $failures ? "{$failures} failure(s), {$passes} passed.\n" : "All {$passes} tests passed.\n" );
 exit( $failures ? 1 : 0 );

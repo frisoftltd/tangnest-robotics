@@ -232,7 +232,7 @@ class TR_Families_Table extends WP_List_Table {
 	 * they act on, instead of crowding the Parent column with eight links.
 	 */
 	public function column_link_status( $item ): string {
-		return esc_html( TR_Access_Tokens::status_label( $item ) ) . '<div class="tr-access-link-actions">' . $this->render_actions_html( TR_Admin_Menu::family_link_actions( $item ) ) . '</div>';
+		return esc_html( TR_Access_Tokens::status_label( $item ) ) . '<br><span class="tr-invoice-meta">' . esc_html( TR_Profile::password_label( $item ) ) . '</span>' . '<div class="tr-access-link-actions">' . $this->render_actions_html( TR_Admin_Menu::family_link_actions( $item ) ) . '</div>';
 	}
 
 	/**

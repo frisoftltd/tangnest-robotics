@@ -345,7 +345,7 @@ class TR_Online_Page {
 			</td>
 			<td><?php echo empty( $trials ) ? '—' : implode( '<br>', array_map( static fn( $s ) => esc_html( TR_Online_Trials::end_date( $s ) ?: '—' ), $trials ) ); // Escaped here. ?></td>
 			<td><?php echo empty( $trials ) ? '—' : implode( '<br>', array_map( static fn( $s ) => esc_html( TR_Online_Trials::is_running( $s ) ? (string) TR_Online_Trials::days_left( $s ) : '—' ), $trials ) ); // Escaped here. ?></td>
-			<td><?php echo esc_html( TR_Access_Tokens::status_label( $row ) ); ?><div class="row-actions" style="position:static;"><?php echo implode( ' | ', TR_Admin_Menu::family_link_actions( $row, 'online' ) ); // Escaped where it is built. ?></div></td>
+			<td><?php echo esc_html( TR_Access_Tokens::status_label( $row ) ); ?><br><span class="tr-invoice-meta"><?php echo esc_html( TR_Profile::password_label( $row ) ); ?></span><div class="row-actions" style="position:static;"><?php echo implode( ' | ', TR_Admin_Menu::family_link_actions( $row, 'online' ) ); // Escaped where it is built. ?></div></td>
 			<td><?php echo esc_html( TR_Message_Tokens::status_label( $row ) ); ?></td>
 			<td><?php echo esc_html( substr( (string) $row->created_at, 0, 10 ) ); ?></td>
 		</tr>

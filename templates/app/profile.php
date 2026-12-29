@@ -3,6 +3,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 /** The parent's own details and, since v0.18.1, the forms to change them. Needs $user. TR_Profile saves. */
 $tr_forms   = TR_Profile::has_forms( $user );
 $tr_off     = ! TR_Profile::can_edit( $user );
+$tr_create  = TR_Profile::can_create( $user ); // Through the access link, and never set a password (v0.19.1).
 $tr_pending = $tr_forms ? TR_Profile::pending( (int) $user->ID ) : null;
 /** A label, its field and what is wrong with it. */
 $tr_input = static function ( string $label, string $name, string $error_key, array $attributes ): void {
@@ -19,8 +20,8 @@ $tr_input = static function ( string $label, string $name, string $error_key, ar
 	}
 };
 /** The hidden fields, and in place of them the line for who came through an access link. */
-$tr_open = static function ( string $what ) use ( $tr_off ): void {
-	if ( $tr_off ) {
+$tr_open = static function ( string $what ) use ( $tr_off, $tr_create ): void {
+	if ( $tr_off && ! ( $tr_create && 'create' === $what ) ) {
 		echo '<p class="tr-app__small">' . esc_html__( 'Sign in with your password to change this.', 'tangnest-robotics' ) . '</p>';
 		return;
 	}
@@ -76,17 +77,19 @@ $tr_disabled = $tr_off ? ' disabled' : '';
 
 	</div>
 	<form class="tr-app-form" id="tr-password" method="post" action="<?php echo esc_url( $tr_url . '#tr-password' ); ?>" novalidate>
-		<?php $tr_open( 'password' ); ?>
-		<fieldset<?php echo $tr_disabled; // A fixed word. ?>>
-			<legend><?php esc_html_e( 'Change your password', 'tangnest-robotics' ); ?></legend>
+		<?php $tr_open( $tr_create ? 'create' : 'password' ); ?>
+		<fieldset<?php echo $tr_create ? '' : $tr_disabled; // A fixed word. ?>>
+			<legend><?php echo esc_html( $tr_create ? __( 'Create a password', 'tangnest-robotics' ) : __( 'Change your password', 'tangnest-robotics' ) ); ?></legend>
 			<?php
-			$tr_input( __( 'Current password', 'tangnest-robotics' ), 'tr_current', 'current_password', [ 'type' => 'password', 'autocomplete' => 'current-password' ] );
+			if ( ! $tr_create ) {
+				$tr_input( __( 'Current password', 'tangnest-robotics' ), 'tr_current', 'current_password', [ 'type' => 'password', 'autocomplete' => 'current-password' ] );
+			}
 			$tr_input( sprintf( /* translators: %d: number of characters */ __( 'New password (at least %d characters)', 'tangnest-robotics' ), TR_Profile::MIN_LENGTH ), 'tr_new', 'new', [ 'type' => 'password', 'autocomplete' => 'new-password', 'minlength' => (string) TR_Profile::MIN_LENGTH ] );
 			$tr_input( __( 'New password again', 'tangnest-robotics' ), 'tr_again', 'again', [ 'type' => 'password', 'autocomplete' => 'new-password' ] );
 			?>
-			<button type="submit" class="tr-app-form__submit"><?php esc_html_e( 'Change password', 'tangnest-robotics' ); ?></button>
+			<button type="submit" class="tr-app-form__submit"><?php echo esc_html( $tr_create ? __( 'Save password', 'tangnest-robotics' ) : __( 'Change password', 'tangnest-robotics' ) ); ?></button>
 		</fieldset>
-		<p class="tr-app__small"><?php esc_html_e( 'Never set a password, or forgot it? Press "Reset password" beside your password and we email you a link.', 'tangnest-robotics' ); ?></p>
+		<?php if ( ! $tr_create ) : ?><p class="tr-app__small"><?php esc_html_e( 'Never set a password, or forgot it? Press "Reset password" beside your password and we email you a link.', 'tangnest-robotics' ); ?></p><?php endif; ?>
 	</form>
 <?php endif; ?>
 </div>
