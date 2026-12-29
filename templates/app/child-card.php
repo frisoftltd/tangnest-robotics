@@ -2,7 +2,7 @@
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 /** One child of an online family. Needs $block and $card. */
 $student  = $card['student'];
-$badge    = TR_App_Data::badge( $card, $block['family'] );
+$badge    = TR_App_Data::badge( $card );
 $progress = TR_App_Data::progress( $block, $card );
 $access   = TR_Online_Cards::access( $block['family'], $student, TR_App_Data::is_open( $card ) );
 ?>

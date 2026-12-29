@@ -9,7 +9,7 @@ foreach ( $data->blocks as $block ) :
 		TR_App::part( 'parts/class-payments', TR_App_Data::class_family_vars( $block ) );
 		continue;
 	}
-	$sentence = TR_Online_Cards::trial_sentence( $block['family'], $block['facts']['due'] );
+	$sentence = TR_Online_Cards::trial_sentence( $block['facts'] );
 	$invoices = array_reverse( TR_Online::invoices_for_family( (int) $block['family']->id ) );
 	if ( '' !== $sentence ) {
 		echo '<p class="tr-app__notice">' . esc_html( $sentence ) . '</p>';

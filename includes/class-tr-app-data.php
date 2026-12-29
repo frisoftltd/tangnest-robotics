@@ -146,7 +146,7 @@ class TR_App_Data {
 	}
 
 	/** @return array{0:string, 1:string} The words and the colour: ok | pay | trial | paused | problem | closed. */
-	public static function badge( array $card, object $family ): array {
+	public static function badge( array $card ): array {
 		if ( 'active' === $card['state'] ) {
 			return in_array( 'due', array_column( $card['money'], 'kind' ), true )
 				? [ __( 'Payment pending', 'tangnest-robotics' ), 'pay' ]
@@ -156,7 +156,7 @@ class TR_App_Data {
 			return [ __( 'Payment pending', 'tangnest-robotics' ), 'pay' ];
 		}
 
-		return [ TR_Online_Cards::status_word( $card['state'], $family ), $card['state'] ];
+		return [ TR_Online_Cards::status_word( $card['state'], $card['student'] ), $card['state'] ];
 	}
 
 	/** Lessons, once the course is open or when something was done before it stopped. */

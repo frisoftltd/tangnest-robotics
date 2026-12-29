@@ -125,7 +125,7 @@ function tutor_utils() { return $GLOBALS['TUTOR']; }
 class Memory_DB {
 	public $prefix = 'wp_'; public $posts = 'wp_posts'; public $options = 'wp_options'; public $users = 'wp_users'; public $usermeta = 'wp_usermeta';
 	public $insert_id = 0; public $rows_affected = 0; public $t = []; public $next = []; public $fail_on = ''; private $saved = null;
-	const DEFAULTS = [ 'wp_tr_families' => [ 'trial_status' => 'none', 'trial_ends_at' => null, 'trial_days' => null, 'trial_phone' => null, 'trial_reminded_early' => 0, 'trial_reminded_last' => 0, 'negotiated_amount' => null ], 'wp_tr_invoices' => [ 'original_amount' => null, 'paid_at' => null, 'payment_method' => null, 'irembopay_invoice_number' => null ], 'wp_tr_students' => [ 'wp_user_id' => null ] ];
+	const DEFAULTS = [ 'wp_tr_families' => [ 'trial_status' => 'none', 'trial_ends_at' => null, 'trial_days' => null, 'trial_phone' => null, 'trial_reminded_early' => 0, 'trial_reminded_last' => 0, 'negotiated_amount' => null ], 'wp_tr_invoices' => [ 'original_amount' => null, 'paid_at' => null, 'payment_method' => null, 'irembopay_invoice_number' => null ], 'wp_tr_students' => [ 'wp_user_id' => null, 'trial_status' => 'none', 'trial_days' => null, 'trial_ends_at' => null, 'trial_reminded_early' => 0, 'trial_reminded_last' => 0 ] ];
 	public function add( string $table, array $row ): int { $id = $this->next[ $table ] = ( $this->next[ $table ] ?? 0 ) + 1; $this->t[ $table ][ $id ] = (object) ( [ 'id' => $id ] + $row + ( self::DEFAULTS[ $table ] ?? [] ) ); return $id; }
 	public function prepare( $q, $args = [] ) { $args = (array) $args; $i = 0; return preg_replace_callback( '/%[sd]/', static function ( $m ) use ( $args, &$i ) { $v = $args[ $i++ ] ?? null; return '%d' === $m[0] ? (string) (int) $v : "'" . addslashes( (string) $v ) . "'"; }, $q ); }
 	public function esc_like( $s ) { return $s; }
@@ -153,6 +153,7 @@ class Memory_DB {
 		if ( 0 === strpos( $sql, 'SELECT i.* FROM wp_tr_invoices i' ) && strpos( $sql, 'l.id IS NULL' ) ) {
 			return array_values( array_filter( $this->t['wp_tr_invoices'] ?? [], fn( $i ) => 'online' === $this->t['wp_tr_families'][ $i->family_id ]->family_type && 'cancelled' !== $i->status && ! in_array( $i->id, array_map( static fn( $l ) => (int) $l->invoice_id, $this->t['wp_tr_invoice_lines'] ?? [] ), true ) ) );
 		}
+		if ( preg_match( "/^SELECT COUNT\(DISTINCT family_id\) FROM wp_tr_students WHERE trial_status = 'active'$/", $sql ) ) { return [ (object) [ 'n' => count( array_unique( array_map( static fn( $s ) => (int) $s->family_id, array_filter( $this->t['wp_tr_students'] ?? [], static fn( $s ) => 'active' === $s->trial_status ) ) ) ) ] ]; }
 		if ( ! preg_match( '/^SELECT (.+?) FROM (\w+)(?: WHERE (.+?))?(?: ORDER BY (?:\w+\.)?(\w+)(?: (ASC|DESC))?(?:, .+?)?)?(?: LIMIT (\d+)(?: OFFSET (\d+))?)?( FOR UPDATE)?$/', $sql, $m ) || false !== strpos( $sql, 'JOIN' ) || false !== strpos( $sql, 'GROUP BY' ) ) { self::unknown( $sql ); }
 		$rows = array_values( array_filter( $this->t[ $m[2] ] ?? [], empty( $m[3] ) ? static fn() => true : $this->where( $m[3] ) ) );
 		if ( ! empty( $m[4] ) ) { $k = 'ID' === $m[4] ? 'id' : $m[4]; usort( $rows, static fn( $a, $b ) => ( 'DESC' === ( $m[5] ?? '' ) ? -1 : 1 ) * ( $a->$k <=> $b->$k ) ); }
@@ -241,7 +242,8 @@ function grew( array $before ): array { return array_map( static fn( $a, $b ) =>
 /** Course access per child, by first name. */
 function access(): array { $o = []; foreach ( rows( 'students' ) as $s ) { $o[ $s->first_name ] = 'none'; foreach ( db()->t['wp_posts'] ?? [] as $p ) { if ( (int) $p->post_author === (int) $s->wp_user_id ) { $o[ $s->first_name ] = $p->post_status; } } } return $o; }
 function pay( int $id ): void { TR_Invoices::mark_paid( $id, [ 'payment_method' => 'cash' ] ); }
-function trial_status(): string { return rows( 'families' )[0]->trial_status; }
+/** The free trial per child, by first name. */
+function trials(): array { $o = []; foreach ( rows( 'students' ) as $s ) { $o[ $s->first_name ] = $s->trial_status; } return $o; }
 const CONTACT = 'We cannot add this child online. Please contact Tangnest';
 
 function check_admin_referer( $a, $n = '' ) { if ( 'good' !== ( $_POST[ $n ] ?? '' ) ) { throw new DieCalled(); } return 1; }

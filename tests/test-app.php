@@ -20,7 +20,7 @@ function app( array $get = [], array $post = [] ): string {
 function words( string $h ): string { return trim( preg_replace( '/\s+/', ' ', html_entity_decode( preg_replace( [ '#<script.*?</script>|<svg.*?</svg>|<span class="tr-dashboard__login-both" hidden>.*?</span>#s', '#<[^>]*>#' ], ' ', $h ), ENT_QUOTES ) ) ); }
 function main_of( string $h ): string { return explode( '</main>', explode( 'id="tr-app-main">', $h )[1] )[0]; }
 /** Tile's title => its words. */
-function tiles( string $h ): array { $o = []; foreach ( array_slice( preg_split( '/<a class="tr-app__tile[ "]/', preg_split( '/<article|tr-app__panels|<div class="tr-app__heading|<h2 class="tr-app__section|<div class="tr-dashboard__|<p class="tr-dashboard__c/', $h )[0] ), 1 ) as $t ) { preg_match( '#<h3>(.*?)</h3>(.*)#s', $t, $m ); $o[ $m[1] ] = words( $m[2] ); } return $o; }
+function tiles( string $h ): array { $o = []; foreach ( array_slice( preg_split( '/<(?:a|div) class="tr-app__tile[ "]/', preg_split( '/<article|tr-app__panels|<div class="tr-app__heading|<h2 class="tr-app__section|<div class="tr-dashboard__|<p class="tr-dashboard__c/', $h )[0] ), 1 ) as $t ) { preg_match( '#<h3>(.*?)</h3>(.*)#s', $t, $m ); $o[ words( $m[1] ) ] = words( $m[2] ); } return $o; }
 /** Child's name => that card's words. */
 function app_cards( string $h ): array { preg_match_all( '#<article class="tr-app__card".*?<h3>(.*?)</h3>(.*?)</article>#s', $h, $m ); return array_combine( $m[1], array_map( 'words', $m[2] ) ); }
 function screen_of( string $h ): string { return preg_match( '#<h1>(.*?)</h1>#', $h, $m ) ? html_entity_decode( $m[1] ) : ''; }
@@ -53,7 +53,7 @@ foreach ( [ [], [ 'tr_view' => 'children' ], [ 'tr_view' => 'child', 'tr_kid' =>
 // 2. The tiles and the cards
 // ============================================================================
 $t = tiles( app() ); $c = app_cards( app() );
-check( '2 enrolled See my children' === $t['Children'] && '85,000 RWF See payments' === $t['Still to pay'] && '0 of 2 children can open the course now' === $t['Active courses'], 'two children, one payment open' );
+check( '2 enrolled See my children' === $t['Children'] && '85,000 RWF Pay now' === $t['Still to pay'] && 1 === preg_match( '#tile--yellow">.*?<h3><a class="tr-app__cover" href="[^"]*tr_view=payments">.*?<a class="tr-app__btn" href="http://example.test/dashboard/\?tr_pay=1">#s', app() ) && '0 of 2 children can open the course now' === $t['Active courses'], 'two children, one payment open' );
 check( 0 === strpos( substr( $c['Kid1 Test'], 0 ), 'Payment pending Enrolled course Online (made up)' ) && false !== strpos( $c['Kid1 Test'], 'To pay for Kid1 and Kid2: 85,000 RWF Pay now' ) && false !== strpos( $c['Kid2 Test'], "Included in Kid1's payment above." ), 'cards: pending, and one Pay button for both' );
 check( false === strpos( $c['Kid1 Test'], 'Open learner dashboard' ) && false === strpos( $c['Kid1 Test'], 'lesson' ), 'not open: no learner button, no progress' );
 pay( 1 ); $t = tiles( app() ); $c = app_cards( app() );
@@ -67,19 +67,19 @@ db()->t['wp_tr_programs'][1]->tutor_course_id = null; check( ! isset( tiles( app
 
 a_minute_later(); $h = app( [], yes( app( [], ask( 'Newkid' ) ), 'Newkid' ) );
 check( 'My Children' === screen_of( $h ) && false !== strpos( $h, 'Newkid Kid has been added' ) && false !== strpos( $h, 'class="tr-app-form" id="tr-add-child"' ), 'add a child: the whole flow, on My children, with the app\'s own form classes' );
-$h = app(); $t = tiles( $h ); check( '3 enrolled See my children' === $t['Children'] && '35,000 RWF See payments' === $t['Still to pay'] && '1 of 3 children can open the course now' === $t['Active courses'], 'the new child: counted, to pay, not open' );
+$h = app(); $t = tiles( $h ); check( '3 enrolled See my children' === $t['Children'] && '35,000 RWF Pay now' === $t['Still to pay'] && '1 of 3 children can open the course now' === $t['Active courses'], 'the new child: counted, to pay, not open' );
 $h = app( [], ask( 'tr-camp-reg__x', [ 'child_last_name' => '' ] ) ); check( false !== strpos( $h, 'value="tr-camp-reg__x"' ), 'what the parent typed is never changed by the class names' );
-$id = bill( 1, 'pending', '10000.00' ); $t = tiles( app() ); check( '45,000 RWF See payments' === $t['Still to pay'], 'two payments open: the sum, and See payments' );
+$id = bill( 1, 'pending', '10000.00' ); $t = tiles( app() ); check( '45,000 RWF See payments' === $t['Still to pay'], 'two payments open: the sum, See payments, and the whole tile is one link' );
 db()->t['wp_tr_invoices'][ $id ]->currency = 'USD'; check( 'See payments' === tiles( app() )['Still to pay'], 'two currencies: no sum' ); unset( db()->t['wp_tr_invoices'][ $id ] );
-db()->t['wp_tr_students'][3]->status = 'withdrawn'; $t = tiles( app() ); $c = app_cards( app() ); check( '2 enrolled See my children' === $t['Children'] && '35,000 RWF See payments' === $t['Still to pay'] && false !== strpos( $c['Newkid Kid'], 'Paused' ), 'a withdrawn child: not counted, Paused, the open payment stays' );
+db()->t['wp_tr_students'][3]->status = 'withdrawn'; $t = tiles( app() ); $c = app_cards( app() ); check( '2 enrolled See my children' === $t['Children'] && '35,000 RWF Pay now' === $t['Still to pay'] && false !== strpos( $c['Newkid Kid'], 'Paused' ), 'a withdrawn child: not counted, Paused, the open payment stays' );
 
 start( 1 ); $GLOBALS['OPTIONS'][ TR_Online::FAILURES_OPTION ] = [ 1 => [ 'time' => 'x', 'message' => 'made up' ] ]; db()->t['wp_tr_invoices'][1]->status = 'paid';
 check( false !== strpos( app_cards( app() )['Kid1 Test'], 'We are fixing this' ) && '0 of 1 child can open the course now' === tiles( app() )['Active courses'] && false !== strpos( app( [ 'tr_view' => 'child', 'tr_kid' => '1' ] ), 'Tangnest has been told and will fix it' ), 'opening failed: said so, and not counted as open' );
 start( 1 ); db()->t['wp_tr_invoices'][1]->status = 'waived'; check( false !== strpos( app_cards( app() )['Kid1 Test'], 'Not open yet' ) && 'Nothing to pay See payments' === tiles( app() )['Still to pay'], 'fee dropped, course not opened yet' );
 site( [ 'trial_days' => 8 ] ); new TR_Child_Passwords(); family( 1, true ); $h = app();
 check( false !== strpos( app_cards( $h )['Kid1 Test'], 'Trial until 19 December' ) && false !== strpos( words( $h ), 'Free trial until 19 December. Pay 47,500 RWF before then to keep the course.' ) && '1 of 1 child can open the course now' === tiles( $h )['Active courses'], 'trial: badge, sentence, open' );
-db()->t['wp_tr_families'][1]->trial_ends_at = '2026-12-10 23:59:59'; check( false !== strpos( app_cards( app() )['Kid1 Test'], 'Trial is over' ), 'trial over' );
-db()->t['wp_tr_families'][1]->trial_status = 'suspended'; check( false !== strpos( app_cards( app() )['Kid1 Test'], 'Paused' ) && false !== strpos( app(), 'Pay 47,500 RWF to open the course again' ), 'trial suspended' );
+db()->t['wp_tr_students'][1]->trial_ends_at = '2026-12-10 23:59:59'; check( false !== strpos( app_cards( app() )['Kid1 Test'], 'Trial is over' ), 'trial over' );
+db()->t['wp_tr_students'][1]->trial_status = 'suspended'; check( false !== strpos( app_cards( app() )['Kid1 Test'], 'Paused' ) && false !== strpos( app(), 'Pay 47,500 RWF to open the course again' ), 'trial suspended' );
 $s = db()->t['wp_tr_students'][1]; foreach ( [ '2017-12-12' => '8 years old', '2017-12-11' => '9 years old', '2025-12-11' => '1 year old', '0000-00-00' => '', '2030-01-01' => '', '' => '' ] as $born => $age ) { $s->date_of_birth = $born; check( $age === TR_App_Data::age( $s ), "age: '$born' is '$age'" ); }
 
 // ============================================================================
@@ -145,7 +145,7 @@ check( $same(), 'programme: every line, amount, status and button of the old pag
 db()->t['wp_tr_invoices'][2]->status = 'paid'; db()->t['wp_tr_invoices'][3]->status = 'paid'; check( 'Nothing to pay See payments' === tiles( app() )['Amount due'] && $same(), 'programme: up to date' );
 $online = $GLOBALS['ME']; site(); $f = programme_family( 'camp' ); db()->add( 'wp_tr_students', [ 'family_id' => $f, 'first_name' => 'Lea', 'last_name' => 'Camp', 'status' => 'active', 'date_of_birth' => '2017-02-02' ] );
 check( false !== strpos( app( [ 'tr_view' => 'payments' ] ), 'No invoice yet. Please contact Tangnest.' ), 'camp without an invoice' );
-bill( $f, 'pending', '47500.00' ); check( '47,500 RWF See payments' === tiles( app() )['Amount due'] && $same(), 'camp: to pay, and every line of the old page' );
+bill( $f, 'pending', '47500.00' ); check( '47,500 RWF Pay now' === tiles( app() )['Amount due'] && $same(), 'camp: to pay, and every line of the old page' );
 db()->t['wp_tr_invoices'][1]->status = 'paid'; check( 'Nothing to pay See payments' === tiles( app() )['Amount due'] && $same(), 'camp: paid' );
 db()->t['wp_tr_invoices'][1]->status = 'cancelled'; check( 'Nothing to pay See payments' === tiles( app() )['Amount due'], 'camp: cancelled is not to pay' );
 $me = start( 1 ); $f = programme_family( 'programme', $me ); db()->add( 'wp_tr_students', [ 'family_id' => $f, 'first_name' => 'Jean', 'last_name' => 'Prog', 'status' => 'active', 'date_of_birth' => null ] ); bill( $f, 'pending' );

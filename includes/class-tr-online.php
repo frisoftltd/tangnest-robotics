@@ -387,7 +387,7 @@ class TR_Online {
 	 *
 	 * @param array $children    [ first_name, last_name, email ] each.
 	 * @param array $shares      Price of each child before any discount, same order.
-	 * @param array $invoice     amount, start, end, due, is_trial.
+	 * @param array $invoice     amount, start, end, due, and trial: the answer of TR_Online_Trials::decide(), or NULL.
 	 * @param array $consent     text, parent_user_id, source, recorded_by.
 	 * @param array $child_users Filled with user_id => true as accounts are made, for the cache clean-up after a rollback.
 	 * @return array{invoice_id:int, credentials:array} The passwords exist only in this return value.
@@ -396,6 +396,7 @@ class TR_Online {
 		$credentials = [];
 		$snapshot    = [];
 		$student_ids = [];
+		$trial       = $invoice['trial'] ?? null;
 
 		foreach ( $children as $child ) {
 			$name       = trim( $child['first_name'] . ' ' . $child['last_name'] );
@@ -416,6 +417,9 @@ class TR_Online {
 				throw new RuntimeException( 'child link failed' );
 			}
 			self::link_child_user( $account['user_id'], $family_id, $student_id );
+			if ( ! empty( $trial['children'][ count( $student_ids ) ] ) && ! TR_Online_Trials::start( $student_id, (int) $trial['days'], (string) $trial['end_date'] ) ) {
+				throw new RuntimeException( 'trial not recorded' );
+			}
 			TR_Child_Passwords::store( $account['user_id'], $account['password'] );
 			update_user_meta( $account['user_id'], self::META_CONSENT, [
 				'date'           => current_time( 'mysql' ),
@@ -454,7 +458,7 @@ class TR_Online {
 				'course_id'   => (int) ( $package->tutor_course_id ?? 0 ),
 				'description' => $credentials[ $i ]['name'] . ' — ' . $package->name,
 				'amount'      => $shares[ $i ],
-				'is_trial'    => ! empty( $invoice['is_trial'] ),
+				'is_trial'    => ! empty( $trial['children'][ $i ] ),
 			] );
 			if ( ! $written ) {
 				throw new RuntimeException( 'invoice line insert failed' );
@@ -496,15 +500,11 @@ class TR_Online {
 				return;
 			}
 
-			// A trial family (running or suspended) is converted by the payment
-			// that leaves no trial invoice open (v0.15.0: there can be several);
-			// convert() restores access through the same enrollment path. Until
-			// then only the children on this invoice are opened, below.
+			// v0.18.0: the trial (running or suspended) of every child on this
+			// invoice is over; convert() opens the course through the same
+			// enrollment path. Other children of the family are not touched.
 			$family = TR_Families::get( (int) $invoice->family_id );
-			if ( $family && TR_Invoice_Lines::is_trial_invoice( (int) $invoice_id )
-				&& in_array( TR_Online_Trials::status( $family ), [ TR_Online_Trials::STATUS_ACTIVE, TR_Online_Trials::STATUS_SUSPENDED ], true )
-				&& empty( TR_Online_Trials::open_invoices( $family ) )
-				&& TR_Online_Trials::convert( $family, (int) $invoice_id, 'payment' ) ) {
+			if ( $family && TR_Online_Trials::convert( $family, (int) $invoice_id, 'payment' ) > 0 ) {
 				return;
 			}
 
@@ -516,13 +516,14 @@ class TR_Online {
 	}
 
 	/**
-	 * Enrolls the active children THIS INVOICE is for (v0.15.0 — until then:
-	 * all of the family's) in the package's Tutor course. Idempotent: a child already enrolled is left alone and
-	 * counted, so a webhook replay or the admin/CLI re-run never doubles
-	 * anything. Refuses unless the invoice is actually paid (a waived invoice
-	 * is a different status, so it is refused too). Logs every attempt.
+	 * Enrolls the active children THIS INVOICE is for in the package's Tutor
+	 * course: all of them once it is paid; while it is unpaid only those on a
+	 * running free trial (v0.18.0: the trial is per child). Idempotent: a child
+	 * already enrolled is left alone and counted, so a webhook replay or the
+	 * admin/CLI re-run never doubles anything. Waived, cancelled, a suspended
+	 * trial and a pay-first child stay refused. Logs every attempt.
 	 *
-	 * @param string $source 'payment' | 'admin' | 'cli'
+	 * @param string $source 'payment' | 'trial' | 'admin' | 'cli'
 	 * @return array{ok:bool, enrolled:int, already:int, failed:int, message:string}
 	 */
 	public static function enroll_for_invoice( int $invoice_id, string $source ): array {
@@ -540,11 +541,12 @@ class TR_Online {
 			return $fail( 'Invoice does not belong to an online-course family.' );
 		}
 
-		// Paid, or a RUNNING trial whose invoice is still open (its children are meant to have access).
-		// Waived, cancelled, a suspended trial, and a pay-first invoice next to a running trial stay refused.
-		$running_trial = TR_Online_Trials::STATUS_ACTIVE === TR_Online_Trials::status( $family ) && in_array( $invoice->status, [ 'pending', 'overdue' ], true )
-			&& TR_Invoice_Lines::is_trial_invoice( $invoice_id );
-		if ( 'paid' !== $invoice->status && ! $running_trial ) {
+		$students = TR_Students::get_list( [ 'family_id' => (int) $family->id, 'status' => 'active', 'per_page' => 50 ] );
+		$students = TR_Invoice_Lines::students_for_invoice( (int) $family->id, $invoice_id, $students );
+		if ( 'paid' !== $invoice->status ) {
+			$students = in_array( $invoice->status, [ 'pending', 'overdue' ], true ) ? array_values( array_filter( $students, [ 'TR_Online_Trials', 'is_running' ] ) ) : [];
+		}
+		if ( 'paid' !== $invoice->status && empty( $students ) ) {
 			return $fail( sprintf( 'Invoice is %s, not paid and not a running trial — nothing to enroll.', $invoice->status ) );
 		}
 
@@ -560,38 +562,7 @@ class TR_Online {
 			return $fail( 'Tutor LMS is not active.' );
 		}
 
-		return self::enroll_family( $family, $course_id, $invoice_id, $source );
-	}
-
-	/**
-	 * Free-trial enrollment at registration, or of a child added to a running
-	 * trial: the invoice is still UNPAID. Only for a family whose trial is
-	 * running. Without an invoice number: the family's first trial invoice.
-	 */
-	public static function enroll_trial( int $family_id, int $invoice_id = 0 ): array {
-		$family  = TR_Families::get( $family_id );
-		$invoice = null;
-		foreach ( $family ? TR_Online_Trials::invoices( $family ) : [] as $candidate ) {
-			if ( 0 === $invoice_id || (int) $candidate->id === $invoice_id ) {
-				$invoice = $candidate;
-				break;
-			}
-		}
-		if ( null === $family || null === $invoice || ! TR_Families::is_online( $family ) || TR_Online_Trials::STATUS_ACTIVE !== TR_Online_Trials::status( $family ) ) {
-			TR_Logger::error( 'Online trial enrollment refused: not a running trial', [ 'family_id' => $family_id ] );
-			return [ 'ok' => false, 'enrolled' => 0, 'already' => 0, 'failed' => 0, 'message' => 'Not a running trial.' ];
-		}
-
-		$package   = ! empty( $family->package_id ) ? TR_Programs::get( (int) $family->package_id ) : null;
-		$course_id = $package ? (int) ( $package->tutor_course_id ?? 0 ) : 0;
-		if ( $course_id <= 0 || ! self::tutor_available() ) {
-			$msg = $course_id <= 0 ? 'The package has no Tutor course set.' : 'Tutor LMS is not active — children could not be enrolled. Activate it, then use "Re-run enrollment".';
-			self::record_failure( (int) $invoice->id, $msg );
-			TR_Logger::error( 'Online trial enrollment not done', [ 'family_id' => $family_id, 'reason' => $msg ] );
-			return [ 'ok' => false, 'enrolled' => 0, 'already' => 0, 'failed' => 0, 'message' => $msg ];
-		}
-
-		return self::enroll_family( $family, $course_id, (int) $invoice->id, 'trial' );
+		return self::enroll_students( $family, $students, $course_id, $invoice_id, $source );
 	}
 
 	/**
@@ -679,13 +650,13 @@ class TR_Online {
 		}
 	}
 
-	private static function enroll_family( object $family, int $course_id, int $invoice_id, string $source ): array {
+	/** @param object[] $students */
+	private static function enroll_students( object $family, array $students, int $course_id, int $invoice_id, string $source ): array {
 		$enrolled = 0;
 		$already  = 0;
 		$failed   = 0;
 
-		$students = TR_Students::get_list( [ 'family_id' => (int) $family->id, 'status' => 'active', 'per_page' => 50 ] );
-		foreach ( TR_Invoice_Lines::students_for_invoice( (int) $family->id, $invoice_id, $students ) as $student ) {
+		foreach ( $students as $student ) {
 			$user_id = (int) ( $student->wp_user_id ?? 0 );
 			if ( $user_id <= 0 || ! get_userdata( $user_id ) ) {
 				$failed++;
@@ -861,21 +832,21 @@ class TR_Online {
 
 	/**
 	 * Which children can open the course now (student id => true): the ones on
-	 * a paid invoice, or on an invoice of a running trial. Never a child whose
+	 * a paid invoice, or on a running trial of their own. Never a child whose
 	 * enrollment failed.
 	 */
 	public static function open_children( object $family, array $students ): array {
 		$open     = [];
 		$failures = self::failures();
-		$running  = TR_Online_Trials::STATUS_ACTIVE === TR_Online_Trials::status( $family );
 
 		foreach ( self::invoices_for_family( (int) $family->id ) as $invoice ) {
-			$granted = 'paid' === $invoice->status || ( $running && TR_Invoice_Lines::is_trial_invoice( (int) $invoice->id ) );
-			if ( ! $granted || isset( $failures[ (int) $invoice->id ] ) ) {
+			if ( isset( $failures[ (int) $invoice->id ] ) ) {
 				continue;
 			}
 			foreach ( TR_Invoice_Lines::students_for_invoice( (int) $family->id, (int) $invoice->id, $students ) as $student ) {
-				$open[ (int) $student->id ] = true;
+				if ( 'paid' === $invoice->status || TR_Online_Trials::is_running( $student ) ) {
+					$open[ (int) $student->id ] = true;
+				}
 			}
 		}
 
@@ -888,18 +859,20 @@ class TR_Online {
 	 * parent yet: pay-first and unpaid) | 'not_enrolled'.
 	 */
 	public static function enrollment_state( object $family, ?object $invoice ): string {
-		$on_trial = null === $invoice || TR_Invoice_Lines::is_trial_invoice( (int) $invoice->id );
+		$students = TR_Students::get_list( [ 'family_id' => (int) $family->id, 'status' => 'active', 'per_page' => 50 ] );
+		$students = null !== $invoice ? TR_Invoice_Lines::students_for_invoice( (int) $family->id, (int) $invoice->id, $students ) : $students;
+		$trials   = array_map( [ 'TR_Online_Trials', 'status' ], $students );
 
 		if ( null !== $invoice && isset( self::failures()[ (int) $invoice->id ] ) ) {
 			return 'failed';
 		}
-		if ( TR_Online_Trials::STATUS_SUSPENDED === TR_Online_Trials::status( $family ) && $on_trial && ! ( $invoice && 'paid' === $invoice->status ) ) {
+		if ( [ TR_Online_Trials::STATUS_SUSPENDED ] === array_values( array_unique( $trials ) ) && ! ( $invoice && 'paid' === $invoice->status ) ) {
 			return 'suspended';
 		}
 		if ( self::has_enrolled_children( (int) $family->id, $invoice ? (int) $invoice->id : 0 ) ) {
 			return 'enrolled';
 		}
-		$trial_open = $on_trial && TR_Online_Trials::STATUS_ACTIVE === TR_Online_Trials::status( $family );
+		$trial_open = in_array( TR_Online_Trials::STATUS_ACTIVE, $trials, true );
 
 		return ( $invoice && 'paid' === $invoice->status ) || $trial_open ? 'not_enrolled' : 'waiting';
 	}

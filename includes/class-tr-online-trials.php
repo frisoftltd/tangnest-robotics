@@ -2,23 +2,28 @@
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 /**
- * Free trial for online course families (v0.14.0).
+ * The free trial of an online course (v0.14.0; PER CHILD since v0.18.0).
  *
- * A package with trial_days > 0 enrolls the children at registration; the
- * family's single invoice is due on the last trial day. Paying (at any time)
- * converts the trial. If the invoice is still unpaid when trial end + grace
- * has passed, access is SUSPENDED — the Tutor enrollment is cancelled, never
- * deleted, so progress survives and a later payment restores the same
- * enrollment. Packages without a trial are untouched: they keep the v0.13.0
- * rule "enroll only when paid".
+ * A package with trial_days > 0 opens the course at once for every child who is
+ * enrolled for the first time: registration, the parent's "Add a child" and
+ * staff alike. The child's invoice is due on the last trial day. Paying it (at
+ * any time) converts the trial. If it is still unpaid when trial end + grace
+ * has passed, access is SUSPENDED for THAT child only — the Tutor enrollment is
+ * cancelled, never deleted, so progress survives and a later payment restores
+ * the same enrollment. Without a trial: "enroll only when paid" (v0.13.0).
+ *
+ * One trial per child in their life (see known_child()). Staff can extend a
+ * child's trial, switch it off, or give one to a child who never had one.
  *
  * Every state change is a compare-and-set UPDATE (… WHERE trial_status = X,
  * rows_affected = 1), so a cron that runs twice, or a webhook that replays,
  * can never double-send or double-act.
  *
- * Trial data lives on wp_tr_families (trial_status, trial_days, trial_ends_at,
- * trial_phone, two reminder flags). trial_days is copied onto the family at
- * registration, so changing the package later never moves a running trial.
+ * Trial data lives on wp_tr_students (trial_status, trial_days, trial_ends_at,
+ * two reminder flags). trial_days is copied onto the child, so changing the
+ * package later never moves a running trial. The trial_* columns of
+ * wp_tr_families are what 0.14.0 to 0.16.0 used: copy_from_families() read them
+ * once, and nothing reads or writes them now.
  */
 class TR_Online_Trials {
 
@@ -77,20 +82,24 @@ class TR_Online_Trials {
 		return (int) round( ( $b->getTimestamp() - $a->getTimestamp() ) / DAY_IN_SECONDS );
 	}
 
-	/** The family's trial end as Y-m-d ('' when none). */
-	public static function end_date( object $family ): string {
-		return ! empty( $family->trial_ends_at ) ? substr( (string) $family->trial_ends_at, 0, 10 ) : '';
+	/** The child's trial end as Y-m-d ('' when none). */
+	public static function end_date( object $student ): string {
+		return ! empty( $student->trial_ends_at ) ? substr( (string) $student->trial_ends_at, 0, 10 ) : '';
 	}
 
 	/** Whole days from today to the trial's last day (0 = today is the last day). */
-	public static function days_left( object $family, ?string $as_of = null ): int {
-		$end = self::end_date( $family );
+	public static function days_left( object $student, ?string $as_of = null ): int {
+		$end = self::end_date( $student );
 
 		return '' === $end ? 0 : self::days_between( self::today( $as_of ), $end );
 	}
 
-	public static function status( object $family ): string {
-		return isset( $family->trial_status ) && '' !== (string) $family->trial_status ? (string) $family->trial_status : self::STATUS_NONE;
+	public static function status( object $student ): string {
+		return isset( $student->trial_status ) && '' !== (string) $student->trial_status ? (string) $student->trial_status : self::STATUS_NONE;
+	}
+
+	public static function is_running( object $student ): bool {
+		return self::STATUS_ACTIVE === self::status( $student );
 	}
 
 	// ------------------------------------------------------------ eligibility
@@ -103,33 +112,44 @@ class TR_Online_Trials {
 		return max( 0, min( self::MAX_TRIAL_DAYS, (int) ( $package->trial_days ?? 0 ) ) );
 	}
 
-	/** Digits only, country code kept: "+250 788 123 456", "250788123456" → "250788123456". */
-	public static function phone_digits( string $phone ): string {
-		$normalized = TR_Camp_Registration::normalize_phone( $phone );
-
-		return (string) preg_replace( '/\D+/', '', $normalized );
-	}
-
+	/** Families with at least one child on a running trial: what the limit in the settings counts. */
 	public static function active_trial_count(): int {
 		global $wpdb;
 
-		return (int) $wpdb->get_var( $wpdb->prepare(
-			'SELECT COUNT(*) FROM ' . TR_DB::table_families() . ' WHERE ' . TR_Families::type_clause( TR_Families::online_type() ) . ' AND trial_status = %s',
-			[ self::STATUS_ACTIVE ]
-		) );
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(DISTINCT family_id) FROM ' . TR_DB::table_students() . ' WHERE trial_status = %s', [ self::STATUS_ACTIVE ] ) );
 	}
 
-	/** True once this phone number has been given a trial (any outcome). */
-	public static function phone_had_trial( string $digits ): bool {
-		global $wpdb;
-		if ( '' === $digits ) {
-			return false;
+	/**
+	 * The same child: first name, last name and date of birth. The forms do not
+	 * ask for a date of birth; where one of the two is missing, the names decide.
+	 */
+	private static function same_child( object $a, object $b ): bool {
+		$name = static fn( object $c ) => mb_strtolower( remove_accents( (string) preg_replace( '/\s+/u', ' ', trim( ( $c->first_name ?? '' ) . ' ' . ( $c->last_name ?? '' ) ) ) ) );
+		$born = array_filter( [ (string) ( $a->date_of_birth ?? '' ), (string) ( $b->date_of_birth ?? '' ) ], static fn( $d ) => '' !== $d && '0000-00-00' !== $d );
+
+		return '' !== $name( $a ) && $name( $a ) === $name( $b ) && count( array_unique( $born ) ) < 2;
+	}
+
+	/**
+	 * Is this child already on file with this parent? 'had_trial': had a free
+	 * trial, whatever came of it. 'enrolled': in an online family without ever
+	 * having had one. '' = a new child.
+	 */
+	private static function known_child( int $parent_id, object $child, int $except_id = 0 ): string {
+		$found = '';
+		foreach ( $parent_id > 0 ? TR_Families::get_all_by_user( $parent_id ) : [] as $family ) {
+			foreach ( TR_Students::get_list( [ 'family_id' => (int) $family->id, 'per_page' => 200 ] ) as $student ) {
+				if ( (int) $student->id === $except_id || ! self::same_child( $student, $child ) ) {
+					continue;
+				}
+				if ( self::STATUS_NONE !== self::status( $student ) ) {
+					return 'had_trial';
+				}
+				$found = TR_Families::is_online( $family ) ? 'enrolled' : $found;
+			}
 		}
 
-		return (int) $wpdb->get_var( $wpdb->prepare(
-			'SELECT COUNT(*) FROM ' . TR_DB::table_families() . ' WHERE trial_phone = %s',
-			[ $digits ]
-		) ) > 0;
+		return $found;
 	}
 
 	public static function cap_reached(): bool {
@@ -158,14 +178,19 @@ class TR_Online_Trials {
 	}
 
 	/**
-	 * Decides whether THIS registration gets a trial. Never throws; a refusal
-	 * is never an error — the family simply registers pay-first.
+	 * Which of the children being enrolled now get the free trial. Never
+	 * throws; a refusal is never an error — the child is simply pay-first.
 	 *
-	 * @return array{grant:bool, reason:string, days:int, end_date:string}
+	 * The limit on running trials is there against made-up registrations, so it
+	 * is not applied to a family that is already here.
+	 *
+	 * @param array $children first_name, last_name, date_of_birth of each; [ [] ] = one child not named yet.
+	 * @return array{grant:bool, reason:string, days:int, end_date:string, children:bool[]} children: one answer per child, same order.
 	 */
-	public static function decide( ?object $package, string $phone, int $child_count ): array {
-		$days = self::package_trial_days( $package );
-		$no   = static fn( string $reason ) => [ 'grant' => false, 'reason' => $reason, 'days' => $days, 'end_date' => '' ];
+	public static function decide( ?object $package, array $children, int $parent_id = 0, bool $new_family = true ): array {
+		$days     = self::package_trial_days( $package );
+		$children = array_values( $children );
+		$no       = static fn( string $reason ) => [ 'grant' => false, 'reason' => $reason, 'days' => $days, 'end_date' => '', 'children' => array_fill( 0, count( $children ), false ) ];
 
 		if ( $days <= 0 ) {
 			return $no( 'none' );
@@ -173,25 +198,33 @@ class TR_Online_Trials {
 		if ( ! TR_Online::tutor_available() ) {
 			return $no( 'tutor' );
 		}
-		if ( self::phone_had_trial( self::phone_digits( $phone ) ) ) {
-			return $no( 'phone' );
+
+		$first = [];
+		foreach ( $children as $i => $child ) {
+			$first[ $i ] = '' === self::known_child( $parent_id, (object) $child );
+			for ( $n = 0; $n < $i; $n++ ) {
+				$first[ $i ] = $first[ $i ] && ! self::same_child( (object) $children[ $n ], (object) $child );
+			}
 		}
-		if ( self::cap_reached() ) {
+		if ( empty( array_filter( $first ) ) ) {
+			return $no( 'used' );
+		}
+		if ( $new_family && self::cap_reached() ) {
 			return $no( 'cap' );
 		}
 		$seats = self::seats_left( (int) ( $package->tutor_course_id ?? 0 ) );
-		if ( null !== $seats && $seats < $child_count ) {
+		if ( null !== $seats && $seats < count( array_filter( $first ) ) ) {
 			return $no( 'seats' );
 		}
 
-		return [ 'grant' => true, 'reason' => '', 'days' => $days, 'end_date' => self::end_date_for( $days ) ];
+		return [ 'grant' => true, 'reason' => '', 'days' => $days, 'end_date' => self::end_date_for( $days ), 'children' => $first ];
 	}
 
 	/** What the parent is told when a package has a trial but this registration did not get one. */
 	public static function declined_message( string $reason ): string {
 		switch ( $reason ) {
-			case 'phone':
-				return __( 'This phone number has already used a free trial, so your children will be enrolled as soon as your payment is confirmed.', 'tangnest-robotics' );
+			case 'used':
+				return __( 'This child was already registered with us, so there is no new free trial.', 'tangnest-robotics' );
 			case 'cap':
 			case 'seats':
 				return __( 'Free trial places are full at the moment, so your children will be enrolled as soon as your payment is confirmed.', 'tangnest-robotics' );
@@ -200,123 +233,136 @@ class TR_Online_Trials {
 		}
 	}
 
-	// ------------------------------------------------- the trial's invoices (v0.15.0)
+	// ------------------------------------------------------- a child's invoices
 
 	/**
-	 * The invoices that belong to the free trial, oldest first. A child added
-	 * during the trial adds one; an invoice that is pay-first does not count.
+	 * The child's invoices, oldest first (cancelled ones only when there is
+	 * nothing else).
 	 *
+	 * @param object[] $students Every child of the family.
 	 * @return object[]
 	 */
-	public static function invoices( object $family ): array {
-		return array_values( array_filter( TR_Online::invoices_for_family( (int) $family->id ), static function ( $invoice ) {
-			return TR_Invoice_Lines::is_trial_invoice( (int) $invoice->id );
+	private static function invoices_of( object $student, array $students ): array {
+		return array_values( array_filter( TR_Online::invoices_for_family( (int) $student->family_id ), static function ( $invoice ) use ( $student, $students ) {
+			$ids = array_map( static fn( $s ) => (int) $s->id, TR_Invoice_Lines::students_for_invoice( (int) $student->family_id, (int) $invoice->id, $students ) );
+
+			return in_array( (int) $student->id, $ids, true );
 		} ) );
 	}
 
-	/** Those still to be paid. The trial ends when there are none left. @return object[] */
-	public static function open_invoices( object $family ): array {
-		return array_values( array_filter( self::invoices( $family ), static function ( $invoice ) {
-			return in_array( $invoice->status, [ 'pending', 'overdue' ], true );
-		} ) );
+	/** @param object[] $invoices @return object[] */
+	private static function with_status( array $invoices, array $statuses ): array {
+		return array_values( array_filter( $invoices, static fn( $invoice ) => in_array( $invoice->status, $statuses, true ) ) );
 	}
 
 	/** @return object[] */
-	private static function paid_invoices( object $family ): array {
-		return array_values( array_filter( self::invoices( $family ), static function ( $invoice ) {
-			return 'paid' === $invoice->status;
-		} ) );
-	}
-
-	/**
-	 * The active children on unpaid trial invoices, as invoice id => children.
-	 * A child on a paid invoice is never in the list.
-	 */
-	private static function unpaid_children( object $family ): array {
-		$students = TR_Students::get_list( [ 'family_id' => (int) $family->id, 'status' => 'active', 'per_page' => 50 ] );
-		$safe     = [];
-		foreach ( self::paid_invoices( $family ) as $invoice ) {
-			foreach ( TR_Invoice_Lines::students_for_invoice( (int) $family->id, (int) $invoice->id, $students ) as $student ) {
-				$safe[ (int) $student->id ] = true;
-			}
-		}
-
-		$out = [];
-		foreach ( self::open_invoices( $family ) as $invoice ) {
-			$out[ (int) $invoice->id ] = array_values( array_filter(
-				TR_Invoice_Lines::students_for_invoice( (int) $family->id, (int) $invoice->id, $students ),
-				static function ( $student ) use ( $safe ) {
-					return ! isset( $safe[ (int) $student->id ] );
-				}
-			) );
-		}
-
-		return $out;
-	}
-
-	/** "Ada, Ben" when only SOME of the children are still to be paid for; '' when it is about all of them. */
-	private static function unpaid_names( object $family ): string {
-		if ( empty( self::paid_invoices( $family ) ) ) {
-			return '';
-		}
-		$unpaid = self::unpaid_children( $family );
-
-		return empty( $unpaid ) ? '' : implode( ', ', array_map( [ 'TR_Invoice_Lines', 'child_name' ], array_merge( ...array_values( $unpaid ) ) ) );
+	private static function students_of( int $family_id ): array {
+		return TR_Students::get_list( [ 'family_id' => $family_id, 'orderby' => 'id', 'per_page' => 200 ] );
 	}
 
 	// ------------------------------------------------------------- state writes
 
-	/** Inside the registration transaction: stamp the family as a running trial. */
-	public static function start_trial( int $family_id, int $days, string $end_date, string $phone_digits ): bool {
+	/** A child who never had a trial gets one. Inside the transaction that creates the child, or by staff. */
+	public static function start( int $student_id, int $days, string $end_date ): bool {
 		global $wpdb;
 
-		return false !== $wpdb->query( $wpdb->prepare(
-			'UPDATE ' . TR_DB::table_families() . ' SET trial_status = %s, trial_days = %d, trial_ends_at = %s, trial_phone = %s, trial_reminded_early = 0, trial_reminded_last = 0 WHERE id = %d',
-			[ self::STATUS_ACTIVE, $days, $end_date . ' 23:59:59', $phone_digits, $family_id ]
+		$wpdb->query( $wpdb->prepare(
+			'UPDATE ' . TR_DB::table_students() . ' SET trial_status = %s, trial_days = %d, trial_ends_at = %s, trial_reminded_early = 0, trial_reminded_last = 0 WHERE id = %d AND trial_status IN (%s)',
+			[ self::STATUS_ACTIVE, $days, $end_date . ' 23:59:59', $student_id, self::STATUS_NONE ]
 		) );
+
+		return 1 === (int) $wpdb->rows_affected;
 	}
 
 	/** Compare-and-set: true only for the one caller that actually made the change. */
-	private static function transition( int $family_id, array $from, string $to, string $extra_set = '' ): bool {
+	private static function transition( int $student_id, array $from, string $to, string $extra_set = '' ): bool {
 		global $wpdb;
 
 		$placeholders = implode( ', ', array_fill( 0, count( $from ), '%s' ) );
 		$wpdb->query( $wpdb->prepare(
-			'UPDATE ' . TR_DB::table_families() . ' SET trial_status = %s' . $extra_set . ' WHERE id = %d AND trial_status IN (' . $placeholders . ')',
-			array_merge( [ $to, $family_id ], $from )
+			'UPDATE ' . TR_DB::table_students() . ' SET trial_status = %s' . $extra_set . ' WHERE id = %d AND trial_status IN (' . $placeholders . ')',
+			array_merge( [ $to, $student_id ], $from )
 		) );
 
 		return 1 === (int) $wpdb->rows_affected;
 	}
 
 	/** Atomically claims a once-only reminder flag. */
-	private static function claim_flag( int $family_id, string $column ): bool {
+	private static function claim_flag( int $student_id, string $column ): bool {
 		global $wpdb;
 		if ( ! in_array( $column, [ 'trial_reminded_early', 'trial_reminded_last' ], true ) ) {
 			return false;
 		}
 
 		$wpdb->query( $wpdb->prepare(
-			'UPDATE ' . TR_DB::table_families() . " SET {$column} = 1 WHERE id = %d AND {$column} = 0 AND trial_status = %s",
-			[ $family_id, self::STATUS_ACTIVE ]
+			'UPDATE ' . TR_DB::table_students() . " SET {$column} = 1 WHERE id = %d AND {$column} = 0 AND trial_status = %s",
+			[ $student_id, self::STATUS_ACTIVE ]
 		) );
 
 		return 1 === (int) $wpdb->rows_affected;
 	}
 
-	private static function set_invoice_due( int $invoice_id, string $due_date ): void {
+	/** An invoice is due on the last day of the longest trial it is for. @param object[] $students Every child of the family, as they are now. */
+	private static function move_due_date( object $invoice, array $students ): void {
 		global $wpdb;
+
+		$ends = array_map( [ self::class, 'end_date' ], array_filter( TR_Invoice_Lines::students_for_invoice( (int) $invoice->family_id, (int) $invoice->id, $students ), [ self::class, 'is_running' ] ) );
+		if ( empty( $ends ) ) {
+			return;
+		}
 		$wpdb->query( $wpdb->prepare(
 			'UPDATE ' . TR_DB::table_invoices() . ' SET due_date = %s, updated_at = %s WHERE id = %d',
-			[ $due_date, current_time( 'mysql' ), $invoice_id ]
+			[ max( $ends ), current_time( 'mysql' ), (int) $invoice->id ]
 		) );
+	}
+
+	// ------------------------------------------------------- upgrade to 0.18.0
+
+	/**
+	 * Once, when a site comes from 0.14.0 to 0.16.0: what the family's trial
+	 * meant for each child is written on the child. Nobody's access changes and
+	 * nobody is given a trial: a child whose invoice was pay-first stays so.
+	 */
+	public static function copy_from_families(): void {
+		global $wpdb;
+
+		$families = $wpdb->get_results( $wpdb->prepare(
+			'SELECT * FROM ' . TR_DB::table_families() . ' WHERE ' . TR_Families::type_clause( TR_Families::online_type() ) . ' AND trial_status <> %s ORDER BY id ASC',
+			[ self::STATUS_NONE ]
+		) );
+		$copied   = 0;
+
+		foreach ( (array) $families as $family ) {
+			$students = self::students_of( (int) $family->id );
+			$trial    = [];
+			foreach ( TR_Online::invoices_for_family( (int) $family->id ) as $invoice ) {
+				if ( ! TR_Invoice_Lines::is_trial_invoice( (int) $invoice->id ) ) {
+					continue;
+				}
+				foreach ( TR_Invoice_Lines::students_for_invoice( (int) $family->id, (int) $invoice->id, $students ) as $student ) {
+					$trial[ (int) $student->id ] = 'paid' === $invoice->status || 'converted' === ( $trial[ (int) $student->id ] ?? '' ) ? self::STATUS_CONVERTED : (string) $family->trial_status;
+				}
+			}
+			foreach ( $trial as $student_id => $status ) {
+				$ends = self::STATUS_CONVERTED !== $status && ! empty( $family->trial_ends_at ) ? $wpdb->prepare( '%s', [ $family->trial_ends_at ] ) : 'NULL';
+				$wpdb->query( $wpdb->prepare(
+					'UPDATE ' . TR_DB::table_students() . ' SET trial_status = %s, trial_days = %d, trial_ends_at = ' . $ends . ', trial_reminded_early = %d, trial_reminded_last = %d WHERE id = %d AND trial_status IN (%s)',
+					[ $status, (int) $family->trial_days, (int) $family->trial_reminded_early, (int) $family->trial_reminded_last, $student_id, self::STATUS_NONE ]
+				) );
+				$copied += (int) $wpdb->rows_affected;
+			}
+		}
+
+		TR_Logger::info( 'Upgrade to 0.18.0: free trials are now kept per child', [ 'families' => count( (array) $families ), 'children' => $copied ] );
 	}
 
 	// ------------------------------------------------------------ the daily job
 
 	/**
 	 * Reminders and suspensions as of a day. Safe to run any number of times.
-	 * Called by the daily cron and by `wp tangnest online-trials-run`.
+	 * Called by the daily cron and by `wp tangnest online-trials-run`. The
+	 * figures count children; a parent gets one email for children whose trial
+	 * ends on the same day.
 	 *
 	 * @return array{checked:int, reminded_early:int, reminded_last:int, suspended:int, converted:int, skipped:int}
 	 */
@@ -325,66 +371,23 @@ class TR_Online_Trials {
 
 		$today = self::today( $as_of );
 		$out   = [ 'checked' => 0, 'reminded_early' => 0, 'reminded_last' => 0, 'suspended' => 0, 'converted' => 0, 'skipped' => 0 ];
-		$set   = TR_Online::settings();
+		$ids   = [];
 
-		$families = $wpdb->get_results( $wpdb->prepare(
-			'SELECT * FROM ' . TR_DB::table_families() . ' WHERE ' . TR_Families::type_clause( TR_Families::online_type() ) . ' AND trial_status = %s ORDER BY id ASC',
-			[ self::STATUS_ACTIVE ]
-		) );
+		foreach ( (array) $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . TR_DB::table_students() . ' WHERE trial_status = %s ORDER BY id ASC', [ self::STATUS_ACTIVE ] ) ) as $student ) {
+			$ids[ (int) $student->family_id ][] = (int) $student->id;
+		}
 
-		foreach ( (array) $families as $family ) {
-			$out['checked']++;
+		foreach ( $ids as $family_id => $child_ids ) {
 			try {
-				$invoices = self::invoices( $family );
-				$open     = self::open_invoices( $family );
-				$paid     = self::paid_invoices( $family );
-				if ( empty( $invoices ) ) {
-					$out['skipped']++;
-					TR_Logger::warning( 'Online trial: family has no invoice — skipped', [ 'family_id' => (int) $family->id ] );
+				$family = TR_Families::get( $family_id );
+				if ( null === $family || ! TR_Families::is_online( $family ) ) {
+					$out['skipped'] += count( $child_ids );
 					continue;
 				}
-
-				if ( empty( $open ) && ! empty( $paid ) ) {
-					// Paid but the payment hook never converted it (e.g. a payment recorded before this version). Heal it.
-					if ( self::convert( $family, (int) $paid[0]->id, 'cron' ) ) {
-						$out['converted']++;
-					}
-					continue;
-				}
-				if ( empty( $open ) ) {
-					// waived / cancelled: a human decides — never auto-suspend, never auto-enroll.
-					$out['skipped']++;
-					TR_Logger::info( 'Online trial: invoice is ' . $invoices[0]->status . ' — left for an admin', [ 'family_id' => (int) $family->id, 'invoice_id' => (int) $invoices[0]->id ] );
-					continue;
-				}
-
-				$days_left = self::days_between( $today, self::end_date( $family ) );
-				$grace     = (int) $set['trial_grace_days'];
-
-				if ( $days_left < -$grace ) {
-					if ( self::suspend( $family, 'trial ended' ) ) {
-						$out['suspended']++;
-					}
-					continue;
-				}
-
-				if ( $days_left <= 0 ) {
-					if ( self::claim_flag( (int) $family->id, 'trial_reminded_last' ) ) {
-						self::send_reminder( $family, $open, true );
-						$out['reminded_last']++;
-					}
-					continue;
-				}
-
-				$window = (int) $set['trial_reminder_days'];
-				// A trial no longer than the window gets only the last-day reminder.
-				if ( $window > 0 && (int) $family->trial_days > $window && $days_left <= $window && self::claim_flag( (int) $family->id, 'trial_reminded_early' ) ) {
-					self::send_reminder( $family, $open, false );
-					$out['reminded_early']++;
-				}
+				self::run_family( $family, $child_ids, $today, $out );
 			} catch ( \Throwable $e ) {
 				$out['skipped']++;
-				TR_Logger::error( 'Online trial: job error', [ 'family_id' => (int) $family->id, 'reason' => $e->getMessage() ] );
+				TR_Logger::error( 'Online trial: job error', [ 'family_id' => $family_id, 'reason' => $e->getMessage() ] );
 			}
 		}
 
@@ -393,152 +396,233 @@ class TR_Online_Trials {
 		return $out;
 	}
 
-	// ------------------------------------------------- suspend / convert / admin
+	/** @param int[] $child_ids Those with a running trial. */
+	private static function run_family( object $family, array $child_ids, string $today, array &$out ): void {
+		$set      = TR_Online::settings();
+		$window   = (int) $set['trial_reminder_days'];
+		$students = self::students_of( (int) $family->id );
+		$early    = [];
+		$last     = [];
+		$paused   = [];
 
-	/**
-	 * Cancel (never delete) the enrollment of every child whose trial invoice
-	 * is unpaid. Returns true for the one caller that moved the family
-	 * active → suspended.
-	 */
-	public static function suspend( object $family, string $reason ): bool {
-		if ( ! self::transition( (int) $family->id, [ self::STATUS_ACTIVE ], self::STATUS_SUSPENDED ) ) {
-			return false;
-		}
+		foreach ( $students as $student ) {
+			if ( ! in_array( (int) $student->id, $child_ids, true ) ) {
+				continue;
+			}
+			$out['checked']++;
+			$about    = [ 'family_id' => (int) $family->id, 'student_id' => (int) $student->id ];
+			$invoices = self::invoices_of( $student, $students );
+			$paid     = self::with_status( $invoices, [ 'paid' ] );
 
-		$result = self::set_access( $family, false );
-		TR_Logger::info( 'Online trial: access suspended', array_merge( [ 'family_id' => (int) $family->id, 'reason' => $reason ], $result ) );
-		TR_Family_Events::record( (int) $family->id, 'online_trial_suspended', sprintf( /* translators: %s: reason */ __( 'Trial access suspended (%s)', 'tangnest-robotics' ), $reason ) );
+			if ( ! empty( $paid ) ) {
+				// Paid but the payment hook never converted it (e.g. a payment recorded before v0.14.0). Heal it.
+				$out['converted'] += self::convert( $family, (int) $paid[0]->id, 'cron' );
+				continue;
+			}
+			if ( empty( self::with_status( $invoices, [ 'pending', 'overdue' ] ) ) ) {
+				// No invoice, or waived / cancelled: a human decides — never auto-suspend, never auto-enroll.
+				$out['skipped']++;
+				TR_Logger::info( 'Online trial: nothing to pay — left for an admin', $about );
+				continue;
+			}
 
-		if ( $result['failed'] > 0 ) {
-			TR_Logger::error( 'Online trial: some enrollments could not be cancelled', [ 'family_id' => (int) $family->id, 'failed' => $result['failed'] ] );
-		}
+			$days_left = self::days_between( $today, self::end_date( $student ) );
+			$listed    = 'active' === $student->status; // a child who has left: access ends too, without emails
 
-		self::send_suspended_email( $family, self::open_invoices( $family ) );
-
-		return true;
-	}
-
-	/**
-	 * Every trial invoice is paid. Active or suspended → converted; the clock is cleared.
-	 * Access itself is restored by the normal enrollment that follows (it
-	 * re-approves a cancelled enrollment instead of creating a second one).
-	 */
-	public static function convert( object $family, int $invoice_id, string $source ): bool {
-		if ( ! self::transition( (int) $family->id, [ self::STATUS_ACTIVE, self::STATUS_SUSPENDED ], self::STATUS_CONVERTED, ', trial_ends_at = NULL' ) ) {
-			return false;
-		}
-
-		TR_Logger::info( 'Online trial: converted by payment', [ 'family_id' => (int) $family->id, 'invoice_id' => $invoice_id, 'source' => $source ] );
-		TR_Family_Events::record( (int) $family->id, 'online_trial_converted', __( 'Payment received — trial converted', 'tangnest-robotics' ), null, (string) $invoice_id );
-
-		// The enrollment path is shared with plain payment so restore + failure notices behave identically.
-		$paid = array_map( static function ( $invoice ) {
-			return (int) $invoice->id;
-		}, self::paid_invoices( $family ) );
-		foreach ( array_unique( array_merge( [ $invoice_id ], $paid ) ) as $id ) {
-			TR_Online::enroll_for_invoice( $id, 'payment' );
-		}
-		self::send_converted_email( $family );
-
-		return true;
-	}
-
-	/** Admin: move the end date. Re-arms the reminders; reactivates a suspended trial from today. */
-	public static function extend( int $family_id, int $days, string $source = 'admin' ): array {
-		$family = TR_Families::get( $family_id );
-		if ( null === $family || ! TR_Families::is_online( $family ) ) {
-			return [ 'ok' => false, 'message' => 'Not an online family.' ];
-		}
-		$days = max( 1, min( self::MAX_TRIAL_DAYS, $days ) );
-		$st   = self::status( $family );
-		if ( ! in_array( $st, [ self::STATUS_ACTIVE, self::STATUS_SUSPENDED ], true ) ) {
-			return [ 'ok' => false, 'message' => 'Only a running or suspended trial can be extended.' ];
-		}
-
-		$open = self::open_invoices( $family );
-		if ( empty( $open ) ) {
-			return [ 'ok' => false, 'message' => 'The invoice is not open (pending), so there is nothing to extend.' ];
-		}
-
-		$from     = self::STATUS_SUSPENDED === $st ? self::today() : self::end_date( $family );
-		$new_end  = self::end_date_for( $days, $from );
-
-		global $wpdb;
-		$wpdb->query( $wpdb->prepare(
-			'UPDATE ' . TR_DB::table_families() . ' SET trial_status = %s, trial_ends_at = %s, trial_reminded_early = 0, trial_reminded_last = 0 WHERE id = %d',
-			[ self::STATUS_ACTIVE, $new_end . ' 23:59:59', $family_id ]
-		) );
-		foreach ( $open as $invoice ) {
-			self::set_invoice_due( (int) $invoice->id, $new_end );
-		}
-
-		if ( self::STATUS_SUSPENDED === $st ) {
-			$fresh = TR_Families::get( $family_id );
-			self::set_access( $fresh ?: $family, true );
-		}
-
-		TR_Logger::info( 'Online trial: extended', [ 'family_id' => $family_id, 'days' => $days, 'new_end' => $new_end, 'source' => $source, 'was' => $st ] );
-		TR_Family_Events::record( $family_id, 'online_trial_extended', sprintf( /* translators: 1: days, 2: date */ __( 'Trial extended by %1$d day(s) — now ends %2$s', 'tangnest-robotics' ), $days, $new_end ) );
-
-		return [ 'ok' => true, 'message' => sprintf( 'Trial now ends %s.', $new_end ), 'new_end' => $new_end ];
-	}
-
-	/** Admin: end the trial immediately (no grace). */
-	public static function end_now( int $family_id, string $source = 'admin' ): array {
-		$family = TR_Families::get( $family_id );
-		if ( null === $family || ! TR_Families::is_online( $family ) || self::STATUS_ACTIVE !== self::status( $family ) ) {
-			return [ 'ok' => false, 'message' => 'Only a running trial can be ended.' ];
-		}
-
-		TR_Logger::info( 'Online trial: ended by admin', [ 'family_id' => $family_id, 'source' => $source ] );
-
-		return self::suspend( $family, 'ended by admin' )
-			? [ 'ok' => true, 'message' => 'Trial ended; access paused.' ]
-			: [ 'ok' => false, 'message' => 'Trial was already changed by something else.' ];
-	}
-
-	/**
-	 * Cancel or restore the Tutor enrollment of every active child whose trial
-	 * invoice is unpaid (v0.15.0 — a child already paid for is never touched).
-	 * Cancelling uses
-	 * Tutor's own cancel_course_enrol() with status 'cancelled' (the default
-	 * 'canceled' is not what Tutor's UI filters on, and 'cancel' calls die()).
-	 *
-	 * @return array{changed:int, failed:int}
-	 */
-	public static function set_access( object $family, bool $open ): array {
-		$out     = [ 'changed' => 0, 'failed' => 0 ];
-		$package = ! empty( $family->package_id ) ? TR_Programs::get( (int) $family->package_id ) : null;
-		$course  = $package ? (int) ( $package->tutor_course_id ?? 0 ) : 0;
-
-		if ( $course <= 0 || ! TR_Online::tutor_available() ) {
-			$out['failed'] = 1;
-			TR_Logger::error( 'Online trial: cannot change access', [ 'family_id' => (int) $family->id, 'course_id' => $course, 'tutor' => TR_Online::tutor_available() ] );
-			return $out;
-		}
-
-		foreach ( self::unpaid_children( $family ) as $invoice_id => $students ) {
-			foreach ( $students as $student ) {
-				$user_id = (int) ( $student->wp_user_id ?? 0 );
-				if ( $user_id <= 0 ) {
-					continue;
+			if ( $days_left < -(int) $set['trial_grace_days'] ) {
+				if ( self::suspend( $family, $student, 'trial ended' ) ) {
+					$out['suspended']++;
+					$paused = $listed ? array_merge( $paused, [ $student ] ) : $paused;
 				}
-
-				if ( $open ) {
-					$r = TR_Online::ensure_course_access( $course, $user_id, $invoice_id );
-					if ( 'failed' === $r ) {
-						$out['failed']++;
-					} elseif ( 'already' !== $r ) {
-						$out['changed']++;
-					}
-				} elseif ( tutor_utils()->is_enrolled( $course, $user_id ) ) {
-					tutor_utils()->cancel_course_enrol( $course, $user_id, 'cancelled' );
-					$out['changed']++;
+			} elseif ( $listed && $days_left <= 0 ) {
+				if ( self::claim_flag( (int) $student->id, 'trial_reminded_last' ) ) {
+					$out['reminded_last']++;
+					$last[ self::end_date( $student ) ][] = $student;
 				}
+			} elseif ( $listed && $window > 0 && (int) $student->trial_days > $window && $days_left <= $window && self::claim_flag( (int) $student->id, 'trial_reminded_early' ) ) {
+				// A trial no longer than the window gets only the last-day reminder.
+				$out['reminded_early']++;
+				$early[ self::end_date( $student ) ][] = $student;
 			}
 		}
 
-		return $out;
+		foreach ( $early as $children ) {
+			self::send_reminder( $family, $children, $students, $today, false );
+		}
+		foreach ( $last as $children ) {
+			self::send_reminder( $family, $children, $students, $today, true );
+		}
+		if ( ! empty( $paused ) ) {
+			self::send_suspended_email( $family, $paused, $students );
+		}
+	}
+
+	// ------------------------------------------------- suspend / convert / staff
+
+	/**
+	 * Closes the course for ONE child: the enrollment is cancelled, never
+	 * deleted. Returns true for the one caller that moved the child active →
+	 * suspended. Cancelling uses Tutor's own cancel_course_enrol() with status
+	 * 'cancelled' (the default 'canceled' is not what Tutor's UI filters on,
+	 * and 'cancel' calls die()).
+	 */
+	private static function suspend( object $family, object $student, string $reason, int $staff_id = 0 ): bool {
+		if ( ! self::transition( (int) $student->id, [ self::STATUS_ACTIVE ], self::STATUS_SUSPENDED ) ) {
+			return false;
+		}
+
+		$about   = [ 'family_id' => (int) $family->id, 'student_id' => (int) $student->id ];
+		$package = ! empty( $family->package_id ) ? TR_Programs::get( (int) $family->package_id ) : null;
+		$course  = $package ? (int) ( $package->tutor_course_id ?? 0 ) : 0;
+		$user_id = (int) ( $student->wp_user_id ?? 0 );
+
+		if ( $course <= 0 || ! TR_Online::tutor_available() ) {
+			TR_Logger::error( 'Online trial: cannot change access', $about + [ 'course_id' => $course, 'tutor' => TR_Online::tutor_available() ] );
+		} elseif ( $user_id > 0 && tutor_utils()->is_enrolled( $course, $user_id ) ) {
+			tutor_utils()->cancel_course_enrol( $course, $user_id, 'cancelled' );
+		}
+
+		TR_Logger::info( 'Online trial: access suspended', $about + [ 'reason' => $reason ] );
+		TR_Family_Events::record( (int) $family->id, 'online_trial_suspended', $staff_id > 0
+			? sprintf( /* translators: %s: child's name */ __( 'Free trial of %s switched off', 'tangnest-robotics' ), TR_Invoice_Lines::child_name( $student ) )
+			: sprintf( /* translators: %s: child's name */ __( 'Free trial of %s ended without payment — access paused', 'tangnest-robotics' ), TR_Invoice_Lines::child_name( $student ) ), null, null, $staff_id );
+
+		return true;
+	}
+
+	/**
+	 * An invoice is paid: the trial of every child it is for is over, for good.
+	 * Active or suspended → converted; the clock is cleared. Access itself is
+	 * restored by the normal enrollment that follows (it re-approves a cancelled
+	 * enrollment instead of creating a second one).
+	 *
+	 * @return int How many children. 0: none of them was on a trial, and nothing was done.
+	 */
+	public static function convert( object $family, int $invoice_id, string $source ): int {
+		$names = [];
+		foreach ( TR_Invoice_Lines::students_for_invoice( (int) $family->id, $invoice_id, self::students_of( (int) $family->id ) ) as $student ) {
+			if ( self::transition( (int) $student->id, [ self::STATUS_ACTIVE, self::STATUS_SUSPENDED ], self::STATUS_CONVERTED, ', trial_ends_at = NULL' ) ) {
+				$names[] = TR_Invoice_Lines::child_name( $student );
+			}
+		}
+		if ( empty( $names ) ) {
+			return 0;
+		}
+
+		TR_Logger::info( 'Online trial: converted by payment', [ 'family_id' => (int) $family->id, 'invoice_id' => $invoice_id, 'children' => count( $names ), 'source' => $source ] );
+		TR_Family_Events::record( (int) $family->id, 'online_trial_converted', sprintf( /* translators: %s: children's names */ __( 'Payment received — trial converted: %s', 'tangnest-robotics' ), implode( ', ', $names ) ), null, (string) $invoice_id );
+
+		TR_Online::enroll_for_invoice( $invoice_id, 'payment' );
+		self::send_converted_email( $family );
+
+		return count( $names );
+	}
+
+	/** The family history of a trial that starts with the child. @param array $children first_name, last_name @param array $trial From decide(). */
+	public static function record_started( int $family_id, array $children, array $trial, int $staff_id = 0 ): void {
+		foreach ( array_values( $children ) as $i => $child ) {
+			if ( ! empty( $trial['children'][ $i ] ) ) {
+				self::record_start( $family_id, trim( $child['first_name'] . ' ' . $child['last_name'] ), (int) $trial['days'], (string) $trial['end_date'], $staff_id );
+			}
+		}
+	}
+
+	private static function record_start( int $family_id, string $name, int $days, string $end, int $staff_id ): void {
+		TR_Family_Events::record( $family_id, 'online_trial_started', sprintf( /* translators: 1: child's name, 2: days, 3: end date */ __( 'Free trial started for %1$s — %2$d days, ends %3$s', 'tangnest-robotics' ), $name, $days, $end ), null, $end, $staff_id );
+	}
+
+	/** @return array{0:?object, 1:?object, 2:object[], 3:object[]} family, child, every child of the family, the child's invoices */
+	private static function load( int $student_id ): array {
+		$student = TR_Students::get( $student_id );
+		$family  = null !== $student ? TR_Families::get( (int) $student->family_id ) : null;
+		if ( null === $family || ! TR_Families::is_online( $family ) ) {
+			return [ null, null, [], [] ];
+		}
+		$students = self::students_of( (int) $family->id );
+
+		return [ $family, $student, $students, self::invoices_of( $student, $students ) ];
+	}
+
+	/**
+	 * What staff can do for a child now: 'extend' and 'off' (running), 'extend'
+	 * (paused), 'grant' (never had a trial). Days need an unpaid invoice.
+	 *
+	 * @return string[]
+	 */
+	public static function staff_actions( object $student ): array {
+		[ $family, , , $invoices ] = self::load( (int) $student->id );
+		$status = self::status( $student );
+		if ( null === $family || 'active' !== $student->status || self::STATUS_CONVERTED === $status || ! empty( self::with_status( $invoices, [ 'paid' ] ) ) ) {
+			return [];
+		}
+		if ( empty( self::with_status( $invoices, [ 'pending', 'overdue' ] ) ) ) {
+			return self::STATUS_ACTIVE === $status ? [ 'off' ] : []; // waived or cancelled during the trial
+		}
+		if ( self::STATUS_NONE === $status ) {
+			return 'had_trial' === self::known_child( (int) $family->parent_user_id, $student, (int) $student->id ) ? [] : [ 'grant' ];
+		}
+
+		return self::STATUS_ACTIVE === $status ? [ 'extend', 'off' ] : [ 'extend' ];
+	}
+
+	/**
+	 * Staff: more days for a running trial, a paused one again from today, or a
+	 * first trial from today. Re-arms the reminders and moves the due date.
+	 *
+	 * @return array{ok:bool, message:string}
+	 */
+	public static function give_days( int $student_id, int $days, int $staff_id ): array {
+		[ $family, $student, $students, $invoices ] = self::load( $student_id );
+		$actions = null !== $student ? self::staff_actions( $student ) : [];
+		if ( empty( array_intersect( [ 'extend', 'grant' ], $actions ) ) ) {
+			return [ 'ok' => false, 'message' => __( 'This child cannot have a free trial: it was used already, or there is no unpaid invoice.', 'tangnest-robotics' ) ];
+		}
+
+		$days = max( 1, min( self::MAX_TRIAL_DAYS, $days ) );
+		$was  = self::status( $student );
+		$name = TR_Invoice_Lines::child_name( $student );
+		$end  = self::end_date_for( $days, self::STATUS_ACTIVE === $was ? max( self::today(), self::end_date( $student ) ) : self::today() );
+
+		if ( self::STATUS_NONE === $was ) {
+			$done = self::start( $student_id, $days, $end );
+		} else {
+			global $wpdb;
+			$done = self::transition( $student_id, [ $was ], self::STATUS_ACTIVE, $wpdb->prepare( ', trial_ends_at = %s, trial_reminded_early = 0, trial_reminded_last = 0', [ $end . ' 23:59:59' ] ) );
+		}
+		if ( ! $done ) {
+			return [ 'ok' => false, 'message' => __( 'The trial was changed a moment ago. Please look again.', 'tangnest-robotics' ) ];
+		}
+
+		if ( self::STATUS_NONE === $was ) {
+			self::record_start( (int) $family->id, $name, $days, $end, $staff_id );
+		} else {
+			TR_Family_Events::record( (int) $family->id, 'online_trial_extended', sprintf( /* translators: 1: child's name, 2: days, 3: date */ __( 'Free trial of %1$s extended by %2$d day(s) — now ends %3$s', 'tangnest-robotics' ), $name, $days, $end ), self::end_date( $student ), $end, $staff_id );
+		}
+		TR_Logger::info( 'Online trial: days given by staff', [ 'family_id' => (int) $family->id, 'student_id' => $student_id, 'days' => $days, 'new_end' => $end, 'was' => $was ] );
+
+		$now  = self::students_of( (int) $family->id );
+		$open = true;
+		foreach ( self::with_status( $invoices, [ 'pending', 'overdue' ] ) as $invoice ) {
+			self::move_due_date( $invoice, $now );
+			$open = self::STATUS_ACTIVE === $was || ( TR_Online::enroll_for_invoice( (int) $invoice->id, 'admin' )['ok'] && $open );
+		}
+
+		/* translators: 1: child's name, 2: date */
+		$message = sprintf( __( 'Free trial of %1$s: until %2$s.', 'tangnest-robotics' ), $name, self::format_date( $end ) );
+
+		return [ 'ok' => $open, 'message' => $open ? $message : $message . ' ' . __( 'The course could not be opened. See the Online screen.', 'tangnest-robotics' ) ];
+	}
+
+	/** Staff: the trial ends now, without grace. @return array{ok:bool, message:string} */
+	public static function switch_off( int $student_id, int $staff_id ): array {
+		[ $family, $student, $students ] = self::load( $student_id );
+		if ( null === $student || ! in_array( 'off', self::staff_actions( $student ), true ) || ! self::suspend( $family, $student, 'switched off by staff', $staff_id ) ) {
+			return [ 'ok' => false, 'message' => __( 'Only a running trial can be switched off.', 'tangnest-robotics' ) ];
+		}
+		self::send_suspended_email( $family, [ $student ], $students );
+
+		/* translators: %s: child's name */
+		return [ 'ok' => true, 'message' => sprintf( __( 'The free trial of %s is off. The course opens again when the invoice is paid.', 'tangnest-robotics' ), TR_Invoice_Lines::child_name( $student ) ) ];
 	}
 
 	// ------------------------------------------------------------------ emails
@@ -560,13 +644,27 @@ class TR_Online_Trials {
 		return TR_IremboPay_Settings::test_label_html() . '<p>' . sprintf( /* translators: %s: parent name */ esc_html__( 'Hello %s,', 'tangnest-robotics' ), esc_html( $user->display_name ) ) . '</p>' . $inner;
 	}
 
-	/** One open invoice: straight to its payment page. Several: to the dashboard, where each has its own button. @param object[] $open */
-	private static function pay_buttons( object $family, array $open ): string {
-		$names = self::unpaid_names( $family );
-		$html  = '' !== $names ? '<p>' . sprintf( /* translators: %s: children's names */ esc_html__( 'This is about: %s.', 'tangnest-robotics' ), esc_html( $names ) ) . '</p>' : '';
+	/**
+	 * One open invoice: straight to its payment page. Several: to the dashboard,
+	 * where each has its own button. The children are named when it is not about
+	 * all of them.
+	 *
+	 * @param object[] $children Those the email is about. @param object[] $students Every child of the family.
+	 */
+	private static function pay_buttons( array $children, array $students ): string {
+		$html = '';
+		if ( count( $children ) < count( array_filter( $students, static fn( $s ) => 'active' === $s->status ) ) ) {
+			$html = '<p>' . sprintf( /* translators: %s: children's names */ esc_html__( 'This is about: %s.', 'tangnest-robotics' ), esc_html( implode( ', ', array_map( [ 'TR_Invoice_Lines', 'child_name' ], $children ) ) ) ) . '</p>';
+		}
 
+		$open = [];
+		foreach ( $children as $child ) {
+			foreach ( self::with_status( self::invoices_of( $child, $students ), [ 'pending', 'overdue' ] ) as $invoice ) {
+				$open[ (int) $invoice->id ] = $invoice;
+			}
+		}
 		if ( count( $open ) < 2 ) {
-			return $html . self::pay_button( $open[0] ?? null );
+			return $html . self::pay_button( reset( $open ) ?: null );
 		}
 
 		return $html . '<p>' . sprintf( /* translators: %d: number of invoices */ esc_html__( 'There are %d invoices to pay. You find them on your dashboard.', 'tangnest-robotics' ), count( $open ) ) . '</p>' . self::pay_button( null );
@@ -581,55 +679,56 @@ class TR_Online_Trials {
 		return '<p><a href="' . esc_url( self::pay_link( $invoice ) ) . '" style="display:inline-block;padding:12px 22px;background:#0a7c86;color:#fff;text-decoration:none;border-radius:6px;">' . esc_html__( 'Pay now', 'tangnest-robotics' ) . '</a></p>';
 	}
 
-	/** Sent by registration, after the commit. No passwords here (those go in their own email). */
-	public static function send_started_email( object $family, ?object $invoice, string $course_name ): void {
+	/** Sent after the commit that enrolled the children. No passwords here (those go in their own email). @param string[] $names */
+	public static function send_started_email( object $family, ?object $invoice, string $course_name, array $trial, array $names ): void {
 		$user = self::parent_of( $family );
 		if ( ! $user ) {
 			return;
 		}
 
-		$end   = self::format_date( self::end_date( $family ) );
+		$end   = self::format_date( (string) $trial['end_date'] );
 		$inner = '<p>' . sprintf(
-			/* translators: 1: course name, 2: days, 3: end date */
-			esc_html__( 'Your children can start %1$s now. Their free trial lasts %2$d days and ends on %3$s.', 'tangnest-robotics' ),
+			/* translators: 1: course name, 2: days, 3: end date, 4: children's names */
+			esc_html__( '%4$s can start %1$s now. The free trial lasts %2$d days and ends on %3$s.', 'tangnest-robotics' ),
 			'<strong>' . esc_html( $course_name ) . '</strong>',
-			(int) $family->trial_days,
-			'<strong>' . esc_html( $end ) . '</strong>'
+			(int) $trial['days'],
+			'<strong>' . esc_html( $end ) . '</strong>',
+			esc_html( implode( ', ', $names ) )
 		) . '</p><p>' . esc_html__( 'To keep access after that, please pay the invoice before the trial ends. If it is not paid, access is paused (nothing is deleted, and paying restores it).', 'tangnest-robotics' ) . '</p>' . self::pay_button( $invoice );
 
 		TR_Notifications::send( $user->user_email, __( 'Your free trial has started — Tangnest', 'tangnest-robotics' ), self::wrap( $user, $inner ) );
 	}
 
-	/** @param object[] $open */
-	private static function send_reminder( object $family, array $open, bool $last_day ): void {
+	/** @param object[] $children With the same last day. @param object[] $students Every child of the family. */
+	private static function send_reminder( object $family, array $children, array $students, string $today, bool $last_day ): void {
 		$user = self::parent_of( $family );
 		if ( ! $user ) {
 			return;
 		}
 
-		$end = self::format_date( self::end_date( $family ) );
+		$end = self::format_date( self::end_date( $children[0] ) );
 		if ( $last_day ) {
 			$inner   = '<p>' . sprintf( /* translators: %s: date */ esc_html__( 'Today is the last day of your children\'s free trial (%s). Pay today to keep their access.', 'tangnest-robotics' ), esc_html( $end ) ) . '</p>';
 			$subject = __( 'Last day of your free trial — Tangnest', 'tangnest-robotics' );
 		} else {
-			$left    = max( 1, self::days_left( $family ) );
+			$left    = max( 1, self::days_left( $children[0], $today ) );
 			$inner   = '<p>' . sprintf( /* translators: 1: days left, 2: date */ esc_html__( 'Your children\'s free trial ends in %1$d day(s), on %2$s. Pay before then to keep their access.', 'tangnest-robotics' ), $left, esc_html( $end ) ) . '</p>';
 			$subject = __( 'Your free trial is ending soon — Tangnest', 'tangnest-robotics' );
 		}
 
-		TR_Notifications::send( $user->user_email, $subject, self::wrap( $user, $inner . self::pay_buttons( $family, $open ) ) );
+		TR_Notifications::send( $user->user_email, $subject, self::wrap( $user, $inner . self::pay_buttons( $children, $students ) ) );
 		TR_Logger::info( 'Online trial: reminder sent', [ 'family_id' => (int) $family->id, 'last_day' => $last_day ] );
 		TR_Family_Events::record( (int) $family->id, 'online_trial_reminder', $last_day ? __( 'Last-day trial reminder sent', 'tangnest-robotics' ) : __( 'Trial-ending reminder sent', 'tangnest-robotics' ) );
 	}
 
-	/** @param object[] $open */
-	private static function send_suspended_email( object $family, array $open ): void {
+	/** @param object[] $children @param object[] $students Every child of the family. */
+	private static function send_suspended_email( object $family, array $children, array $students ): void {
 		$user = self::parent_of( $family );
 		if ( ! $user ) {
 			return;
 		}
 
-		$inner = '<p>' . esc_html__( 'The free trial has ended and the invoice has not been paid, so your children\'s access to the course is paused. Nothing has been deleted: pay now and access comes back, with their progress kept.', 'tangnest-robotics' ) . '</p>' . self::pay_buttons( $family, $open );
+		$inner = '<p>' . esc_html__( 'The free trial has ended and the invoice has not been paid, so your children\'s access to the course is paused. Nothing has been deleted: pay now and access comes back, with their progress kept.', 'tangnest-robotics' ) . '</p>' . self::pay_buttons( $children, $students );
 		TR_Notifications::send( $user->user_email, __( 'Course access paused — Tangnest', 'tangnest-robotics' ), self::wrap( $user, $inner ) );
 	}
 
@@ -645,11 +744,11 @@ class TR_Online_Trials {
 
 	// --------------------------------------------------------------- reporting
 
-	/** Counts for `wp tangnest status` — online families only, kept apart from programme and camp. */
+	/** Counts for `wp tangnest status`: children, by the state of their trial. */
 	public static function counts(): array {
 		global $wpdb;
 
-		$rows = $wpdb->get_results( 'SELECT trial_status, COUNT(*) AS n FROM ' . TR_DB::table_families() . ' WHERE ' . TR_Families::type_clause( TR_Families::online_type() ) . ' GROUP BY trial_status' );
+		$rows = $wpdb->get_results( 'SELECT trial_status, COUNT(*) AS n FROM ' . TR_DB::table_students() . ' GROUP BY trial_status' );
 		$out  = [ 'active' => 0, 'suspended' => 0, 'converted' => 0 ];
 		foreach ( (array) $rows as $row ) {
 			if ( isset( $out[ $row->trial_status ] ) ) {

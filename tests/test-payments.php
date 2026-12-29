@@ -346,9 +346,10 @@ check( false === stripos( implode( '', array_map( 'file_get_contents', glob( ROO
 // ============================================================================
 function parent_views(): array { return [ 'dashboard' => dashboard(), 'invoice email' => email( 'invoice-issued' ), 'reminder email' => email( 'reminder' ) ]; }
 function trial_views(): array {
-	$fam = (object) [ 'id' => 999, 'parent_user_id' => 77, 'trial_status' => 'suspended', 'trial_ends_at' => '2026-12-01', 'trial_days' => 7 ];
+	$fam = (object) [ 'id' => 999, 'parent_user_id' => 77 ];
+	$kid = (object) [ 'id' => 5, 'family_id' => 999, 'first_name' => 'Made', 'last_name' => 'Up', 'status' => 'active', 'wp_user_id' => 78, 'trial_status' => 'suspended', 'trial_ends_at' => '2026-12-01', 'trial_days' => 7 ];
 	$GLOBALS['MAIL'] = [];
-	call( 'TR_Online_Trials', 'send_suspended_email', $fam, [ TR_Invoices::get( 1 ) ] );
+	call( 'TR_Online_Trials', 'send_suspended_email', $fam, [ $kid ], [ $kid ] );
 	return [ 'trial email' => $GLOBALS['MAIL'][0], 'trial dashboard' => render( static fn() => TR_Online_Cards::render( $fam, [], false ) ) ];
 }
 site( 'production' );

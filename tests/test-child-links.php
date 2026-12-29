@@ -78,9 +78,10 @@ check( false !== strpos( cards( $h )['Kid1'], 'We are fixing this' ) && false !=
 site( [ 'trial_days' => 8 ] ); new TR_Child_Passwords(); $me = family( 2, true ); $h = dashboard(); $c = cards( $h );
 check( 'Free trial until 19 December. Pay 85,000 RWF before then to keep the course. Pay now' === top( $h ) && false !== strpos( $c['Kid2'], 'Trial until 19 December' ), 'trial: until when, on top and on every card' );
 check( '' !== link_on( $h ) && false !== strpos( $c['Kid1'], 'Pay now' ) && false === strpos( $c['Kid1'], 'The course opens when' ), 'trial: the course is open, so the link is there, next to Pay now' );
-db()->t['wp_tr_families'][1]->trial_ends_at = '2026-12-10 23:59:59'; $h = dashboard(); check( 'The free trial is over. Pay 85,000 RWF now to keep the course. Pay now' === top( $h ) && false !== strpos( $h, '>Trial is over</span>' ), 'trial: the days between the end and the pause' );
-db()->t['wp_tr_families'][1]->trial_status = 'suspended'; $h = dashboard(); check( 'The free trial is over. Pay 85,000 RWF to open the course again. Pay now' === top( $h ) && 2 === substr_count( $h, '>Paused</span>' ) && '' === link_on( $h ), 'trial over and unpaid: Paused, no link' );
-start( 1 ); update_user_meta( $GLOBALS['ME'], TR_Online_Trials::META_DECLINED, 'phone' ); check( false !== strpos( dashboard(), 'already used a free trial' ), 'the refused-trial message is kept' ); pay( 1 ); check( false === strpos( dashboard(), 'already used a free trial' ), 'and is gone once paid' );
+foreach ( db()->t['wp_tr_students'] as $s ) { $s->trial_ends_at = '2026-12-10 23:59:59'; } $h = dashboard(); check( 'The free trial is over. Pay 85,000 RWF now to keep the course. Pay now' === top( $h ) && false !== strpos( $h, '>Trial is over</span>' ), 'trial: the days between the end and the pause' );
+foreach ( db()->t['wp_tr_students'] as $s ) { $s->trial_status = 'suspended'; } $h = dashboard(); check( 'The free trial is over. Pay 85,000 RWF to open the course again. Pay now' === top( $h ) && 2 === substr_count( $h, '>Paused</span>' ) && '' === link_on( $h ), 'trial over and unpaid: Paused, no link' );
+start( 1 ); update_user_meta( $GLOBALS['ME'], TR_Online_Trials::META_DECLINED, 'cap' ); check( false !== strpos( dashboard(), 'places are full' ), 'why there is no trial: said while it matters' ); pay( 1 ); check( false === strpos( dashboard(), 'places are full' ), 'and gone once paid' );
+start( 1 ); update_user_meta( $GLOBALS['ME'], TR_Online_Trials::META_DECLINED, 'phone' ); check( false === strpos( dashboard(), 'free trial' ), 'the line about the phone number is gone' );
 
 // ============================================================================
 // 3. The link: made, shown, stored

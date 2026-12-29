@@ -45,7 +45,6 @@ class TR_Online_Cards {
 	 * @return array{cards:array, due:object[]}
 	 */
 	public static function facts( object $family, array $students ): array {
-		$trial    = TR_Online_Trials::status( $family );
 		$open     = TR_Online::open_children( $family, $students );
 		$failures = TR_Online::failures();
 		$cards    = [];
@@ -69,15 +68,14 @@ class TR_Online_Cards {
 			} ) );
 			// Something to pay is always on a card, even when its children have left.
 			$children = ! empty( $active ) ? $active : ( 'due' !== $kind ? [] : ( ! empty( $children ) ? $children : array_slice( $students, 0, 1 ) ) );
-			$on_trial = TR_Invoice_Lines::is_trial_invoice( (int) $invoice->id );
 
 			foreach ( $children as $n => $student ) {
 				$id = (int) $student->id;
 				$cards[ $id ]['money'][] = [ 'kind' => $kind, 'invoice' => $invoice, 'children' => $children, 'lead' => 0 === $n ];
-				if ( isset( $failures[ (int) $invoice->id ] ) && ( 'paid' === $kind || ( $on_trial && TR_Online_Trials::STATUS_ACTIVE === $trial ) ) ) {
+				if ( isset( $failures[ (int) $invoice->id ] ) && ( 'paid' === $kind || TR_Online_Trials::is_running( $student ) ) ) {
 					$problem[ $id ] = true;
 				}
-				if ( 'due' === $kind && $on_trial && TR_Online_Trials::STATUS_SUSPENDED === $trial ) {
+				if ( 'due' === $kind && TR_Online_Trials::STATUS_SUSPENDED === TR_Online_Trials::status( $student ) ) {
 					$on_hold[ $id ] = true;
 				}
 			}
@@ -105,19 +103,15 @@ class TR_Online_Cards {
 		return [ 'cards' => $cards, 'due' => $due ];
 	}
 
-	private static function trial_over( object $family ): bool {
-		return TR_Online_Trials::STATUS_SUSPENDED === TR_Online_Trials::status( $family ) || TR_Online_Trials::days_left( $family ) < 0;
-	}
-
-	public static function status_word( string $state, object $family ): string {
+	public static function status_word( string $state, object $student ): string {
 		switch ( $state ) {
 			case 'active':
 				return __( 'Active', 'tangnest-robotics' );
 			case 'trial':
-				return self::trial_over( $family )
+				return TR_Online_Trials::days_left( $student ) < 0
 					? __( 'Trial is over', 'tangnest-robotics' )
 					/* translators: %s: date */
-					: sprintf( __( 'Trial until %s', 'tangnest-robotics' ), date_i18n( 'j F', strtotime( TR_Online_Trials::end_date( $family ) ) ) );
+					: sprintf( __( 'Trial until %s', 'tangnest-robotics' ), date_i18n( 'j F', strtotime( TR_Online_Trials::end_date( $student ) ) ) );
 			case 'waiting':
 				return __( 'Waiting for payment', 'tangnest-robotics' );
 			case 'paused':
@@ -163,33 +157,73 @@ class TR_Online_Cards {
 	/** Why there is no free trial, while that still matters. */
 	public static function render_declined( object $family, array $facts ): void {
 		$declined = (string) get_user_meta( (int) $family->parent_user_id, TR_Online_Trials::META_DECLINED, true );
-		if ( '' !== $declined && 1 === count( $facts['due'] ) && TR_Online_Trials::STATUS_NONE === TR_Online_Trials::status( $family ) && 1 === count( TR_Online::invoices_for_family( (int) $family->id ) ) ) {
+		// 'phone': the rule "one trial per phone number" of before v0.18.0. The note is kept, and no longer shown.
+		if ( ! in_array( $declined, [ '', 'phone' ], true ) && 1 === count( $facts['due'] ) && [ 'waiting' ] === array_values( array_unique( array_column( $facts['cards'], 'state' ) ) ) && 1 === count( TR_Online::invoices_for_family( (int) $family->id ) ) ) {
 			echo '<p class="tr-dashboard__notice" role="status">' . esc_html( TR_Online_Trials::declined_message( $declined ) ) . '</p>';
 		}
 	}
 
 	/**
-	 * What everything unpaid comes to, in one sentence about the free trial.
-	 * '' when the open payments are not (all) about the trial.
+	 * One sentence about the free trial that ends first, with what has to be
+	 * paid for it. When there is more to pay than that, the children are named
+	 * and the total follows. '' when nothing unpaid is about a trial.
 	 */
-	public static function trial_sentence( object $family, array $due ): string {
-		$trial = ! empty( $due ) && count( $due ) === count( TR_Online_Trials::open_invoices( $family ) ) ? TR_Online_Trials::status( $family ) : TR_Online_Trials::STATUS_NONE;
-		$total = empty( $due ) ? '' : self::amount( array_sum( array_map( static fn( $i ) => (float) $i->amount, $due ) ), (string) $due[0]->currency );
+	public static function trial_sentence( array $facts ): string {
+		$groups = [];
+		foreach ( $facts['cards'] as $card ) {
+			$student = $card['student'];
+			$status  = TR_Online_Trials::status( $student );
+			$due     = array_filter( $card['money'], static fn( $m ) => 'due' === $m['kind'] );
+			if ( empty( $due ) || 'active' !== $student->status || ! in_array( $status, [ TR_Online_Trials::STATUS_ACTIVE, TR_Online_Trials::STATUS_SUSPENDED ], true ) ) {
+				continue;
+			}
+			$end  = TR_Online_Trials::end_date( $student );
+			$kind = TR_Online_Trials::STATUS_SUSPENDED === $status ? 'paused' : ( TR_Online_Trials::days_left( $student ) < 0 ? 'over' : 'running' );
+			// Most urgent first: over but still open, then running by date, then closed.
+			$key  = [ 'over' => '0', 'running' => '1' . $end, 'paused' => '2' ][ $kind ];
 
-		if ( TR_Online_Trials::STATUS_SUSPENDED === $trial ) {
-			/* translators: %s: amount */
-			return sprintf( __( 'The free trial is over. Pay %s to open the course again.', 'tangnest-robotics' ), $total );
+			$groups[ $key ]['kind']       = $kind;
+			$groups[ $key ]['end']        = $end;
+			$groups[ $key ]['students'][] = $student;
+			foreach ( $due as $money ) {
+				$groups[ $key ]['due'][ (int) $money['invoice']->id ] = $money['invoice'];
+			}
 		}
-		if ( TR_Online_Trials::STATUS_ACTIVE === $trial && self::trial_over( $family ) ) {
-			/* translators: %s: amount */
-			return sprintf( __( 'The free trial is over. Pay %s now to keep the course.', 'tangnest-robotics' ), $total );
+		if ( empty( $groups ) ) {
+			return '';
 		}
-		if ( TR_Online_Trials::STATUS_ACTIVE === $trial ) {
-			/* translators: 1: date, 2: amount */
-			return sprintf( __( 'Free trial until %1$s. Pay %2$s before then to keep the course.', 'tangnest-robotics' ), date_i18n( 'j F', strtotime( TR_Online_Trials::end_date( $family ) ) ), $total );
+		ksort( $groups, SORT_STRING );
+		$first = reset( $groups );
+		$total = static fn( array $invoices ): string => self::amount( array_sum( array_map( static fn( $i ) => (float) $i->amount, $invoices ) ), (string) reset( $invoices )->currency );
+		$rest  = count( $facts['due'] ) > count( $first['due'] );
+		$pay   = $total( $first['due'] );
+		$date  = '' !== $first['end'] ? date_i18n( 'j F', strtotime( $first['end'] ) ) : '';
+
+		if ( ! $rest && 1 === count( $groups ) ) {
+			$texts = [
+				/* translators: 1: date, 2: amount */
+				'running' => sprintf( __( 'Free trial until %1$s. Pay %2$s before then to keep the course.', 'tangnest-robotics' ), $date, $pay ),
+				/* translators: %s: amount */
+				'over'    => sprintf( __( 'The free trial is over. Pay %s now to keep the course.', 'tangnest-robotics' ), $pay ),
+				/* translators: %s: amount */
+				'paused'  => sprintf( __( 'The free trial is over. Pay %s to open the course again.', 'tangnest-robotics' ), $pay ),
+			];
+
+			return $texts[ $first['kind'] ];
 		}
 
-		return '';
+		$names = self::names( $first['students'] );
+		$texts = [
+			/* translators: 1: children's names, 2: date, 3: amount */
+			'running' => sprintf( __( 'Free trial for %1$s until %2$s. Pay %3$s before then to keep the course.', 'tangnest-robotics' ), $names, $date, $pay ),
+			/* translators: 1: children's names, 2: amount */
+			'over'    => sprintf( __( 'The free trial for %1$s is over. Pay %2$s now to keep the course.', 'tangnest-robotics' ), $names, $pay ),
+			/* translators: 1: children's names, 2: amount */
+			'paused'  => sprintf( __( 'The free trial for %1$s is over. Pay %2$s to open the course again.', 'tangnest-robotics' ), $names, $pay ),
+		];
+
+		/* translators: %s: amount */
+		return $texts[ $first['kind'] ] . ( $rest ? ' ' . sprintf( __( 'In all, %s is still to pay.', 'tangnest-robotics' ), $total( $facts['due'] ) ) : '' );
 	}
 
 	/** One sentence, and at most one button. */
@@ -204,7 +238,7 @@ class TR_Online_Cards {
 
 		if ( ! empty( $facts['due'] ) ) {
 			$total = self::amount( array_sum( array_map( static fn( $i ) => (float) $i->amount, $facts['due'] ) ), (string) $facts['due'][0]->currency );
-			$text  = self::trial_sentence( $family, $facts['due'] );
+			$text  = self::trial_sentence( $facts );
 			if ( '' === $text ) {
 				/* translators: %s: amount */
 				$text = $have . sprintf( __( '%s is still to pay.', 'tangnest-robotics' ), $total );
@@ -262,7 +296,7 @@ class TR_Online_Cards {
 			<div class="tr-dashboard__child-head">
 				<span class="tr-dashboard__child-icon" aria-hidden="true"><?php echo esc_html( mb_strtoupper( mb_substr( self::name( $student ), 0, 1 ) ) ); ?></span>
 				<h3><?php echo esc_html( TR_Invoice_Lines::child_name( $student ) ); ?></h3>
-				<span class="tr-dashboard__status tr-dashboard__status--<?php echo esc_attr( $state ); ?>"><?php echo esc_html( self::status_word( $state, $family ) ); ?></span>
+				<span class="tr-dashboard__status tr-dashboard__status--<?php echo esc_attr( $state ); ?>"><?php echo esc_html( self::status_word( $state, $student ) ); ?></span>
 			</div>
 			<p class="tr-dashboard__program"><?php echo esc_html( $course ); ?></p>
 			<?php if ( '' !== $dates ) : ?>

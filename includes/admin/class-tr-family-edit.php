@@ -26,7 +26,34 @@ class TR_Family_Edit {
 		return 'tr_family_form_state_' . get_current_user_id();
 	}
 
+	/** POST: a child's free trial — more days, a first one, or off (v0.18.0). TR_Online_Trials checks what is possible and writes the family history. */
+	private static function maybe_handle_trial(): void {
+		if ( ! isset( $_POST['tr_trial_action'], $_POST['student_id'] ) ) {
+			return;
+		}
+		$action     = sanitize_key( wp_unslash( $_POST['tr_trial_action'] ) );
+		$student_id = absint( $_POST['student_id'] );
+
+		check_admin_referer( 'tr_child_trial_' . $student_id, 'tr_child_trial_nonce' );
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do that.', 'tangnest-robotics' ) );
+		}
+		$student = TR_Students::get( $student_id );
+		if ( null === $student || ! in_array( $action, [ 'days', 'off' ], true ) ) {
+			return;
+		}
+
+		$result = 'off' === $action
+			? TR_Online_Trials::switch_off( $student_id, get_current_user_id() )
+			: TR_Online_Trials::give_days( $student_id, isset( $_POST['days'] ) ? absint( $_POST['days'] ) : 0, get_current_user_id() );
+
+		set_transient( self::state_key(), $result['ok'] ? [ 'done' => $result['message'] ] : [ 'errors' => [ $result['message'] ] ], MINUTE_IN_SECONDS );
+		wp_safe_redirect( self::edit_url( (int) $student->family_id ) );
+		exit;
+	}
+
 	public static function maybe_handle_submit(): void {
+		self::maybe_handle_trial();
 		if ( ! isset( $_POST['tr_family_nonce'] ) ) {
 			return;
 		}
@@ -799,6 +826,10 @@ class TR_Family_Edit {
 				<div class="notice notice-info"><p><?php esc_html_e( 'The paid invoice for this month is unchanged.', 'tangnest-robotics' ); ?></p></div>
 			<?php endif; ?>
 
+			<?php if ( ! empty( $state['done'] ) ) : ?>
+				<div class="notice notice-success"><p><?php echo esc_html( $state['done'] ); ?></p></div>
+			<?php endif; ?>
+
 			<?php if ( ! empty( $errors ) ) : ?>
 				<div class="notice notice-error">
 					<ul><?php foreach ( $errors as $error ) : ?><li><?php echo esc_html( $error ); ?></li><?php endforeach; ?></ul>
@@ -995,7 +1026,7 @@ class TR_Family_Edit {
 
 				<?php if ( $family ) : ?>
 					<h2><?php esc_html_e( 'Children', 'tangnest-robotics' ); ?></h2>
-					<?php self::render_students_sublist( (int) $family->id ); ?>
+					<?php self::render_students_sublist( $family ); ?>
 					<?php if ( TR_Families::is_online( $family ) ) : ?>
 						<p>
 							<a class="button" href="<?php echo esc_url( wp_nonce_url( add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'tr_row_action' => 'stop_child_links', 'id' => (int) $family->id ], admin_url( 'admin.php' ) ), 'tr_family_row_action_' . (int) $family->id ) ); ?>" onclick="return confirm('<?php echo esc_js( __( 'Stop the sign-in links of all children of this family?', 'tangnest-robotics' ) ); ?>');"><?php esc_html_e( 'Stop all child links', 'tangnest-robotics' ); ?></a>
@@ -1053,6 +1084,14 @@ class TR_Family_Edit {
 				<?php submit_button( $family ? __( 'Update Family', 'tangnest-robotics' ) : __( 'Add Family', 'tangnest-robotics' ) ); ?>
 				<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . TR_Admin_Menu::PAGE_FAMILIES ) ); ?>"><?php esc_html_e( 'Cancel', 'tangnest-robotics' ); ?></a>
 			</form>
+			<?php
+			// The buttons of the Free trial column belong to these: a form cannot stand inside the family's form.
+			foreach ( $family && TR_Families::is_online( $family ) ? TR_Students::get_list( [ 'family_id' => (int) $family->id, 'per_page' => 200 ] ) : [] as $student ) {
+				echo '<form method="post" id="tr-trial-' . esc_attr( (int) $student->id ) . '">';
+				wp_nonce_field( 'tr_child_trial_' . (int) $student->id, 'tr_child_trial_nonce' );
+				echo '<input type="hidden" name="student_id" value="' . esc_attr( (int) $student->id ) . '"></form>';
+			}
+			?>
 
 			<?php if ( $family ) : ?>
 				<h2><?php esc_html_e( 'History', 'tangnest-robotics' ); ?></h2>
@@ -1415,21 +1454,57 @@ class TR_Family_Edit {
 		);
 	}
 
-	private static function render_students_sublist( int $family_id ): void {
-		$students = TR_Students::get_list( [ 'family_id' => $family_id, 'per_page' => 200 ] );
+	/** One child's free trial: how it stands, and what staff can do about it. */
+	private static function render_trial_cell( object $family, object $student ): void {
+		$status = TR_Online_Trials::status( $student );
+		$end    = TR_Online_Trials::end_date( $student );
+		$words  = [
+			TR_Online_Trials::STATUS_NONE      => __( 'None', 'tangnest-robotics' ),
+			/* translators: %s: date */
+			TR_Online_Trials::STATUS_ACTIVE    => sprintf( __( 'Until %s', 'tangnest-robotics' ), $end ),
+			TR_Online_Trials::STATUS_SUSPENDED => __( 'Over, not paid: course closed', 'tangnest-robotics' ),
+			TR_Online_Trials::STATUS_CONVERTED => __( 'Used, then paid', 'tangnest-robotics' ),
+		];
+		echo esc_html( $words[ $status ] ?? $status );
+
+		$actions = TR_Online_Trials::staff_actions( $student );
+		$form    = 'tr-trial-' . (int) $student->id;
+		if ( ! empty( array_intersect( [ 'extend', 'grant' ], $actions ) ) ) {
+			$grant = in_array( 'grant', $actions, true );
+			$days  = $grant ? TR_Online_Trials::package_trial_days( ! empty( $family->package_id ) ? TR_Programs::get( (int) $family->package_id ) : null ) : 3;
+			?>
+			<p style="margin:6px 0 0;">
+				<input type="number" form="<?php echo esc_attr( $form ); ?>" name="days" min="1" max="<?php echo esc_attr( TR_Online_Trials::MAX_TRIAL_DAYS ); ?>" value="<?php echo esc_attr( max( 1, $days ) ); ?>" class="small-text" aria-label="<?php esc_attr_e( 'Number of days', 'tangnest-robotics' ); ?>">
+				<button type="submit" form="<?php echo esc_attr( $form ); ?>" name="tr_trial_action" value="days" class="button button-small"><?php echo $grant ? esc_html__( 'Give a free trial (days)', 'tangnest-robotics' ) : esc_html__( 'Extend (days)', 'tangnest-robotics' ); ?></button>
+			</p>
+			<?php
+		}
+		if ( in_array( 'off', $actions, true ) ) {
+			?>
+			<p style="margin:6px 0 0;">
+				<button type="submit" form="<?php echo esc_attr( $form ); ?>" name="tr_trial_action" value="off" class="button button-small" onclick="return confirm('<?php echo esc_js( __( 'Switch off this child\'s free trial now? The course closes for this child until the invoice is paid. Nothing is deleted.', 'tangnest-robotics' ) ); ?>');"><?php esc_html_e( 'Switch off', 'tangnest-robotics' ); ?></button>
+			</p>
+			<?php
+		}
+	}
+
+	private static function render_students_sublist( object $family ): void {
+		$students = TR_Students::get_list( [ 'family_id' => (int) $family->id, 'per_page' => 200 ] );
+		$online   = TR_Families::is_online( $family );
 		?>
 		<table class="wp-list-table widefat fixed striped">
 			<thead>
 				<tr>
 					<th><?php esc_html_e( 'Name', 'tangnest-robotics' ); ?></th>
 					<th><?php esc_html_e( 'Picture', 'tangnest-robotics' ); ?></th>
+					<?php if ( $online ) : ?><th><?php esc_html_e( 'Free trial', 'tangnest-robotics' ); ?></th><?php endif; ?>
 					<th><?php esc_html_e( 'Status', 'tangnest-robotics' ); ?></th>
 					<th><?php esc_html_e( 'Actions', 'tangnest-robotics' ); ?></th>
 				</tr>
 			</thead>
 			<tbody>
 				<?php if ( empty( $students ) ) : ?>
-					<tr><td colspan="4"><?php esc_html_e( 'No students yet.', 'tangnest-robotics' ); ?></td></tr>
+					<tr><td colspan="<?php echo $online ? 5 : 4; ?>"><?php esc_html_e( 'No students yet.', 'tangnest-robotics' ); ?></td></tr>
 				<?php else : ?>
 					<?php foreach ( $students as $student ) : ?>
 						<?php
@@ -1451,6 +1526,7 @@ class TR_Family_Edit {
 									<?php for ( $n = 1; $n <= TR_Child_Pictures::COUNT; $n++ ) : ?><option value="<?php echo esc_attr( $n ); ?>" <?php selected( $picture, $n ); ?>><?php echo esc_html( sprintf( /* translators: %d: number */ __( 'Picture %d', 'tangnest-robotics' ), $n ) ); ?></option><?php endfor; ?>
 								</select>
 							</td>
+							<?php if ( $online ) : ?><td><?php self::render_trial_cell( $family, $student ); ?></td><?php endif; ?>
 							<td><?php echo esc_html( ucfirst( $student->status ) ); ?></td>
 							<td>
 								<a href="<?php echo esc_url( $url ); ?>" onclick="return confirm('<?php echo esc_js( $confirm ); ?>');"><?php echo esc_html( $label ); ?></a>

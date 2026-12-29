@@ -3,7 +3,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 /** One child. $kid: the block and the card, from TR_App_Data::child(), so it is a child of this parent. */
 [ $block, $card ] = $kid;
 $student  = $card['student'];
-$badge    = TR_App_Data::badge( $card, $block['family'] );
+$badge    = TR_App_Data::badge( $card );
 $dates    = TR_Programs::format_date_range( $block['family']->program_start_date, $block['family']->program_end_date );
 $progress = TR_App_Data::progress( $block, $card );
 ?>

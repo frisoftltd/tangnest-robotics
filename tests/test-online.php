@@ -134,7 +134,10 @@ class Fake_WPDB {
 		}
 		return 1;
 	}
-	public function get_row( $sql ) { return $GLOBALS['TEST_ROW_FN'] ? ( $GLOBALS['TEST_ROW_FN'] )( $sql ) : null; }
+	public function get_row( $sql ) {
+		if ( preg_match( '/FROM wp_tr_students WHERE id = (\d+)/', $sql, $m ) ) { foreach ( $GLOBALS['STUDENTS'] ?? [] as $k ) { if ( (int) $k->id === (int) $m[1] ) { return clone $k; } } return null; }
+		return $GLOBALS['TEST_ROW_FN'] ? ( $GLOBALS['TEST_ROW_FN'] )( $sql ) : null;
+	}
 	public function get_results( $sql ) {
 		// The plugin's direct read of Tutor's enrollment rows: answered from the fake Tutor's own rows, never cached.
 		if ( preg_match( "/FROM wp_posts WHERE post_type = 'tutor_enrolled' AND post_parent = (\d+) AND post_author = (\d+) ORDER BY ID DESC$/", $sql, $m ) ) {
@@ -416,7 +419,7 @@ check( 1 === preg_match( '/^[a-z]{1,14}[0-9]+$/', TR_Online::generate_username( 
 reset_world();
 $GLOBALS['INVOICE']  = (object) [ 'id' => 900, 'family_id' => 60, 'status' => 'paid', 'amount' => '100.00' ];
 $GLOBALS['FAMILY']   = (object) [ 'id' => 60, 'family_type' => 'online', 'package_id' => 41, 'parent_user_id' => 100, 'billing_day' => null ];
-$GLOBALS['STUDENTS'] = [ (object) [ 'id' => 1, 'family_id' => 60, 'wp_user_id' => 201, 'status' => 'active' ], (object) [ 'id' => 2, 'family_id' => 60, 'wp_user_id' => 202, 'status' => 'active' ] ];
+$GLOBALS['STUDENTS'] = [ (object) [ 'id' => 1, 'family_id' => 60, 'wp_user_id' => 201, 'status' => 'active', 'first_name' => 'Kid1', 'last_name' => 'Test' ], (object) [ 'id' => 2, 'family_id' => 60, 'wp_user_id' => 202, 'status' => 'active', 'first_name' => 'Kid2', 'last_name' => 'Test' ] ];
 foreach ( [ 201, 202 ] as $uid ) { $u = new WP_User(); $u->ID = $uid; $GLOBALS['USERS'][ $uid ] = $u; }
 $GLOBALS['TEST_ROW_FN'] = static function ( $sql ) {
 	if ( false !== strpos( $sql, 'wp_tr_invoices' ) ) { return $GLOBALS['INVOICE']; }
@@ -678,14 +681,19 @@ if ( ! class_exists( 'TR_Payment' ) ) { class TR_Payment {
 $GLOBALS['TUTOR'] = new Tutor2();
 $GLOBALS['TV']    = [ 'phones' => [], 'active' => 0 ]; // get_var model
 
+// v0.18.0: the trial is on the child. All children of the stand-in family have the same one, unless a test says so.
+const TRIAL = [ 'trial_status' => 'active', 'trial_days' => 8, 'trial_ends_at' => '2026-12-24 23:59:59', 'trial_reminded_early' => 0, 'trial_reminded_last' => 0 ];
+function kid( int $id, int $uid, array $o = [] ): object { return (object) ( array_intersect_key( $o, TRIAL ) + TRIAL + [ 'id' => $id, 'family_id' => 60, 'wp_user_id' => $uid, 'status' => 'active', 'first_name' => "Kid$id", 'last_name' => 'Test', 'date_of_birth' => null ] ); }
+function trials_are( string $status ): void { foreach ( $GLOBALS['STUDENTS'] as $k ) { $k->trial_status = $status; } }
+/** What staff do for one child, done for every child. 'new_end' = where the first one's trial ends now. */
+function staff_all( string $what, int $days = 0 ): array { $r = []; foreach ( $GLOBALS['STUDENTS'] as $k ) { $r = 'switch_off' === $what ? TR_Online_Trials::switch_off( $k->id, 7 ) : TR_Online_Trials::give_days( $k->id, $days, 7 ); } return $r + [ 'new_end' => substr( (string) $GLOBALS['STUDENTS'][0]->trial_ends_at, 0, 10 ) ]; }
+function trial_now(): string { return implode( ',', array_unique( array_map( static fn( $k ) => $k->trial_status, $GLOBALS['STUDENTS'] ) ) ); }
 function fam_reset( array $o = [] ): void {
 	$GLOBALS['FAM'] = (object) array_merge( [
 		'id' => 60, 'family_type' => 'online', 'package_id' => 41, 'parent_user_id' => 100, 'billing_day' => null,
-		'trial_status' => 'active', 'trial_days' => 8, 'trial_ends_at' => '2026-12-24 23:59:59', 'trial_phone' => '250788123456',
-		'trial_reminded_early' => 0, 'trial_reminded_last' => 0,
-	], $o );
+	], array_diff_key( $o, TRIAL ) );
 	$GLOBALS['INVOICE'] = (object) [ 'id' => 900, 'family_id' => 60, 'status' => 'pending', 'amount' => '100.00', 'due_date' => '2026-12-24' ];
-	$GLOBALS['STUDENTS'] = [ (object) [ 'id' => 1, 'family_id' => 60, 'wp_user_id' => 201, 'status' => 'active' ], (object) [ 'id' => 2, 'family_id' => 60, 'wp_user_id' => 202, 'status' => 'active' ] ];
+	$GLOBALS['STUDENTS'] = [ kid( 1, 201, $o ), kid( 2, 202, $o ) ];
 	$GLOBALS['TUTOR'] = new Tutor2();
 	$GLOBALS['TUTOR']->rows[9001] = [ 201 => [ 'id' => 1, 'status' => 'completed' ], 202 => [ 'id' => 2, 'status' => 'completed' ] ];
 	reset_world();
@@ -693,32 +701,21 @@ function fam_reset( array $o = [] ): void {
 	$GLOBALS['OPTIONS'][ TR_Online::OPTION ] = [ 'enabled' => true, 'trial_grace_days' => 2, 'trial_reminder_days' => 3, 'max_active_trials' => 20 ];
 	unset( $GLOBALS['OPTIONS'][ TR_Online::FAILURES_OPTION ] ); // a clean slate: failures persist across tests otherwise
 }
-// The compare-and-set SQL the class issues, interpreted against $GLOBALS['FAM'].
+// The compare-and-set SQL the class issues, interpreted against $GLOBALS['STUDENTS'].
 $GLOBALS['TEST_QUERY_FN'] = static function ( $sql, $db ) {
-	$f = $GLOBALS['FAM'] ?? null;
-	if ( ! $f ) { return 1; }
-	if ( preg_match( "/SET trial_status = '(\w+)'(.*) WHERE id = (\d+) AND trial_status IN \((.*)\)/s", $sql, $m ) && false === strpos( $sql, 'trial_ends_at = \'' ) ) {
-		preg_match_all( "/'(\w+)'/", $m[4], $in );
-		$ok = in_array( $f->trial_status, $in[1], true );
-		$db->rows_affected = $ok ? 1 : 0;
-		if ( $ok ) { $f->trial_status = $m[1]; if ( false !== strpos( $m[2], 'trial_ends_at = NULL' ) ) { $f->trial_ends_at = null; } }
-		return 1;
-	}
-	if ( preg_match( '/SET (trial_reminded_\w+) = 1 WHERE id = \d+ AND \1 = 0 AND trial_status = \'active\'/', $sql, $m ) ) {
-		$ok = 0 === (int) $f->{ $m[1] } && 'active' === $f->trial_status;
-		$db->rows_affected = $ok ? 1 : 0;
-		if ( $ok ) { $f->{ $m[1] } = 1; }
-		return 1;
-	}
-	if ( preg_match( "/SET trial_status = 'active', trial_ends_at = '([^']+)', trial_reminded_early = 0, trial_reminded_last = 0 WHERE id/", $sql, $m ) ) {
-		$f->trial_status = 'active'; $f->trial_ends_at = $m[1]; $f->trial_reminded_early = 0; $f->trial_reminded_last = 0; $db->rows_affected = 1; return 1;
-	}
-	if ( preg_match( "/SET due_date = '([^']+)'.*wp_tr_invoices|wp_tr_invoices SET due_date = '([^']+)'/", $sql, $m ) ) {
-		$GLOBALS['INVOICE']->due_date = $m[1] ?: $m[2]; return 1;
-	}
-	if ( false !== strpos( $sql, 'SET trial_status = \'active\', trial_days' ) && preg_match( "/trial_days = (\d+), trial_ends_at = '([^']+)', trial_phone = '([^']*)'/", $sql, $m ) ) {
-		$GLOBALS['FAM'] = (object) array_merge( (array) $GLOBALS['FAM'], [ 'trial_status' => 'active', 'trial_days' => (int) $m[1], 'trial_ends_at' => $m[2], 'trial_phone' => $m[3] ] );
-		return 1;
+	// New rows get the numbers of the stand-in family: children 1, 2, …, invoice 900.
+	if ( false !== strpos( $sql, 'INSERT INTO wp_tr_families' ) ) { $GLOBALS['NEXT_KID'] = 0; }
+	if ( false !== strpos( $sql, 'INSERT INTO wp_tr_students' ) ) { $db->insert_id = ++$GLOBALS['NEXT_KID']; }
+	if ( false !== strpos( $sql, 'INSERT INTO wp_tr_invoices' ) ) { $db->insert_id = 900; }
+	if ( preg_match( "/wp_tr_invoices SET due_date = '([^']+)'/", $sql, $m ) ) { $GLOBALS['INVOICE']->due_date = $m[1]; return 1; }
+	if ( ! preg_match( '/^UPDATE wp_tr_students SET (.+) WHERE id = (\d+) AND (.+)$/s', $sql, $m ) || false === strpos( $sql, 'trial_' ) ) { return 1; }
+	$db->rows_affected = 0;
+	foreach ( $GLOBALS['STUDENTS'] ?? [] as $k ) {
+		if ( (int) $k->id !== (int) $m[2] ) { continue; }
+		preg_match_all( "/'(\w+)'/", $m[3], $in );
+		if ( ! in_array( $k->trial_status, $in[1], true ) || ( preg_match( '/^(trial_reminded_\w+) = 0/', $m[3], $flag ) && 0 !== (int) $k->{ $flag[1] } ) ) { continue; }
+		foreach ( explode( ', ', $m[1] ) as $set ) { [ $col, $v ] = explode( ' = ', $set ); $k->$col = 'NULL' === $v ? null : trim( $v, "'" ); }
+		$db->rows_affected = 1;
 	}
 	return 1;
 };
@@ -729,26 +726,25 @@ $GLOBALS['OPTIONS'][ TR_Online::OPTION ] = [ 'enabled' => true ];
 check( 2 === TR_Online::settings()['trial_grace_days'] && 3 === TR_Online::settings()['trial_reminder_days'] && 20 === TR_Online::settings()['max_active_trials'], 'trial settings: defaults are grace 2, reminder 3, max 20 trials' );
 check( false !== strpos( TR_Online::settings()['trial_terms_text'], '{days}' ), 'trial settings: default terms wording carries {days} and {date}' );
 check( 0 === TR_Online_Trials::package_trial_days( online_pkg() ) && 8 === TR_Online_Trials::package_trial_days( online_pkg( [ 'trial_days' => 8 ] ) ) && 60 === TR_Online_Trials::package_trial_days( online_pkg( [ 'trial_days' => 500 ] ) ), 'trial days: NULL = none, and the hard maximum (60) is enforced on read' );
-check( '250788123456' === TR_Online_Trials::phone_digits( '+250 788 123 456' ) && '250788123456' === TR_Online_Trials::phone_digits( '+250788123456' ), 'phone: compared as digits with the country code' );
 check( '2026-12-24' === TR_Online_Trials::end_date_for( 8 ) && '2026-12-18' === TR_Online_Trials::end_date_for( 2 ), 'dates: a trial ends on the last local day (today + N)' );
 
 $GLOBALS['TUTOR'] = new Tutor2();
-$GLOBALS['TEST_VAR_FN'] = static function ( $sql ) { return false !== strpos( $sql, 'trial_phone' ) ? ( $GLOBALS['TV']['phone_used'] ?? 0 ) : ( $GLOBALS['TV']['active'] ?? 0 ); };
+$GLOBALS['TEST_VAR_FN'] = static function ( $sql ) { return $GLOBALS['TV']['active'] ?? 0; };
 $GLOBALS['TV'] = [];
 $pkg8 = online_pkg( [ 'trial_days' => 8 ] );
-check( [ true, '' ] === [ ( $d = TR_Online_Trials::decide( $pkg8, '+250788123456', 2 ) )['grant'], $d['reason'] ] && '2026-12-24' === $d['end_date'] && 8 === $d['days'], 'decide: package with a trial, new phone, room => granted, ends 24 Dec' );
-check( 'none' === TR_Online_Trials::decide( online_pkg(), '+250788123456', 2 )['reason'], 'decide: package without trial => no trial (v0.13.0 behaviour)' );
-$GLOBALS['TV']['phone_used'] = 1;
-check( 'phone' === TR_Online_Trials::decide( $pkg8, '+250788123456', 2 )['reason'], 'decide: a phone that already had a trial => refused (pay-first)' );
+$two  = [ [ 'first_name' => 'Ben', 'last_name' => 'Test' ], [ 'first_name' => 'Cleo', 'last_name' => 'Test' ] ];
+check( [ true, '' ] === [ ( $d = TR_Online_Trials::decide( $pkg8, $two ) )['grant'], $d['reason'] ] && '2026-12-24' === $d['end_date'] && 8 === $d['days'], 'decide: package with a trial, new children, room => granted, ends 24 Dec' );
+check( 'none' === TR_Online_Trials::decide( online_pkg(), $two )['reason'], 'decide: package without trial => no trial (v0.13.0 behaviour)' );
+check( [ true, false ] === TR_Online_Trials::decide( $pkg8, [ $two[0], [ 'first_name' => ' ben ', 'last_name' => 'TEST' ] ] )['children'], 'decide: the same child written twice on one form => one trial' );
 $GLOBALS['TV'] = [ 'active' => 20 ];
-check( 'cap' === TR_Online_Trials::decide( $pkg8, '+250788123456', 2 )['reason'] && true === TR_Online_Trials::cap_reached(), 'decide: max_active_trials reached => refused' );
+check( 'cap' === TR_Online_Trials::decide( $pkg8, $two )['reason'] && true === TR_Online_Trials::cap_reached(), 'decide: max_active_trials reached => refused' );
 $GLOBALS['OPTIONS'][ TR_Online::OPTION ] = [ 'enabled' => true, 'max_active_trials' => 0 ];
-check( 'cap' !== TR_Online_Trials::decide( $pkg8, '+250788123456', 2 )['reason'], 'decide: max_active_trials 0 = unlimited' );
+check( 'cap' !== TR_Online_Trials::decide( $pkg8, $two )['reason'], 'decide: max_active_trials 0 = unlimited' );
 $GLOBALS['TV'] = [];
 $GLOBALS['TUTOR']->rows[9001] = [ 1 => [ 'id' => 1, 'status' => 'completed' ] ]; $GLOBALS['TUTOR']->max = 2;
-check( 'seats' === TR_Online_Trials::decide( $pkg8, '+250788123456', 2 )['reason'], 'decide: course without enough free places => refused, never over-enrolled' );
+check( 'seats' === TR_Online_Trials::decide( $pkg8, $two )['reason'], 'decide: course without enough free places => refused, never over-enrolled' );
 $GLOBALS['TUTOR']->rows[9001][1]['status'] = 'cancelled';
-check( 'seats' !== TR_Online_Trials::decide( $pkg8, '+250788123456', 2 )['reason'], 'seats: a suspended (cancelled) trial frees its place' );
+check( 'seats' !== TR_Online_Trials::decide( $pkg8, $two )['reason'], 'seats: a suspended (cancelled) trial frees its place' );
 
 // ---- registration with a trial -------------------------------------------
 fam_reset();
@@ -763,7 +759,7 @@ $GLOBALS['TEST_RESULTS_FN'] = static function ( $sql ) {
 	if ( false !== strpos( $sql, 'wp_tr_students' ) ) { return $GLOBALS['STUDENTS']; }
 	return [ online_pkg( [ 'trial_days' => 8 ] ) ];
 };
-$GLOBALS['FAM']->trial_status = 'none';
+trials_are( 'none' );
 $v = TR_Online_Registration::validate( good() );
 check( isset( $v['errors']['trial_terms'] ), 'trial form: the separate trial tickbox is required when a trial is on offer' );
 $v = TR_Online_Registration::validate( good( [ 'trial_terms' => true ] ) );
@@ -771,18 +767,14 @@ check( empty( $v['errors'] ) && ! empty( $v['clean']['trial'] ) && 100.0 === $v[
 $GLOBALS['TV'] = [ 'active' => 20 ];
 $v = TR_Online_Registration::validate( good() );
 check( empty( $v['errors'] ) && empty( $v['clean']['trial'] ) && 'cap' === $v['clean']['trial_declined'], 'trial form: trials full => no promise, no tickbox needed, registers pay-first' );
-$GLOBALS['TV'] = [ 'phone_used' => 1 ];
-$v = TR_Online_Registration::validate( good( [ 'trial_terms' => true ] ) );
-check( empty( $v['errors'] ) && empty( $v['clean']['trial'] ) && 'phone' === $v['clean']['trial_declined'], 'trial form: same phone again => NOT rejected, falls back to pay-first' );
 $GLOBALS['TV'] = [];
 
 reset_world();
-$GLOBALS['FAM']->trial_status = 'none';
+trials_are( 'none' );
 $GLOBALS['TUTOR'] = new Tutor2();
-$GLOBALS['STUDENTS'] = [ (object) [ 'id' => 1, 'family_id' => 60, 'wp_user_id' => 101, 'status' => 'active' ], (object) [ 'id' => 2, 'family_id' => 60, 'wp_user_id' => 102, 'status' => 'active' ] ];
+$GLOBALS['STUDENTS'] = [ kid( 1, 101, [ 'trial_status' => 'none' ] ), kid( 2, 102, [ 'trial_status' => 'none' ] ) ];
 $r = TR_Online_Registration::process( good( [ 'trial_terms' => true ] ) );
-check( empty( $r['errors'] ) && 'active' === $GLOBALS['FAM']->trial_status && 8 === (int) $GLOBALS['FAM']->trial_days && '2026-12-24 23:59:59' === $GLOBALS['FAM']->trial_ends_at, 'trial register: family stamped active, trial_days stored on the family, ends 24 Dec' );
-check( '250788123456' === $GLOBALS['FAM']->trial_phone, 'trial register: the normalised phone is stored for the one-trial-per-phone rule' );
+check( empty( $r['errors'] ) && 'active' === trial_now() && 8 === (int) $GLOBALS['STUDENTS'][0]->trial_days && '2026-12-24 23:59:59' === $GLOBALS['STUDENTS'][0]->trial_ends_at, 'trial register: each child on a trial of their own, 8 days, ends 24 Dec' );
 check( false !== strpos( wpdb()->sql_matching( 'INSERT INTO wp_tr_invoices' )[0], "'2026-12-24'" ), 'trial register: the invoice is due on the last trial day' );
 check( [ [ 9001, 0, 101, true ], [ 9001, 0, 102, true ] ] === $GLOBALS['TUTOR']->do_enroll_calls, 'trial register: children enrolled at once through do_enroll( course, 0, child ) with the hook left firing' );
 $mails = $GLOBALS['CALLS']['mail'] ?? [];
@@ -795,7 +787,7 @@ check( false === strpos( $started[0][2], $GLOBALS['CALLS']['wp_insert_user'][1][
 
 // regression: no trial => nothing is enrolled before payment (v0.13.0)
 reset_world();
-$GLOBALS['FAM']->trial_status = 'none';
+trials_are( 'none' );
 $GLOBALS['TUTOR'] = new Tutor2();
 $GLOBALS['TEST_ROW_FN'] = static function ( $sql ) {
 	if ( false !== strpos( $sql, 'wp_tr_families' ) ) { $f = $GLOBALS['FAM']; $f->parent_user_id = 100; return $f; }
@@ -803,13 +795,13 @@ $GLOBALS['TEST_ROW_FN'] = static function ( $sql ) {
 };
 $GLOBALS['TEST_RESULTS_FN'] = static fn( $sql ) => [ online_pkg() ];
 $r = TR_Online_Registration::process( good() );
-check( empty( $r['errors'] ) && empty( $GLOBALS['TUTOR']->do_enroll_calls ) && 'none' === $GLOBALS['FAM']->trial_status, 'regression: a package with no trial enrolls NOBODY at registration' );
+check( empty( $r['errors'] ) && empty( $GLOBALS['TUTOR']->do_enroll_calls ) && 'none' === trial_now(), 'regression: a package with no trial enrolls NOBODY at registration' );
 check( false !== strpos( wpdb()->sql_matching( 'INSERT INTO wp_tr_invoices' )[0], "'" . current_time( 'Y-m-d' ) . "'" ), 'regression: a no-trial invoice is still due today' );
 check( ! array_filter( $GLOBALS['CALLS']['mail'] ?? [], static fn( $m ) => false !== strpos( $m[1], 'free trial' ) ), 'regression: no trial email for a no-trial registration' );
 
 // pay-first fallback: no "trial started" email, a clear message on the dashboard
 reset_world();
-$GLOBALS['FAM']->trial_status = 'none';
+trials_are( 'none' );
 $GLOBALS['TUTOR'] = new Tutor2();
 $GLOBALS['TEST_ROW_FN'] = static function ( $sql ) {
 	if ( false !== strpos( $sql, 'wp_tr_families' ) ) { $f = $GLOBALS['FAM']; $f->parent_user_id = 100; return $f; }
@@ -817,16 +809,18 @@ $GLOBALS['TEST_ROW_FN'] = static function ( $sql ) {
 	return online_pkg( [ 'trial_days' => 8 ] );
 };
 $GLOBALS['TEST_RESULTS_FN'] = static fn( $sql ) => false !== strpos( $sql, 'wp_tr_invoices' ) ? [ $GLOBALS['INVOICE'] ] : [ online_pkg( [ 'trial_days' => 8 ] ) ];
-$GLOBALS['TV'] = [ 'phone_used' => 1 ];
+$GLOBALS['TV'] = [ 'active' => 20 ];
 $r = TR_Online_Registration::process( good( [ 'trial_terms' => true ] ) );
-check( empty( $r['errors'] ) && empty( $GLOBALS['TUTOR']->do_enroll_calls ) && 'none' === $GLOBALS['FAM']->trial_status, 'fallback: repeat phone => registered pay-first, nobody enrolled' );
+check( empty( $r['errors'] ) && empty( $GLOBALS['TUTOR']->do_enroll_calls ) && 'none' === trial_now(), 'fallback: trials full => registered pay-first, nobody enrolled' );
 check( ! array_filter( $GLOBALS['CALLS']['mail'] ?? [], static fn( $m ) => false !== strpos( $m[1], 'free trial' ) ), 'fallback: no "trial started" email' );
-check( 'phone' === ( $GLOBALS['USERMETA'][100][ TR_Online_Trials::META_DECLINED ] ?? '' ), 'fallback: the refusal reason is remembered for the dashboard' );
+check( 'cap' === ( $GLOBALS['USERMETA'][100][ TR_Online_Trials::META_DECLINED ] ?? '' ), 'fallback: the refusal reason is remembered for the dashboard' );
 $GLOBALS['TV'] = [];
 fam_reset( [ 'trial_status' => 'none' ] );
 $GLOBALS['USERMETA'][100][ TR_Online_Trials::META_DECLINED ] = 'phone';
+check( false === strpos( online_view( $GLOBALS['STUDENTS'] ), 'free trial' ), 'a note of the old phone rule is kept, and no longer shown' );
+$GLOBALS['USERMETA'][100][ TR_Online_Trials::META_DECLINED ] = 'cap';
 $b = online_view( $GLOBALS['STUDENTS'] ?? [] );
-check( false !== strpos( $b, 'already used a free trial' ) && false !== strpos( $b, 'as soon as your payment is confirmed' ), 'fallback: the dashboard says plainly that the trial is not available and why' );
+check( false !== strpos( $b, 'places are full' ) && false !== strpos( $b, 'as soon as your payment is confirmed' ), 'fallback: the dashboard says plainly that the trial is not available and why' );
 
 // ---- the daily job ---------------------------------------------------------
 $GLOBALS['TEST_ROW_FN'] = static function ( $sql ) {
@@ -836,7 +830,7 @@ $GLOBALS['TEST_ROW_FN'] = static function ( $sql ) {
 	return null;
 };
 $GLOBALS['TEST_RESULTS_FN'] = static function ( $sql ) {
-	if ( false !== strpos( $sql, 'FROM wp_tr_families' ) ) { return 'active' === $GLOBALS['FAM']->trial_status ? [ $GLOBALS['FAM'] ] : []; }
+	if ( false !== strpos( $sql, 'FROM wp_tr_families' ) ) { return []; }
 	if ( false !== strpos( $sql, 'wp_tr_invoices' ) ) { return [ $GLOBALS['INVOICE'] ]; }
 	if ( false !== strpos( $sql, 'wp_tr_students' ) ) { return $GLOBALS['STUDENTS']; }
 	return [];
@@ -847,17 +841,17 @@ fam_reset();
 $r = TR_Online_Trials::run( '2026-12-20' );
 check( 0 === $r['reminded_early'] && 0 === $mail_count( 'ending soon' ), 'job: 4 days left (window 3) => nothing yet' );
 $r = TR_Online_Trials::run( '2026-12-21' );
-check( 1 === $r['reminded_early'] && 1 === $mail_count( 'ending soon' ), 'job: 3 days before the end => one reminder' );
+check( 2 === $r['reminded_early'] && 1 === $mail_count( 'ending soon' ), 'job: 3 days before the end => one reminder' );
 TR_Online_Trials::run( '2026-12-21' ); TR_Online_Trials::run( '2026-12-22' );
 check( 1 === $mail_count( 'ending soon' ), 'job: run twice / again next day => still ONE early reminder (flag)' );
 $r = TR_Online_Trials::run( '2026-12-24' );
-check( 1 === $r['reminded_last'] && 1 === $mail_count( 'Last day' ), 'job: last day => one last-day reminder' );
+check( 2 === $r['reminded_last'] && 1 === $mail_count( 'Last day' ), 'job: last day => one last-day reminder' );
 TR_Online_Trials::run( '2026-12-24' );
 check( 1 === $mail_count( 'Last day' ) && 'completed' === $GLOBALS['TUTOR']->status_of( 9001, 201 ), 'job: last-day reminder not repeated; access still open' );
 TR_Online_Trials::run( '2026-12-26' );
-check( 'active' === $GLOBALS['FAM']->trial_status && 'completed' === $GLOBALS['TUTOR']->status_of( 9001, 201 ), 'job: inside the 2-day grace => still active, still open' );
+check( 'active' === trial_now() && 'completed' === $GLOBALS['TUTOR']->status_of( 9001, 201 ), 'job: inside the 2-day grace => still active, still open' );
 $r = TR_Online_Trials::run( '2026-12-27' );
-check( 1 === $r['suspended'] && 'suspended' === $GLOBALS['FAM']->trial_status, 'job: past trial end + grace => suspended' );
+check( 2 === $r['suspended'] && 'suspended' === trial_now(), 'job: past trial end + grace => suspended' );
 check( 'cancelled' === $GLOBALS['TUTOR']->status_of( 9001, 201 ) && 'cancelled' === $GLOBALS['TUTOR']->status_of( 9001, 202 ) && 2 === $GLOBALS['TUTOR']->count_records( 9001 ), 'suspend: enrollments are CANCELLED, not deleted (records still there)' );
 check( 1 === $mail_count( 'Course access paused' ), 'suspend: one "access paused" email' );
 TR_Online_Trials::run( '2026-12-27' ); TR_Online_Trials::run( '2026-12-30' );
@@ -866,7 +860,7 @@ check( 1 === $mail_count( 'Course access paused' ), 'suspend: running the job ag
 // pay after suspension: same enrollment re-approved, no duplicate, no do_enroll
 $GLOBALS['INVOICE']->status = 'paid';
 TR_Online::on_invoice_paid( 900, 'pending' );
-check( 'converted' === $GLOBALS['FAM']->trial_status && null === $GLOBALS['FAM']->trial_ends_at, 'convert: payment after suspension => converted, trial clock cleared' );
+check( 'converted' === trial_now() && null === $GLOBALS['STUDENTS'][0]->trial_ends_at, 'convert: payment after suspension => converted, trial clock cleared' );
 check( 'completed' === $GLOBALS['TUTOR']->status_of( 9001, 201 ) && 'completed' === $GLOBALS['TUTOR']->status_of( 9001, 202 ), 'convert: access restored' );
 check( 2 === $GLOBALS['TUTOR']->count_records( 9001 ) && empty( $GLOBALS['TUTOR']->do_enroll_calls ), 'convert: the existing enrollment was re-approved — no duplicate, do_enroll not called' );
 check( 1 === $mail_count( 'Payment received' ), 'convert: one "payment received" email' );
@@ -877,24 +871,24 @@ check( 1 === $mail_count( 'Payment received' ), 'convert: a replayed payment eve
 fam_reset();
 $GLOBALS['INVOICE']->status = 'paid';
 TR_Online::on_invoice_paid( 900, 'pending' );
-check( 'converted' === $GLOBALS['FAM']->trial_status && 'completed' === $GLOBALS['TUTOR']->status_of( 9001, 201 ), 'convert: paying during the trial converts it, access untouched' );
+check( 'converted' === trial_now() && 'completed' === $GLOBALS['TUTOR']->status_of( 9001, 201 ), 'convert: paying during the trial converts it, access untouched' );
 $r = TR_Online_Trials::run( '2026-12-30' );
 check( 0 === $r['suspended'] && 'completed' === $GLOBALS['TUTOR']->status_of( 9001, 201 ), 'convert: a converted family is never suspended later' );
 
 // a family left "active" whose invoice was paid without the hook (healing)
 fam_reset(); $GLOBALS['INVOICE']->status = 'paid';
 $r = TR_Online_Trials::run( '2026-12-21' );
-check( 1 === $r['converted'] && 'converted' === $GLOBALS['FAM']->trial_status, 'job: an unconverted family whose invoice is paid is converted, not reminded' );
+check( 2 === $r['converted'] && 'converted' === trial_now(), 'job: an unconverted family whose invoice is paid is converted, not reminded' );
 
 // waived / cancelled: a human decides
 foreach ( [ 'waived', 'cancelled' ] as $st ) {
 	fam_reset(); $GLOBALS['INVOICE']->status = $st;
 	$r = TR_Online_Trials::run( '2026-12-30' );
-	check( 0 === $r['suspended'] && 'active' === $GLOBALS['FAM']->trial_status && 'completed' === $GLOBALS['TUTOR']->status_of( 9001, 201 ) && 0 === $mail_count( 'paused' ), "job: a $st invoice during a trial => no auto-suspend, no email" );
+	check( 0 === $r['suspended'] && 'active' === trial_now() && 'completed' === $GLOBALS['TUTOR']->status_of( 9001, 201 ) && 0 === $mail_count( 'paused' ), "job: a $st invoice during a trial => no auto-suspend, no email" );
 }
 fam_reset(); $GLOBALS['INVOICE']->status = 'waived';
 TR_Online::on_invoice_paid( 900, 'waived' );
-check( 'active' === $GLOBALS['FAM']->trial_status && empty( $GLOBALS['TUTOR']->do_enroll_calls ), 'hook: "paid" after waived does not convert or enroll automatically' );
+check( 'active' === trial_now() && empty( $GLOBALS['TUTOR']->do_enroll_calls ), 'hook: "paid" after waived does not convert or enroll automatically' );
 
 // short trial: only the last-day reminder
 fam_reset( [ 'trial_days' => 3, 'trial_ends_at' => '2026-12-19 23:59:59' ] );
@@ -905,9 +899,9 @@ check( 1 === $mail_count( 'Last day' ), 'job: ...only the last-day one' );
 fam_reset();
 $GLOBALS['OPTIONS'][ TR_Online::OPTION ]['trial_grace_days'] = 0;
 TR_Online_Trials::run( '2026-12-24' );
-check( 'active' === $GLOBALS['FAM']->trial_status, 'grace 0: the last day itself is still open' );
+check( 'active' === trial_now(), 'grace 0: the last day itself is still open' );
 TR_Online_Trials::run( '2026-12-25' );
-check( 'suspended' === $GLOBALS['FAM']->trial_status, 'grace 0: suspended the day after' );
+check( 'suspended' === trial_now(), 'grace 0: suspended the day after' );
 
 // a running trial keeps its own length when the package changes
 fam_reset();
@@ -917,29 +911,29 @@ $GLOBALS['TEST_ROW_FN'] = static function ( $sql ) {
 	return $GLOBALS['FAM'];
 };
 TR_Online_Trials::run( '2026-12-25' );
-check( 'active' === $GLOBALS['FAM']->trial_status && '2026-12-24 23:59:59' === $GLOBALS['FAM']->trial_ends_at, 'package change: package now says 30 days; the running trial still ends 24 Dec' );
+check( 'active' === trial_now() && '2026-12-24 23:59:59' === $GLOBALS['STUDENTS'][0]->trial_ends_at, 'package change: package now says 30 days; the running trial still ends 24 Dec' );
 
 // ---- admin: extend / end now ---------------------------------------------
 fam_reset();
 TR_Online_Trials::run( '2026-12-21' ); TR_Online_Trials::run( '2026-12-24' );
 check( 1 === $mail_count( 'ending soon' ) && 1 === $mail_count( 'Last day' ), 'extend setup: both reminders sent' );
-$res = TR_Online_Trials::extend( 60, 3, 'admin:test' );
-check( $res['ok'] && '2026-12-27' === $res['new_end'] && '2026-12-27 23:59:59' === $GLOBALS['FAM']->trial_ends_at && '2026-12-27' === $GLOBALS['INVOICE']->due_date, 'extend: end date and invoice due date move by 3 days' );
-check( 0 === (int) $GLOBALS['FAM']->trial_reminded_early && 0 === (int) $GLOBALS['FAM']->trial_reminded_last, 'extend: both reminders are re-armed' );
+$res = staff_all( 'give_days', 3 );
+check( $res['ok'] && '2026-12-27' === $res['new_end'] && '2026-12-27 23:59:59' === $GLOBALS['STUDENTS'][0]->trial_ends_at && '2026-12-27' === $GLOBALS['INVOICE']->due_date, 'extend: end date and invoice due date move by 3 days' );
+check( 0 === (int) $GLOBALS['STUDENTS'][0]->trial_reminded_early && 0 === (int) $GLOBALS['STUDENTS'][0]->trial_reminded_last, 'extend: both reminders are re-armed' );
 TR_Online_Trials::run( '2026-12-27' );
 check( 2 === $mail_count( 'Last day' ), 'extend: the last-day reminder fires again on the new last day' );
-fam_reset(); check( '2026-12-25' === TR_Online_Trials::extend( 60, 0 )['new_end'], 'extend: days are clamped to at least 1' );
+fam_reset(); check( '2026-12-25' === staff_all( 'give_days', 0 )['new_end'], 'extend: days are clamped to at least 1' );
 
 fam_reset();
-$res = TR_Online_Trials::end_now( 60, 'admin:test' );
-check( $res['ok'] && 'suspended' === $GLOBALS['FAM']->trial_status && 'cancelled' === $GLOBALS['TUTOR']->status_of( 9001, 201 ), 'end now: suspends immediately, enrollment cancelled (no grace)' );
-check( false === TR_Online_Trials::end_now( 60 )['ok'], 'end now: a second click does nothing' );
-$res = TR_Online_Trials::extend( 60, 5, 'admin:test' );
-check( $res['ok'] && 'active' === $GLOBALS['FAM']->trial_status && '2026-12-21' === $res['new_end'] && 'completed' === $GLOBALS['TUTOR']->status_of( 9001, 201 ) && 2 === $GLOBALS['TUTOR']->count_records( 9001 ), 'extend a suspended trial: reactivated from today, same enrollment restored' );
+$res = staff_all( 'switch_off' );
+check( $res['ok'] && 'suspended' === trial_now() && 'cancelled' === $GLOBALS['TUTOR']->status_of( 9001, 201 ), 'end now: suspends immediately, enrollment cancelled (no grace)' );
+check( false === staff_all( 'switch_off' )['ok'], 'end now: a second click does nothing' );
+$res = staff_all( 'give_days', 5 );
+check( $res['ok'] && 'active' === trial_now() && '2026-12-21' === $res['new_end'] && 'completed' === $GLOBALS['TUTOR']->status_of( 9001, 201 ) && 2 === $GLOBALS['TUTOR']->count_records( 9001 ), 'extend a suspended trial: reactivated from today, same enrollment restored' );
 fam_reset( [ 'trial_status' => 'converted' ] );
-check( false === TR_Online_Trials::extend( 60, 3 )['ok'], 'extend: a converted family cannot be extended' );
+check( false === staff_all( 'give_days', 3 )['ok'], 'extend: a converted family cannot be extended' );
 fam_reset(); $GLOBALS['INVOICE']->status = 'waived';
-check( false === TR_Online_Trials::extend( 60, 3 )['ok'], 'extend: refused when the invoice is not open' );
+check( false === staff_all( 'give_days', 3 )['ok'], 'extend: refused when the invoice is not open' );
 
 // Tutor API use
 $src = file_get_contents( __DIR__ . '/../includes/class-tr-online-trials.php' ) . file_get_contents( __DIR__ . '/../includes/class-tr-online.php' );
@@ -950,10 +944,10 @@ check( 1 === substr_count( $src, 'wpdb->posts' ) && false !== strpos( $src, 'SEL
 fam_reset();
 $b = online_view( $GLOBALS['STUDENTS'] ?? [] );
 check( false !== strpos( $b, 'Free trial until 24 December. Pay 100 RWF before then to keep the course.' ) && false !== strpos( $b, 'Trial until 24 December</span>' ) && false !== strpos( $b, 'Pay now' ) && false !== strpos( $b, '/pay/900' ), 'dashboard: a running trial says until when, on top and on the card, with the pay link' );
-$GLOBALS['FAM']->trial_status = 'suspended';
+trials_are( 'suspended' );
 $b = online_view( $GLOBALS['STUDENTS'] ?? [] );
 check( false !== strpos( $b, 'The free trial is over. Pay 100 RWF to open the course again.' ) && 2 === substr_count( $b, '>Paused</span>' ), 'dashboard: suspended => "The free trial is over", both children Paused' );
-$GLOBALS['FAM']->trial_status = 'converted';
+trials_are( 'converted' );
 $b = online_view( $GLOBALS['STUDENTS'] ?? [] );
 check( false === stripos( $b, 'trial' ) && false !== strpos( $b, 'You have 2 children. 100 RWF is still to pay.' ), 'dashboard: converted => no word about a trial' );
 
@@ -970,11 +964,11 @@ check( false !== strpos( $rem, 'TR_Invoices::get_list(' ) && false !== strpos( $
 // A paid Tutor course on a WooCommerce site: do_enroll() inserts a 'pending'
 // row, and a non-zero order id makes it call update_meta_data() on false.
 function live_tutor(): Tutor2 { $t = new Tutor2(); $t->paid_wc = true; return $t; }
-function kids_students( array $uids ): array { $o = []; foreach ( $uids as $i => $u ) { $o[] = (object) [ 'id' => $i + 1, 'family_id' => 60, 'wp_user_id' => $u, 'status' => 'active' ]; } return $o; }
+function kids_students( array $uids, array $o2 = [] ): array { $o = []; foreach ( $uids as $i => $u ) { $o[] = kid( $i + 1, $u, $o2 ); } return $o; }
 function live_state( array $o = [] ): void {
 	fam_reset( $o );
 	$GLOBALS['TUTOR'] = live_tutor();
-	$GLOBALS['STUDENTS'] = kids_students( [ 201, 202, 203 ] );
+	$GLOBALS['STUDENTS'] = kids_students( [ 201, 202, 203 ], $o );
 	$u = new WP_User(); $u->ID = 203; $u->user_email = 'child-203@students.tangnest.invalid'; $GLOBALS['USERS'][203] = $u;
 	$GLOBALS['TEST_ROW_FN'] = static function ( $sql ) {
 		if ( false !== strpos( $sql, 'wp_tr_invoices' ) ) { return $GLOBALS['INVOICE']; }
@@ -983,7 +977,7 @@ function live_state( array $o = [] ): void {
 		return null;
 	};
 	$GLOBALS['TEST_RESULTS_FN'] = static function ( $sql ) {
-		if ( false !== strpos( $sql, 'FROM wp_tr_families' ) ) { return 'active' === $GLOBALS['FAM']->trial_status ? [ $GLOBALS['FAM'] ] : []; }
+		if ( false !== strpos( $sql, 'FROM wp_tr_families' ) ) { return []; }
 		if ( false !== strpos( $sql, 'wp_tr_invoices' ) ) { return [ $GLOBALS['INVOICE'] ]; }
 		if ( false !== strpos( $sql, 'wp_tr_students' ) ) { return $GLOBALS['STUDENTS']; }
 		return [];
@@ -994,7 +988,7 @@ $statuses = static fn() => [ $GLOBALS['TUTOR']->status_of( 9001, 201 ), $GLOBALS
 
 // trial at registration, paid WooCommerce course
 live_state();
-$res = TR_Online::enroll_trial( 60 );
+$res = TR_Online::enroll_for_invoice( 900, 'trial' );
 check( $res['ok'] && 3 === $res['enrolled'] && [ 'completed', 'completed', 'completed' ] === $statuses(), 'live mode, trial: all three children end up COMPLETED (not pending, not left half-done)' );
 check( 0 === array_sum( array_map( static fn( $c ) => (int) $c[1], $GLOBALS['TUTOR']->do_enroll_calls ) ), 'live mode, trial: our invoice id is never handed to Tutor as an order' );
 check( 3 === $GLOBALS['TUTOR']->count_records( 9001 ), 'live mode, trial: exactly one enrollment row per child' );
@@ -1033,7 +1027,7 @@ check( ! TR_Online::enroll_for_invoice( 900, 'admin' )['ok'], 'repair: an unpaid
 // one failing child does not stop the others
 live_state();
 $GLOBALS['TUTOR']->explode_for = [ 202 ];
-$res = TR_Online::enroll_trial( 60 );
+$res = TR_Online::enroll_for_invoice( 900, 'trial' );
 check( ! $res['ok'] && 2 === $res['enrolled'] && 1 === $res['failed'], 'per child: one child failing leaves the other two enrolled' );
 check( [ 'completed', 'none', 'completed' ] === $statuses(), 'per child: the failing child has nothing half-made, the others are completed' );
 check( true === TR_Online::enrollment_failed( 60 ) && 'failed' === TR_Online::enrollment_state( $GLOBALS['FAM'], $GLOBALS['INVOICE'] ), 'per child: the family is flagged, not shown as healthy' );
@@ -1054,7 +1048,7 @@ check( 'restored' === TR_Online::ensure_course_access( 9001, 201, 900 ) && 'comp
 // honest state at registration: when enrollment fails, nothing claims access
 live_state( [ 'trial_status' => 'none' ] );
 $GLOBALS['TUTOR']->explode_for = [ 101 ];
-$GLOBALS['STUDENTS'] = kids_students( [ 101, 102 ] );
+$GLOBALS['STUDENTS'] = kids_students( [ 101, 102 ], [ 'trial_status' => 'none' ] );
 $GLOBALS['TEST_ROW_FN'] = static function ( $sql ) {
 	if ( false !== strpos( $sql, 'wp_tr_families' ) ) { $f = $GLOBALS['FAM']; $f->parent_user_id = 100; return $f; }
 	if ( false !== strpos( $sql, 'wp_tr_invoices' ) ) { return $GLOBALS['INVOICE']; }
@@ -1067,14 +1061,14 @@ $GLOBALS['TEST_RESULTS_FN'] = static function ( $sql ) {
 };
 $r = TR_Online_Registration::process( good( [ 'trial_terms' => true ] ) );
 $mails = $GLOBALS['CALLS']['mail'] ?? [];
-check( empty( $r['errors'] ) && 'active' === $GLOBALS['FAM']->trial_status, 'honest: the registration itself still succeeds and the trial dates are recorded' );
+check( empty( $r['errors'] ) && 'active' === trial_now(), 'honest: the registration itself still succeeds and the trial dates are recorded' );
 check( 0 === count( array_filter( $mails, static fn( $m ) => false !== strpos( $m[1], 'free trial has started' ) ) ), 'honest: NO "trial started" email when the children could not be enrolled' );
 $cred = array_values( array_filter( $mails, static fn( $m ) => false !== strpos( $m[1], 'learning accounts' ) ) )[0] ?? null;
 check( null !== $cred && false === strpos( $cred[2], 'The course is open now' ) && false !== strpos( $cred[2], 'could not open the course' ), 'honest: the credentials email does not say the course is open' );
 check( true === TR_Online::enrollment_failed( 60 ), 'honest: the failure is recorded for the admin notice and the Online screen' );
 $b = online_view( $GLOBALS['STUDENTS'] ?? [] );
 check( false === strpos( $b, 'days left' ) && false !== strpos( $b, 'could not be opened automatically' ), 'honest: the parent banner says access is not open yet, not "N days left"' );
-check( '2026-12-23 23:59:59' === $GLOBALS['FAM']->trial_ends_at, 'honest: trial dates are unchanged by the failure (7 days from 16 Dec)' );
+check( '2026-12-23 23:59:59' === $GLOBALS['STUDENTS'][0]->trial_ends_at, 'honest: trial dates are unchanged by the failure (7 days from 16 Dec)' );
 
 // delete tool removes enrollments of every status
 live_state();
@@ -1188,10 +1182,10 @@ foreach ( [ 'Tutor 4.2.5' => false, 'Tutor 3.9.5' => true ] as $ver => $v3 ) {
 	// the whole flow: trial -> end -> payment
 	live_state();
 	$t = $mk();
-	$res = TR_Online::enroll_trial( 60 );
+	$res = TR_Online::enroll_for_invoice( 900, 'trial' );
 	check( $res['ok'] && 3 === $res['enrolled'] && 0 === $res['failed'] && ! TR_Online::enrollment_failed( 60 ), "$ver: trial registration of 3 children => enrolled, no false failure recorded" );
 	$t->new_request();
-	TR_Online_Trials::end_now( 60 );
+	staff_all( 'switch_off' );
 	check( 3 === count( $t->list ) && [ 'cancelled' ] === array_values( array_unique( array_column( $t->list, 'status' ) ) ), "$ver: trial ended => all three paused, rows kept" );
 	$t->new_request();
 	$GLOBALS['INVOICE']->status = 'paid';

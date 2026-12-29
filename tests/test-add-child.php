@@ -67,17 +67,75 @@ $h = page(); check( 2 === substr_count( $h, '?tr_pay=1"' ) && false === strpos( 
 // ============================================================================
 // 4. Free trial
 // ============================================================================
-site( [ 'trial_days' => 8 ] ); family( 1, true ); $end = rows( 'families' )[0]->trial_ends_at; $h = page( ask() );
-check( false !== strpos( $h, 'as part of your free trial' ), 'running trial: the parent is told the child joins' ); page( yes( $h ) );
-check( 'completed' === access()['New'] && substr( $end, 0, 10 ) === rows( 'invoices' )[1]->due_date && '1' === (string) rows( 'invoice_lines' )[1]->is_trial, 'running trial: open at once, same last day' );
-pay( 1 ); check( 'active' === trial_status(), 'one trial invoice paid, one not: the trial goes on' );
-TR_Online_Trials::run( '2027-01-15' ); check( 'suspended' === trial_status() && [ 'Kid1' => 'completed', 'New' => 'cancelled' ] === access(), 'end of grace: only the child on the unpaid invoice is paused' );
-pay( 2 ); check( 'converted' === trial_status() && 'completed' === access()['New'] && 2 === count( db()->t['wp_posts'] ), 'the last trial invoice paid: open again (the same enrollment), trial finished' );
-$h = page( ask( 'Later' ) ); a_minute_later(); page( yes( $h, 'Later' ) ); check( 'none' === access()['Later'] && 'converted' === trial_status(), 'finished trial: the next child is pay-first' );
-site( [ 'trial_days' => 8 ] ); family( 1, true ); page( yes( page( ask() ) ) ); pay( 2 ); check( 'active' === trial_status(), 'the other way round: paying only the 2nd does not end the trial either' ); pay( 1 ); check( 'converted' === trial_status(), 'both paid: finished' );
-site( [ 'trial_days' => 8 ] ); family( 1, true ); $GLOBALS['TUTOR']->max = 1; $h = page( ask() ); page( yes( $h ) ); check( false !== strpos( $h, 'places are full' ) && 'none' === access()['New'] && '0' === (string) rows( 'invoice_lines' )[1]->is_trial, 'running trial, full course: pay first' );
-pay( 1 ); check( 'converted' === trial_status() && 'none' === access()['New'], 'a pay-first invoice does not keep the trial open' );
-site( [ 'trial_days' => 8 ] ); family( 1, true ); TR_Online_Trials::run( '2027-01-15' ); page( yes( page( ask() ) ) ); check( 'none' === access()['New'] && 'suspended' === trial_status(), 'paused trial: pay first' ); pay( 2 ); check( [ 'Kid1' => 'cancelled', 'New' => 'completed' ] === access() && 'suspended' === trial_status(), 'paused trial: paying for the new child opens the new child only' );
+function trial_ask( string $first = 'New', array $o = [] ): array { return ask( $first, $o + [ 'trial_terms' => '1' ] ); }
+function add( string $first = 'New', array $o = [] ): string { a_minute_later(); $o += [ 'trial_terms' => '1' ]; return page( yes( page( trial_ask( $first, $o ) ), $first, $o ) ); }
+function child( string $first ): object { foreach ( array_reverse( rows( 'students' ) ) as $s ) { if ( $s->first_name === $first ) { return $s; } } }
+function history( string $type ): array { return array_values( array_map( static fn( $e ) => [ $e->summary, (int) $e->recorded_by ], array_filter( rows( 'family_events' ), static fn( $e ) => $type === $e->event_type ) ) ); }
+function family_row(): object { return TR_Families::get( 1 ); }
+
+// Every child who is new gets a trial, whatever the family has
+site( [ 'trial_days' => 8 ] ); family( 1, true ); $kid1 = child( 'Kid1' );
+check( [ 'Kid1' => 'active' ] === trials() && '2026-12-19 23:59:59' === $kid1->trial_ends_at && 'completed' === access()['Kid1'] && 'none' === rows( 'families' )[0]->trial_status && null === rows( 'families' )[0]->trial_phone, 'registration: the trial is on the child; nothing is written on the family, no phone number either' );
+$kid1->trial_ends_at = '2026-12-13 23:59:59'; $h = page( ask() );
+check( false !== strpos( $h, 'Please tick the box to confirm you understand the free trial terms' ) && 1 === count( rows( 'students' ) ), 'add a child: the trial terms have to be ticked' );
+$h = page( trial_ask() ); check( false !== strpos( $h, 'The course opens for New Kid at once and is free for 8 days. The invoice is due on 19 December 2026.' ), 'before Confirm: what will happen' );
+$h = page( yes( $h, 'New', [ 'trial_terms' => '1' ] ) );
+check( false !== strpos( $h, 'The course is open for New Kid until 19 December 2026. Pay 37,500 RWF before then to keep it.' ), 'after Confirm: open until, and what to pay' );
+check( [ 'Kid1' => 'active', 'New' => 'active' ] === trials() && 'completed' === access()['New'] && '2026-12-19' === rows( 'invoices' )[1]->due_date && '2026-12-19 23:59:59' === child( 'New' )->trial_ends_at && '2026-12-13 23:59:59' === child( 'Kid1' )->trial_ends_at, 'the new child has 8 days of their own; the first child keeps their date' );
+check( [ [ 'Free trial started for Kid1 Test — 8 days, ends 2026-12-19', 0 ], [ 'Free trial started for New Kid — 8 days, ends 2026-12-19', 0 ] ] === history( 'online_trial_started' ) && 2 === count( array_filter( $GLOBALS['MAIL'], static fn( $m ) => false !== strpos( $m[1], 'free trial has started' ) ) ), 'family history and email: one per start, with the child\'s name' );
+$h = dashboard(); check( false !== strpos( $h, 'Trial until 13 December' ) && false !== strpos( $h, 'Trial until 19 December' ) && false !== strpos( $h, 'Free trial for Kid1 until 13 December. Pay 47,500 RWF before then to keep the course. In all, 85,000 RWF is still to pay.' ), 'two dates: each badge has its own, the top line is about the first one to end' );
+TR_Online_Trials::run( '2026-12-16' ); check( [ 'Kid1' => 'suspended', 'New' => 'active' ] === trials() && [ 'Kid1' => 'cancelled', 'New' => 'completed' ] === access(), 'an unpaid trial end closes only that child' );
+$h = dashboard(); check( 1 === substr_count( $h, '>Paused</span>' ) && false !== strpos( $h, 'Free trial for New until 19 December. Pay 37,500 RWF' ), 'the dashboard after that: one Paused, the line is about the other' );
+$mail = array_values( array_filter( $GLOBALS['MAIL'], static fn( $m ) => false !== strpos( $m[1], 'Course access paused' ) ) ); check( 1 === count( $mail ) && false !== strpos( $mail[0][2], 'This is about: Kid1 Test.' ) && false !== strpos( $mail[0][2], 'tr_pay=1"' ), 'the email names the child and leads to that payment' );
+pay( 2 ); check( [ 'Kid1' => 'suspended', 'New' => 'converted' ] === trials() && [ 'Kid1' => 'cancelled', 'New' => 'completed' ] === access(), 'paying for one child changes nothing for the other' );
+TR_Online_Trials::run( '2027-03-01' ); check( 'completed' === access()['New'], 'payment during the trial keeps access' );
+pay( 1 ); check( [ 'Kid1' => 'converted', 'New' => 'converted' ] === trials() && 'completed' === access()['Kid1'] && 2 === count( db()->t['wp_posts'] ), 'paid after the end: open again, the same enrollment' );
+add( 'Later' ); check( 'active' === trials()['Later'] && 'completed' === access()['Later'], 'a paid family: the next child gets a trial too' );
+site( [ 'trial_days' => 8 ] ); family( 1, true ); TR_Online_Trials::run( '2027-01-15' ); add(); check( [ 'Kid1' => 'suspended', 'New' => 'active' ] === trials() && [ 'Kid1' => 'cancelled', 'New' => 'completed' ] === access(), 'a sibling whose trial is over does not matter either' );
+
+// Two children on one invoice
+site( [ 'trial_days' => 8 ] ); family( 2, true ); $r = TR_Online_Trials::give_days( 2, 5, 7 );
+check( $r['ok'] && '2026-12-24 23:59:59' === child( 'Kid2' )->trial_ends_at && '2026-12-19 23:59:59' === child( 'Kid1' )->trial_ends_at && '2026-12-24' === rows( 'invoices' )[0]->due_date && [ [ 'Free trial of Kid2 Test extended by 5 day(s) — now ends 2026-12-24', 7 ] ] === history( 'online_trial_extended' ), 'staff extend one child: that child\'s date, the due date, the history with who did it' );
+TR_Online_Trials::run( '2026-12-22' ); check( [ 'Kid1' => 'cancelled', 'Kid2' => 'completed' ] === access(), 'the sibling on the same invoice ends on their own day' );
+$r = TR_Online_Trials::switch_off( 2, 7 ); check( $r['ok'] && 'cancelled' === access()['Kid2'] && [ 'Free trial of Kid2 Test switched off', 7 ] === history( 'online_trial_suspended' )[1] && ! TR_Online_Trials::switch_off( 2, 7 )['ok'], 'staff switch off: closed at once, in the history, once' );
+$r = TR_Online_Trials::give_days( 2, 4, 7 ); check( $r['ok'] && 'completed' === access()['Kid2'] && 'cancelled' === access()['Kid1'] && '2026-12-15 23:59:59' === child( 'Kid2' )->trial_ends_at && 2 === count( db()->t['wp_posts'] ), 'staff extend after that: from today, open again, only that child' );
+pay( 1 ); check( [ 'Kid1' => 'completed', 'Kid2' => 'completed' ] === access() && ! TR_Online_Trials::give_days( 1, 4, 7 )['ok'] && [] === TR_Online_Trials::staff_actions( child( 'Kid1' ) ), 'paid: both open, nothing left for staff to do' );
+
+// One trial per child in their life
+site( [ 'trial_days' => 8 ] ); family( 1, true ); child( 'Kid1' )->status = 'withdrawn'; $h = page( trial_ask( ' kid1', [ 'child_last_name' => 'TEST' ] ) );
+check( false !== strpos( $h, 'there is no new free trial' ) && false !== strpos( $h, 'as soon as your payment is confirmed' ), 'the same child again: no second trial, and the reason' );
+page( yes( $h, ' kid1', [ 'child_last_name' => 'TEST', 'trial_terms' => '1' ] ) ); $again = rows( 'students' )[1]; check( 'none' === $again->trial_status && '2026-12-11' === rows( 'invoices' )[1]->due_date && [] === TR_Online_Trials::staff_actions( $again ) && ! TR_Online_Trials::give_days( (int) $again->id, 5, 7 )['ok'], 'pay first; staff cannot give a second trial either' );
+rows( 'students' )[0]->date_of_birth = '2015-01-01'; $again->date_of_birth = '2017-01-01'; check( [ 'grant' ] === TR_Online_Trials::staff_actions( $again ), 'another date of birth: another child' );
+$again->date_of_birth = '2015-01-01'; check( [] === TR_Online_Trials::staff_actions( $again ), 'the same date of birth: the same child' );
+site( [ 'trial_days' => 8 ] ); family( 1, true ); $me = parent_account( 'other' ); $GLOBALS['ME'] = $me; add( 'Kid1', [ 'child_last_name' => 'Test', 'package_id' => '1' ] ); check( 'active' === child( 'Kid1' )->trial_status && 2 === (int) child( 'Kid1' )->family_id, 'the same name with another parent: another child' );
+site( [ 'trial_days' => 8 ] ); family( 1, true ); foreach ( $GLOBALS['USERS'] as $u ) { update_user_meta( $u->ID, 'phone_number', '+250788000111' ); } $GLOBALS['ME'] = parent_account( 'same' ); update_user_meta( $GLOBALS['ME'], 'phone_number', '+250788000111' ); add( 'Zoe', [ 'package_id' => '1' ] ); check( 'active' === trials()['Zoe'], 'the phone number no longer decides' );
+
+// Staff add
+site( [ 'trial_days' => 8 ] ); family( 1, true ); a_minute_later(); $r = TR_Online_Add_Child::staff_add( family_row(), [ [ 'first_name' => 'Kid1', 'last_name' => 'Test' ], [ 'first_name' => 'Uma', 'last_name' => 'Test' ] ], 7 );
+check( '' === $r['error'] && [ 'none', 'active' ] === array_column( array_slice( rows( 'students' ), 1 ), 'trial_status' ) && 2 === count( db()->t['wp_posts'] ) && '2026-12-19' === rows( 'invoices' )[1]->due_date && [ 'Free trial started for Uma Test — 8 days, ends 2026-12-19', 7 ] === history( 'online_trial_started' )[1], 'staff add a known child and a new one together: only the new one gets a trial' );
+
+// Limits
+site( [ 'trial_days' => 8 ] ); family( 1, true ); $GLOBALS['TUTOR']->max = 1; $h = page( trial_ask() ); page( yes( $h, 'New', [ 'trial_terms' => '1' ] ) ); check( false !== strpos( $h, 'places are full' ) && 'none' === access()['New'] && 'none' === trials()['New'], 'a full course: pay first' );
+site( [ 'trial_days' => 8 ] ); $GLOBALS['OPTIONS'][ TR_Online::OPTION ]['max_active_trials'] = 1; family( 2, true ); check( TR_Online_Trials::cap_reached() && 1 === TR_Online_Trials::active_trial_count(), 'the limit counts families' );
+add(); check( 'active' === trials()['New'], 'the limit is not for a family that is already here' ); $GLOBALS['ME'] = 0; family( 1, false ); check( 'none' === rows( 'students' )[3]->trial_status, 'a new registration when the limit is reached: pay first' );
+site(); family( 1 ); add( 'New' ); check( [ 'Kid1' => 'none', 'New' => 'none' ] === trials() && 'none' === access()['New'], 'a package without a trial: nobody gets one' );
+db()->t['wp_tr_programs'][1]->trial_days = 8; check( [ 'grant' ] === TR_Online_Trials::staff_actions( child( 'New' ) ), 'staff can give one to a child who never had one' );
+$r = TR_Online_Trials::give_days( (int) child( 'New' )->id, 6, 7 ); check( $r['ok'] && [ 'Kid1' => 'none', 'New' => 'active' ] === trials() && [ 'Kid1' => 'none', 'New' => 'completed' ] === access() && '2026-12-17' === rows( 'invoices' )[1]->due_date && '2026-12-11' === rows( 'invoices' )[0]->due_date && [ [ 'Free trial started for New Kid — 6 days, ends 2026-12-17', 7 ] ] === history( 'online_trial_started' ), 'given by staff: open at once, due date moved, in the history; the sibling is unchanged' );
+$h = dashboard(); check( false !== strpos( $h, 'Free trial for New until 17 December. Pay 37,500 RWF before then to keep the course. In all, 85,000 RWF is still to pay.' ) && false !== strpos( $h, '>Waiting for payment</span>' ), 'the dashboard: one on trial, one waiting' );
+db()->t['wp_tr_invoices'][2]->status = 'waived'; check( [ 'off' ] === TR_Online_Trials::staff_actions( child( 'New' ) ), 'the fee dropped during the trial: staff can only switch it off' );
+$c = child( 'Kid1' ); $c->status = 'withdrawn'; check( [] === TR_Online_Trials::staff_actions( $c ), 'a child who has left: nothing to give' );
+site( [ 'trial_days' => 8 ] ); family( 2, true ); db()->t['wp_tr_students'][1]->status = 'withdrawn'; TR_Online_Trials::run( '2027-01-15' ); check( [ 'Kid1' => 'cancelled', 'Kid2' => 'cancelled' ] === access(), 'a child who has left during the trial is closed at its end too' );
+
+// The update from 0.16.0: the family's trial becomes each child's; nobody gets one
+$old = static function ( int $kids, string $status, array $o = [] ): void { site(); family( $kids ); db()->t['wp_tr_programs'][1]->trial_days = 8; foreach ( $o + [ 'trial_status' => $status, 'trial_days' => 8, 'trial_ends_at' => '2026-12-19 23:59:59', 'trial_phone' => '250788123456' ] as $k => $v ) { db()->t['wp_tr_families'][1]->$k = $v; } if ( 'none' !== $status ) { foreach ( db()->t['wp_tr_invoice_lines'] as $l ) { $l->is_trial = 1; } } };
+$old( 2, 'none', [ 'trial_ends_at' => null, 'trial_days' => null ] ); $b = serialize( [ db()->t, $GLOBALS['USERMETA'] ] ); TR_Online_Trials::copy_from_families(); check( $b === serialize( [ db()->t, $GLOBALS['USERMETA'] ] ) && [ 'Kid1' => 'none', 'Kid2' => 'none' ] === access(), 'update: unpaid children without a trial stay exactly as they are' );
+TR_Online_Trials::run( '2027-01-15' ); check( $b === serialize( [ db()->t, $GLOBALS['USERMETA'] ] ) && false !== strpos( dashboard(), 'Waiting for payment' ), 'and the daily job does not touch them' );
+$old( 1, 'active', [ 'trial_reminded_early' => 1 ] ); TR_Online_Trials::copy_from_families(); $k = child( 'Kid1' ); check( [ 'active', 8, '2026-12-19 23:59:59', 1, 0 ] === [ $k->trial_status, (int) $k->trial_days, $k->trial_ends_at, (int) $k->trial_reminded_early, (int) $k->trial_reminded_last ] && 'active' === rows( 'families' )[0]->trial_status && '250788123456' === rows( 'families' )[0]->trial_phone, 'update: a running trial goes on with the same day; what the family had stays stored' );
+$k->trial_status = 'suspended'; TR_Online_Trials::copy_from_families(); check( 'suspended' === $k->trial_status, 'update twice: nothing more' );
+$old( 1, 'suspended' ); TR_Online_Trials::copy_from_families(); check( 'suspended' === trials()['Kid1'], 'update: a paused child stays paused' );
+$old( 1, 'active' ); db()->t['wp_tr_programs'][1]->trial_days = 0; a_minute_later(); add( 'Paid' ); add( 'First' ); db()->t['wp_tr_invoice_lines'][2]->is_trial = 1; db()->t['wp_tr_invoices'][2]->status = 'paid'; TR_Online_Trials::copy_from_families();
+check( [ 'Kid1' => 'active', 'Paid' => 'converted', 'First' => 'none' ] === trials(), 'update: a paid child is finished, a pay-first child next to a trial stays pay-first' );
+$old( 1, 'converted', [ 'trial_ends_at' => null ] ); TR_Online_Trials::copy_from_families(); check( [ 'converted', null ] === [ child( 'Kid1' )->trial_status, child( 'Kid1' )->trial_ends_at ], 'update: a finished trial stays finished' );
 
 // ============================================================================
 // 5. Who sees the button, and who may add

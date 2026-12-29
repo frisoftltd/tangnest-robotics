@@ -132,6 +132,12 @@ class TR_DB {
 			self::migrate_to_invoice_lines( $pre_0150_counts );
 		}
 
+		// v0.18.0: the free trial is kept per child. Only families that had one
+		// (0.14.0 and later) have anything to copy.
+		if ( $previous_version && version_compare( $previous_version, '0.18.0', '<' ) ) {
+			TR_Online_Trials::copy_from_families();
+		}
+
 		update_option( self::DB_VERSION_OPTION, TANGNEST_ROBOTICS_DB_VERSION );
 	}
 
@@ -753,12 +759,18 @@ class TR_DB {
 			status        VARCHAR(20)  NOT NULL DEFAULT 'active',
 			notes         TEXT         DEFAULT NULL,
 			wp_user_id    BIGINT(20) UNSIGNED DEFAULT NULL,
+			trial_status         VARCHAR(12) NOT NULL DEFAULT 'none',
+			trial_days           SMALLINT(5) UNSIGNED DEFAULT NULL,
+			trial_ends_at        DATETIME    DEFAULT NULL,
+			trial_reminded_early TINYINT(1)  NOT NULL DEFAULT 0,
+			trial_reminded_last  TINYINT(1)  NOT NULL DEFAULT 0,
 			created_at    DATETIME     NOT NULL,
 			updated_at    DATETIME     NOT NULL,
 			PRIMARY KEY  (id),
 			KEY family_id (family_id),
 			KEY status (status),
-			KEY wp_user_id (wp_user_id)
+			KEY wp_user_id (wp_user_id),
+			KEY trial_status (trial_status)
 		) {$charset};" );
 
 		$programs = self::table_programs();

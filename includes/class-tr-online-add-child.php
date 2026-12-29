@@ -88,13 +88,18 @@ class TR_Online_Add_Child {
 	 * the invoices of the children who are there now. The amounts on the
 	 * invoice LINES are used, so a staff discount never changes the next price.
 	 *
-	 * @param object|null $family NULL: the parent has no online family yet.
-	 * @return array{ok:bool, reason:string, amount:float, shares:float[], mode:string, due:string, days:int, declined:string, key:string}
-	 *         mode: pay_first | trial_new | trial_join
+	 * v0.18.0: a child who is new here gets the package's free trial, whatever
+	 * the rest of the family has (TR_Online_Trials::decide()).
+	 *
+	 * @param object|null $family   NULL: the parent has no online family yet.
+	 * @param array       $children The children to add; [ [] ] = one, not named yet.
+	 * @return array{ok:bool, reason:string, amount:float, shares:float[], mode:string, due:string, days:int, declined:string, trial:?array, key:string}
+	 *         mode: pay_first | trial
 	 */
-	public static function quote( ?object $family, ?object $package, int $adding, string $phone = '', bool $by_staff = false ): array {
+	public static function quote( ?object $family, ?object $package, array $children, int $parent_id, bool $by_staff = false ): array {
+		$adding = count( $children );
 		$no = static function ( string $reason ): array {
-			return [ 'ok' => false, 'reason' => $reason, 'amount' => 0.0, 'shares' => [], 'mode' => 'pay_first', 'due' => '', 'days' => 0, 'declined' => '', 'key' => '' ];
+			return [ 'ok' => false, 'reason' => $reason, 'amount' => 0.0, 'shares' => [], 'mode' => 'pay_first', 'due' => '', 'days' => 0, 'declined' => '', 'trial' => null, 'key' => '' ];
 		};
 
 		if ( ! TR_Invoice_Lines::upgrade_ok() ) {
@@ -159,23 +164,14 @@ class TR_Online_Add_Child {
 			'due'      => current_time( 'Y-m-d' ),
 			'days'     => 0,
 			'declined' => '',
+			'trial'    => null,
 		];
 
-		if ( null === $family ) {
-			$trial = TR_Online_Trials::decide( $package, $phone, $adding );
-			if ( $trial['grant'] ) {
-				$out = array_merge( $out, [ 'mode' => 'trial_new', 'due' => $trial['end_date'], 'days' => $trial['days'] ] );
-			} elseif ( 'none' !== $trial['reason'] ) {
-				$out['declined'] = $trial['reason'];
-			}
-		} elseif ( TR_Online_Trials::STATUS_ACTIVE === TR_Online_Trials::status( $family ) && TR_Online_Trials::days_left( $family ) >= 0 ) {
-			// A running trial takes the new child in, with the same last day — if the course has a place.
-			$seats = TR_Online_Trials::seats_left( (int) $package->tutor_course_id );
-			if ( TR_Online::tutor_available() && ( null === $seats || $seats >= $adding ) ) {
-				$out = array_merge( $out, [ 'mode' => 'trial_join', 'due' => TR_Online_Trials::end_date( $family ) ] );
-			} else {
-				$out['declined'] = 'seats';
-			}
+		$trial = TR_Online_Trials::decide( $package, $children, $parent_id, null === $family );
+		if ( $trial['grant'] ) {
+			$out = array_merge( $out, [ 'mode' => 'trial', 'due' => $trial['end_date'], 'days' => $trial['days'], 'trial' => $trial ] );
+		} elseif ( 'none' !== $trial['reason'] ) {
+			$out['declined'] = $trial['reason'];
 		}
 
 		$out['key'] = implode( '|', [ number_format( $amount, 2, '.', '' ), $out['mode'], $out['due'], (int) $package->id ] );
@@ -206,7 +202,7 @@ class TR_Online_Add_Child {
 	 * @param string      $expected_key The quote the parent confirmed; '' = whatever it is now (staff).
 	 * @return array{ok:bool, reason:string, family_id:int, invoice_id:int, credentials:array, quote:array, opened:bool, open_failed:bool}
 	 */
-	private static function create( int $parent_id, ?object $family, object $package, array $children, array $consent, string $expected_key, string $phone, int $recorded_by ): array {
+	private static function create( int $parent_id, ?object $family, object $package, array $children, array $consent, string $expected_key, int $recorded_by ): array {
 		global $wpdb;
 
 		$is_new      = null === $family;
@@ -229,7 +225,7 @@ class TR_Online_Add_Child {
 				}
 			}
 
-			$quote = self::quote( $family, $package, count( $children ), $phone, $recorded_by > 0 );
+			$quote = self::quote( $family, $package, $children, $parent_id, $recorded_by > 0 );
 			if ( ! $quote['ok'] || ( '' !== $expected_key && $expected_key !== $quote['key'] ) ) {
 				$wpdb->query( 'ROLLBACK' );
 
@@ -256,9 +252,6 @@ class TR_Online_Add_Child {
 				if ( null === $family || (int) $family->parent_user_id !== $parent_id || ! TR_Families::is_online( $family ) ) {
 					throw new RuntimeException( 'online family not created' );
 				}
-				if ( 'trial_new' === $quote['mode'] && ! TR_Online_Trials::start_trial( $family_id, $quote['days'], $quote['due'], TR_Online_Trials::phone_digits( $phone ) ) ) {
-					throw new RuntimeException( 'trial not recorded' );
-				}
 			} else {
 				$start = TR_Families::is_date_set( $family->program_start_date ) ? $family->program_start_date : $today;
 				$end   = TR_Families::is_date_set( $family->program_end_date ) ? $family->program_end_date : $today;
@@ -272,7 +265,7 @@ class TR_Online_Add_Child {
 				$package,
 				$children,
 				$quote['shares'],
-				[ 'amount' => $quote['amount'], 'start' => $start, 'end' => $end, 'due' => $quote['due'], 'is_trial' => 'pay_first' !== $quote['mode'] ],
+				[ 'amount' => $quote['amount'], 'start' => $start, 'end' => $end, 'due' => $quote['due'], 'trial' => $quote['trial'] ],
 				[ 'text' => $consent['text'], 'source' => $consent['source'], 'parent_user_id' => $parent_id, 'recorded_by' => $recorded_by ],
 				$child_users
 			);
@@ -303,12 +296,10 @@ class TR_Online_Add_Child {
 		// Saved. Nothing below may undo it.
 		$opened      = false;
 		$open_failed = false;
-		if ( 'pay_first' !== $quote['mode'] ) {
+		if ( null !== $quote['trial'] ) {
 			try {
-				if ( $is_new ) {
-					TR_Family_Events::record( $family_id, 'online_trial_started', sprintf( /* translators: 1: days, 2: end date */ __( 'Free trial started — %1$d days, ends %2$s', 'tangnest-robotics' ), $quote['days'], $quote['due'] ) );
-				}
-				$opened = ! empty( TR_Online::enroll_trial( $family_id, $made['invoice_id'] )['ok'] );
+				TR_Online_Trials::record_started( $family_id, $children, $quote['trial'], $recorded_by );
+				$opened = ! empty( TR_Online::enroll_for_invoice( $made['invoice_id'], 'trial' )['ok'] );
 			} catch ( \Throwable $e ) {
 				TR_Logger::error( 'Add a child: enrollment failed', [ 'family_id' => $family_id, 'reason' => $e->getMessage() ] );
 			}
@@ -321,8 +312,8 @@ class TR_Online_Add_Child {
 			$parent = get_userdata( $parent_id );
 			if ( $parent ) {
 				TR_Online_Registration::send_credentials_email( $parent, $package, $made['credentials'], $opened ? $quote['due'] : '', $open_failed );
-				if ( $is_new && $opened ) {
-					TR_Online_Trials::send_started_email( TR_Families::get( $family_id ), TR_Invoices::get( $made['invoice_id'] ), (string) $package->name );
+				if ( $opened ) {
+					TR_Online_Trials::send_started_email( TR_Families::get( $family_id ), TR_Invoices::get( $made['invoice_id'] ), (string) $package->name, $quote['trial'], array_column( array_intersect_key( $made['credentials'], array_filter( $quote['trial']['children'] ) ), 'name' ) );
 				}
 				self::notify_office( $parent, $package, $children, $made['invoice_id'], $quote, $family_id, $recorded_by );
 			}
@@ -472,7 +463,7 @@ class TR_Online_Add_Child {
 		$package = null;
 		if ( null !== $family ) {
 			$package = ! empty( $family->package_id ) ? TR_Programs::get( (int) $family->package_id ) : null;
-			$first   = self::quote( $family, $package, 1 );
+			$first   = self::quote( $family, $package, [ [] ], $user_id );
 			$reason  = $first['ok'] ? '' : $first['reason'];
 		} else {
 			$state['packages'] = TR_Programs::get_online_packages();
@@ -545,11 +536,11 @@ class TR_Online_Add_Child {
 			$state['errors']['consent'] = __( 'Please confirm you are the parent or guardian and consent to the account being created.', 'tangnest-robotics' );
 		}
 
-		$quote = null !== $package ? self::quote( $family, $package, 1, $phone ) : null;
+		$quote = null !== $package ? self::quote( $family, $package, ! empty( $children ) ? $children : [ [] ], $user_id ) : null;
 		if ( null !== $quote && ! $quote['ok'] ) {
 			return array_merge( $state, [ 'step' => 'message', 'message' => self::contact_message() ] );
 		}
-		if ( null !== $quote && 'trial_new' === $quote['mode'] && ! $values['trial_terms'] ) {
+		if ( null !== $quote && 'trial' === $quote['mode'] && ! $values['trial_terms'] ) {
 			$state['errors']['trial_terms'] = __( 'Please tick the box to confirm you understand the free trial terms.', 'tangnest-robotics' );
 		}
 		if ( ! empty( $state['errors'] ) ) {
@@ -576,7 +567,7 @@ class TR_Online_Add_Child {
 			return array_merge( $state, [ 'step' => 'quote', 'general' => __( 'A child was added a moment ago. Please wait one minute, then press Confirm again.', 'tangnest-robotics' ) ] );
 		}
 
-		$result = self::create( $user_id, $family, $package, $children, [ 'text' => TR_Online::parent_consent_text(), 'source' => 'parent dashboard' ], $quote['key'], $phone, 0 );
+		$result = self::create( $user_id, $family, $package, $children, [ 'text' => TR_Online::parent_consent_text(), 'source' => 'parent dashboard' ], $quote['key'], 0 );
 		if ( ! $result['ok'] ) {
 			self::release( self::LOCK_PREFIX . $user_id );
 			if ( 'price_changed' === $result['reason'] ) {
@@ -781,10 +772,13 @@ class TR_Online_Add_Child {
 
 		$phone     = self::stored_phone( get_current_user_id() );
 		$ask_phone = $is_new && '' === $phone;
-		// A trial is only shown while this parent can get one; the server decides again at every step.
+		// A trial is only shown while a new child can get one; the server decides again at every step.
 		$offers = [];
-		foreach ( $packages as $package ) {
-			$trial = TR_Online_Trials::decide( $package, $phone, 1 );
+		if ( ! $is_new ) {
+			$selected = (int) $state['package']->id;
+		}
+		foreach ( $is_new ? $packages : [ $state['package'] ] as $package ) {
+			$trial = TR_Online_Trials::decide( $package, [ [] ], 0, $is_new );
 			if ( $trial['grant'] ) {
 				$offers[ (int) $package->id ] = $trial;
 			}
@@ -855,7 +849,7 @@ class TR_Online_Add_Child {
 
 			<p class="tr-camp-reg__actions"><button type="submit" class="tr-camp-reg__submit" name="tr_add_child_step" value="price"><?php esc_html_e( 'Show price', 'tangnest-robotics' ); ?></button></p>
 		</form>
-		<?php if ( ! empty( $offers ) ) : ?>
+		<?php if ( $is_new && ! empty( $offers ) ) : ?>
 			<script>
 			(function () {
 				var select = document.getElementById('tr-add-course'), box = document.getElementById('tr-add-trial');
@@ -876,11 +870,7 @@ class TR_Online_Add_Child {
 	private static function next_steps( array $quote, string $child_name ): string {
 		$date = TR_Online_Trials::format_date( $quote['due'] );
 
-		if ( 'trial_join' === $quote['mode'] ) {
-			/* translators: 1: child's name, 2: date */
-			return sprintf( __( 'The course opens for %1$s at once, as part of your free trial. This invoice is due on %2$s, the last day of the trial. Access stops if it is not paid by then.', 'tangnest-robotics' ), $child_name, $date );
-		}
-		if ( 'trial_new' === $quote['mode'] ) {
+		if ( 'trial' === $quote['mode'] ) {
 			/* translators: 1: child's name, 2: number of days, 3: date */
 			return sprintf( __( 'The course opens for %1$s at once and is free for %2$d days. The invoice is due on %3$s. Access stops if it is not paid by then.', 'tangnest-robotics' ), $child_name, $quote['days'], $date );
 		}
@@ -947,9 +937,14 @@ class TR_Online_Add_Child {
 		</div>
 		<p>
 			<?php
-			echo esc_html( $result['open_failed']
-				? __( 'The course could not be opened automatically. Tangnest has been told and will fix it — you do not need to do anything.', 'tangnest-robotics' )
-				: self::next_steps( $result['quote'], $account['name'] ) );
+			if ( $result['opened'] ) {
+				/* translators: 1: child's name, 2: date, 3: amount */
+				echo esc_html( sprintf( __( 'The course is open for %1$s until %2$s. Pay %3$s before then to keep it.', 'tangnest-robotics' ), $account['name'], TR_Online_Trials::format_date( $result['quote']['due'] ), number_format( $result['quote']['amount'], 0 ) . ' RWF' ) );
+			} else {
+				echo esc_html( $result['open_failed']
+					? __( 'The course could not be opened automatically. Tangnest has been told and will fix it — you do not need to do anything.', 'tangnest-robotics' )
+					: self::next_steps( $result['quote'], $account['name'] ) );
+			}
 			?>
 		</p>
 		<p>
@@ -1001,7 +996,7 @@ class TR_Online_Add_Child {
 				return __( 'Names must be 60 characters or fewer.', 'tangnest-robotics' );
 			}
 		}
-		$quote = self::quote( $family, $package, count( $children ), '', true );
+		$quote = self::quote( $family, $package, $children, (int) $family->parent_user_id, true );
 
 		return $quote['ok'] ? '' : self::staff_reason( $quote['reason'] );
 	}
@@ -1041,7 +1036,7 @@ class TR_Online_Add_Child {
 			return [ 'error' => self::staff_reason( 'busy' ), 'invoice_id' => 0 ];
 		}
 
-		$result = self::create( (int) $family->parent_user_id, $family, $package, $children, [ 'text' => TR_Online::parent_consent_text(), 'source' => 'staff, for the parent' ], '', '', max( 1, $staff_id ) );
+		$result = self::create( (int) $family->parent_user_id, $family, $package, $children, [ 'text' => TR_Online::parent_consent_text(), 'source' => 'staff, for the parent' ], '', max( 1, $staff_id ) );
 		if ( ! $result['ok'] ) {
 			self::release( $lock );
 			return [ 'error' => self::staff_reason( $result['reason'] ), 'invoice_id' => 0 ];

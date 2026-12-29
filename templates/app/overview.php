@@ -6,7 +6,7 @@ $money    = $data->to_pay();
 $courses  = $data->open_courses();
 $sentence = '';
 foreach ( $data->blocks as $block ) {
-	$sentence = '' === $sentence && 'online' === $block['type'] ? TR_Online_Cards::trial_sentence( $block['family'], $block['facts']['due'] ) : $sentence;
+	$sentence = '' === $sentence && 'online' === $block['type'] ? TR_Online_Cards::trial_sentence( $block['facts'] ) : $sentence;
 }
 if ( '' === $sentence && empty( array_filter( array_column( $data->blocks, 'students' ) ) ) ) {
 	$sentence = __( 'No children are enrolled yet.', 'tangnest-robotics' );
@@ -32,18 +32,24 @@ if ( '' === $sentence && empty( array_filter( array_column( $data->blocks, 'stud
 			</div>
 		</a>
 	<?php endif; ?>
-	<a class="tr-app__tile tr-app__tile--yellow" href="<?php echo esc_url( TR_App::url( 'payments' ) ); ?>">
+	<?php // One payment that can be paid: "Pay now" goes straight to it. A link cannot hold a link, so the heading's link covers the rest of the tile. ?>
+	<?php echo $money['pay'] ? '<div class="tr-app__tile tr-app__tile--yellow">' : '<a class="tr-app__tile tr-app__tile--yellow" href="' . esc_url( TR_App::url( 'payments' ) ) . '">'; // Escaped here. ?>
 		<?php echo TR_App::icon( 'wallet', 'tr-app__icon tr-app__round' ); // Escaped where it is built. ?>
 		<div>
-			<h3><?php echo $data->has_type( 'online' ) ? esc_html__( 'Still to pay', 'tangnest-robotics' ) : esc_html__( 'Amount due', 'tangnest-robotics' ); ?></h3>
+			<?php $tr_app_due = $data->has_type( 'online' ) ? __( 'Still to pay', 'tangnest-robotics' ) : __( 'Amount due', 'tangnest-robotics' ); ?>
+			<h3><?php if ( $money['pay'] ) : ?><a class="tr-app__cover" href="<?php echo esc_url( TR_App::url( 'payments' ) ); ?>"><?php echo esc_html( $tr_app_due ); ?></a><?php else : ?><?php echo esc_html( $tr_app_due ); ?><?php endif; ?></h3>
 			<?php if ( 0 === $money['count'] ) : ?>
 				<p class="tr-app__figure"><?php esc_html_e( 'Nothing to pay', 'tangnest-robotics' ); ?></p>
 			<?php elseif ( '' !== $money['total'] ) : ?>
 				<p class="tr-app__figure"><?php echo esc_html( $money['total'] ); ?></p>
 			<?php endif; ?>
-			<p class="tr-app__small"><?php echo $money['count'] > 0 && ! $money['can_pay'] ? esc_html__( 'Please contact Tangnest to pay.', 'tangnest-robotics' ) : esc_html__( 'See payments', 'tangnest-robotics' ); ?></p>
+			<?php if ( $money['pay'] ) : ?>
+				<a class="tr-app__btn" href="<?php echo esc_url( TR_Payment::payment_page_url( (int) $money['pay']->id ) ); ?>"><?php esc_html_e( 'Pay now', 'tangnest-robotics' ); ?></a>
+			<?php else : ?>
+				<p class="tr-app__small"><?php echo $money['count'] > 0 && ! $money['can_pay'] ? esc_html__( 'Please contact Tangnest to pay.', 'tangnest-robotics' ) : esc_html__( 'See payments', 'tangnest-robotics' ); ?></p>
+			<?php endif; ?>
 		</div>
-	</a>
+	<?php echo $money['pay'] ? '</div>' : '</a>'; ?>
 	<?php if ( null !== $courses ) : ?>
 		<a class="tr-app__tile tr-app__tile--green" href="<?php echo esc_url( TR_App::url( 'children' ) ); ?>">
 			<?php echo TR_App::icon( 'cap', 'tr-app__icon tr-app__round' ); // Escaped where it is built. ?>

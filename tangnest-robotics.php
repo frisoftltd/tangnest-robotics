@@ -16,7 +16,7 @@
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 define( 'TANGNEST_ROBOTICS_VERSION',     '0.18.0' );
-define( 'TANGNEST_ROBOTICS_DB_VERSION',  '0.15.0' );
+define( 'TANGNEST_ROBOTICS_DB_VERSION',  '0.18.0' );
 define( 'TANGNEST_ROBOTICS_PLUGIN_FILE', __FILE__ );
 define( 'TANGNEST_ROBOTICS_PLUGIN_DIR',  plugin_dir_path( __FILE__ ) );
 define( 'TANGNEST_ROBOTICS_PLUGIN_URL',  plugin_dir_url( __FILE__ ) );

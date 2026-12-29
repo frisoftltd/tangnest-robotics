@@ -704,7 +704,7 @@ class TR_Settings_Page {
 							<input type="number" id="tr-online-remind" name="online_trial_reminder_days" min="0" max="30" class="small-text" value="<?php echo esc_attr( $online_settings['trial_reminder_days'] ); ?>"></p>
 							<p><label for="tr-online-maxtrials"><?php esc_html_e( 'Most trials running at once (0 = no limit)', 'tangnest-robotics' ); ?></label>
 							<input type="number" id="tr-online-maxtrials" name="online_max_active_trials" min="0" class="small-text" value="<?php echo esc_attr( $online_settings['max_active_trials'] ); ?>"></p>
-							<p class="description"><?php esc_html_e( 'The trial length itself is set per package. One trial per parent phone number; a repeat registration, or one made when the limit is reached, simply registers as pay-first. There is no email or SMS check on this form, so the limit is what stops fake registrations filling the course.', 'tangnest-robotics' ); ?></p>
+							<p class="description"><?php esc_html_e( 'The trial length itself is set per package. Every child gets one free trial, when they are enrolled for the first time; you can extend it, switch it off or give one on the family screen. The limit counts families: a new family that registers when it is reached is pay-first. There is no email or SMS check on this form, so the limit is what stops fake registrations filling the course.', 'tangnest-robotics' ); ?></p>
 						</td>
 					</tr>
 					<tr>

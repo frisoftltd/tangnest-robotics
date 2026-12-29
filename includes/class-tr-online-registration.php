@@ -310,12 +310,12 @@ class TR_Online_Registration {
 		}
 
 		// v0.14.0: free trial. The package decides whether one is PROMISED; this
-		// registration may still be refused one (same phone before, trials full,
-		// no free seats) — then it simply registers pay-first.
+		// registration may still be refused one (trials full, no free seats) —
+		// then it simply registers pay-first. v0.18.0: the trial is each child's own.
 		$clean['trial']          = null;
 		$clean['trial_declined'] = '';
 		if ( null !== $clean['package'] && TR_Online_Trials::package_trial_days( $clean['package'] ) > 0 ) {
-			$decision = TR_Online_Trials::decide( $clean['package'], (string) $clean['phone'], count( $clean['children'] ) );
+			$decision = TR_Online_Trials::decide( $clean['package'], $clean['children'] );
 			if ( $decision['grant'] ) {
 				$clean['trial'] = $decision;
 			} else {
@@ -471,10 +471,6 @@ class TR_Online_Registration {
 				throw new RuntimeException( 'family not created as an online family' );
 			}
 
-			if ( ! empty( $clean['trial'] ) && ! TR_Online_Trials::start_trial( $family_id, (int) $clean['trial']['days'], (string) $clean['trial']['end_date'], TR_Online_Trials::phone_digits( (string) $clean['phone'] ) ) ) {
-				throw new RuntimeException( 'trial not recorded' );
-			}
-
 			// v0.15.0: shared with "Add a child". Also writes the invoice's lines and the parent's consent.
 			$made = TR_Online::create_children_with_invoice(
 				$family_id,
@@ -485,9 +481,9 @@ class TR_Online_Registration {
 					'amount'   => $amount,
 					'start'    => $start_date,
 					'end'      => $end_date,
-					// A trial family's invoice is due on the last trial day; otherwise due now, as before.
+					// With a trial the invoice is due on its last day; otherwise due now, as before.
 					'due'      => ! empty( $clean['trial'] ) ? (string) $clean['trial']['end_date'] : $today,
-					'is_trial' => ! empty( $clean['trial'] ),
+					'trial'    => $clean['trial'],
 				],
 				[ 'text' => TR_Online::parent_consent_text(), 'source' => 'registration form', 'parent_user_id' => $user_id ],
 				$child_users
@@ -553,9 +549,9 @@ class TR_Online_Registration {
 		$trial_family = null;
 		if ( ! empty( $clean['trial'] ) ) {
 			try {
-				TR_Family_Events::record( $family_id, 'online_trial_started', sprintf( /* translators: 1: days, 2: end date */ __( 'Free trial started — %1$d days, ends %2$s', 'tangnest-robotics' ), (int) $clean['trial']['days'], $clean['trial']['end_date'] ) );
+				TR_Online_Trials::record_started( $family_id, $clean['children'], $clean['trial'] );
 				// Enrolled now, unpaid — the one deliberate exception to "enroll only when paid".
-				$enrolled = TR_Online::enroll_trial( $family_id );
+				$enrolled = TR_Online::enroll_for_invoice( $invoice_id, 'trial' );
 				// Only a fully successful enrollment may be announced to the parent.
 				$trial_family = ! empty( $enrolled['ok'] ) ? TR_Families::get( $family_id ) : null;
 			} catch ( Throwable $e ) {
@@ -571,7 +567,7 @@ class TR_Online_Registration {
 				TR_Notifications::maybe_send_welcome_email( (int) $user_id, $family_id );
 				self::send_credentials_email( $user, $package, $credentials, $trial_family ? (string) $clean['trial']['end_date'] : '', ! empty( $clean['trial'] ) && ! $trial_family );
 				if ( $trial_family ) {
-					TR_Online_Trials::send_started_email( $trial_family, TR_Invoices::get( $invoice_id ), (string) $package->name );
+					TR_Online_Trials::send_started_email( $trial_family, TR_Invoices::get( $invoice_id ), (string) $package->name, $clean['trial'], array_column( $credentials, 'name' ) );
 				}
 				self::notify_admin( $user, $package, $clean, $amount );
 			}
