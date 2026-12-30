@@ -796,9 +796,9 @@ class TR_Family_Edit {
 			: '';
 
 		$posted_children = isset( $posted['new_children'] ) && is_array( $posted['new_children'] ) ? array_values( $posted['new_children'] ) : [];
+		$screen_title = $family ? __( 'Edit Family', 'tangnest-robotics' ) : __( 'Add Family', 'tangnest-robotics' );
 		?>
-		<div class="wrap tr-admin-wrap">
-			<h1><?php echo $family ? esc_html__( 'Edit Family', 'tangnest-robotics' ) : esc_html__( 'Add Family', 'tangnest-robotics' ); ?></h1>
+		<?php TR_Admin_Shell::open( [ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'title' => $screen_title, 'here' => $screen_title ] ); ?>
 
 			<?php if ( isset( $_GET['updated'] ) ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Family saved.', 'tangnest-robotics' ); ?></p></div>
@@ -1097,7 +1097,7 @@ class TR_Family_Edit {
 				<h2><?php esc_html_e( 'History', 'tangnest-robotics' ); ?></h2>
 				<?php self::render_history( (int) $family->id ); ?>
 			<?php endif; ?>
-		</div>
+		<?php TR_Admin_Shell::close(); ?>
 		<script>
 		(function() {
 			var packageDetails = <?php echo wp_json_encode( $package_details ); ?>;

@@ -229,9 +229,9 @@ class TR_Student_Edit {
 		$families    = TR_Families::get_list( [ 'per_page' => 200, 'family_type' => TR_Families::TYPE_ANY ] ); // deliberately both types: a camp child's family must stay selectable
 
 		$selected_family_id = isset( $posted['family_id'] ) ? absint( $posted['family_id'] ) : ( $student->family_id ?? 0 );
+		$screen_title = $student ? __( 'Edit Student', 'tangnest-robotics' ) : __( 'Add Student', 'tangnest-robotics' );
 		?>
-		<div class="wrap tr-admin-wrap">
-			<h1><?php echo $student ? esc_html__( 'Edit Student', 'tangnest-robotics' ) : esc_html__( 'Add Student', 'tangnest-robotics' ); ?></h1>
+		<?php TR_Admin_Shell::open( [ 'page' => TR_Admin_Menu::PAGE_STUDENTS, 'title' => $screen_title, 'here' => $screen_title ] ); ?>
 
 			<?php if ( isset( $_GET['updated'] ) ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Student saved.', 'tangnest-robotics' ); ?></p></div>
@@ -304,7 +304,7 @@ class TR_Student_Edit {
 				<?php submit_button( $student ? __( 'Update Student', 'tangnest-robotics' ) : __( 'Add Student', 'tangnest-robotics' ) ); ?>
 				<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . TR_Admin_Menu::PAGE_STUDENTS ) ); ?>"><?php esc_html_e( 'Cancel', 'tangnest-robotics' ); ?></a>
 			</form>
-		</div>
+		<?php TR_Admin_Shell::close(); ?>
 		<?php
 	}
 }

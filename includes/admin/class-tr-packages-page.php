@@ -261,8 +261,7 @@ class TR_Packages_Page {
 			delete_transient( self::error_key() );
 		}
 		?>
-		<div class="wrap tr-admin-wrap">
-			<h1><?php esc_html_e( 'Packages', 'tangnest-robotics' ); ?></h1>
+		<?php TR_Admin_Shell::open( [ 'page' => TR_Admin_Menu::PAGE_PACKAGES, 'title' => __( 'Packages', 'tangnest-robotics' ) ] ); ?>
 
 			<?php self::render_notices(); ?>
 
@@ -410,7 +409,7 @@ class TR_Packages_Page {
 
 			<h2><?php esc_html_e( 'All Packages', 'tangnest-robotics' ); ?></h2>
 			<?php self::render_table(); ?>
-		</div>
+		<?php TR_Admin_Shell::close(); ?>
 		<?php
 	}
 

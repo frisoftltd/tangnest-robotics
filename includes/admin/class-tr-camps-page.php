@@ -132,9 +132,7 @@ class TR_Camps_Page {
 		$base_url    = add_query_arg( [ 'page' => TR_Camps::PAGE ], admin_url( 'admin.php' ) );
 		$current_url = $package_id > 0 ? add_query_arg( 'package_id', $package_id, $base_url ) : $base_url;
 		?>
-		<div class="wrap tr-admin-wrap">
-			<h1 class="wp-heading-inline"><?php esc_html_e( 'Camps', 'tangnest-robotics' ); ?></h1>
-			<hr class="wp-header-end">
+		<?php TR_Admin_Shell::open( [ 'page' => TR_Admin_Menu::PAGE_CAMPS, 'title' => __( 'Camps', 'tangnest-robotics' ) ] ); ?>
 
 			<?php if ( $copy_link ) : ?>
 				<div class="notice notice-warning">
@@ -216,7 +214,7 @@ class TR_Camps_Page {
 					<?php endif; ?>
 				</tbody>
 			</table>
-		</div>
+		<?php TR_Admin_Shell::close(); ?>
 		<?php
 	}
 
@@ -312,9 +310,11 @@ class TR_Camps_Page {
 		$family = TR_Families::get( $family_id );
 
 		if ( null === $family || ! TR_Families::is_camp( $family ) ) {
-			echo '<div class="wrap tr-admin-wrap"><h1>' . esc_html__( 'Move to programme', 'tangnest-robotics' ) . '</h1><div class="notice notice-error"><p>'
+			TR_Admin_Shell::open( [ 'page' => TR_Admin_Menu::PAGE_CAMPS, 'title' => __( 'Move to programme', 'tangnest-robotics' ), 'here' => __( 'Move to programme', 'tangnest-robotics' ) ] );
+			echo '<div class="notice notice-error"><p>'
 				. esc_html__( 'That camp family could not be found — it may already have been moved to the programme.', 'tangnest-robotics' )
-				. '</p></div><p><a href="' . esc_url( admin_url( 'admin.php?page=' . TR_Camps::PAGE ) ) . '">' . esc_html__( '← Back to Camps', 'tangnest-robotics' ) . '</a></p></div>';
+				. '</p></div><p><a href="' . esc_url( admin_url( 'admin.php?page=' . TR_Camps::PAGE ) ) . '">' . esc_html__( '← Back to Camps', 'tangnest-robotics' ) . '</a></p>';
+			TR_Admin_Shell::close();
 			return;
 		}
 
@@ -341,8 +341,7 @@ class TR_Camps_Page {
 			];
 		}
 		?>
-		<div class="wrap tr-admin-wrap">
-			<h1><?php esc_html_e( 'Move to programme', 'tangnest-robotics' ); ?></h1>
+		<?php TR_Admin_Shell::open( [ 'page' => TR_Admin_Menu::PAGE_CAMPS, 'title' => __( 'Move to programme', 'tangnest-robotics' ), 'here' => __( 'Move to programme', 'tangnest-robotics' ) ] ); ?>
 
 			<?php if ( ! empty( $errors ) && is_array( $errors ) ) : ?>
 				<div class="notice notice-error"><ul><?php foreach ( $errors as $error ) : ?><li><?php echo esc_html( $error ); ?></li><?php endforeach; ?></ul></div>
@@ -396,7 +395,7 @@ class TR_Camps_Page {
 				<?php submit_button( __( 'Move to programme', 'tangnest-robotics' ) ); ?>
 				<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . TR_Camps::PAGE ) ); ?>"><?php esc_html_e( 'Cancel', 'tangnest-robotics' ); ?></a>
 			</form>
-		</div>
+		<?php TR_Admin_Shell::close(); ?>
 
 		<script>
 		(function () {

@@ -165,11 +165,6 @@
 	position: static;
 }
 
-.tangnest-robotics-page .column-family,
-.tangnest-robotics-page .column-parent_name {
-	min-width: 220px;
-}
-
 .tangnest-robotics-page .tr-row-actions {
 	display: flex;
 	flex-wrap: wrap;
@@ -210,6 +205,322 @@
 	background: #fbe4e4;
 }
 
-.tangnest-robotics-page .tr-access-link-actions {
-	margin-top: 6px;
+/* ==========================================================================
+ * The staff screens in the look of the design (v0.20.0). Everything is under
+ * .tr-admin; the few rules outside it only make room for it, on our own screens.
+ *
+ * Widths are of the WINDOW, and WordPress's own menu takes 160 px of it: below
+ * 1200 px our menu is a strip of icons, below 783 px (WordPress's own phone
+ * size) a drawer at the top.
+ * ========================================================================== */
+@font-face { font-family: "TR Inter"; src: url("../fonts/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+
+.tangnest-robotics-page #wpcontent { padding-left: 0; }
+.tangnest-robotics-page #wpbody-content { padding-bottom: 0; }
+.tangnest-robotics-page #wpfooter { display: none; }
+
+.tr-admin {
+	--navy: #14223a; --navy-2: #1d2d48; --text: #111c30; --muted: #56627a; --line: #e2e7ef; --page: #f8fafc; --blue: #2459d6; --turquoise: #0a7f90;
+	--bar: 32px; --menu: 200px; --gutter: 28px;
+	display: flex; min-height: calc(100vh - var(--bar)); background: var(--page); color: var(--text);
+	font: 400 14px/1.45 "TR Inter", -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+.wrap.tr-admin { margin: 0; }
+.tr-admin *, .tr-admin *::before, .tr-admin *::after { box-sizing: border-box; }
+.tr-admin .tr-admin__icon { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tr-admin a { color: var(--blue); }
+.tr-admin a:focus-visible, .tr-admin button:focus-visible, .tr-admin summary:focus-visible { outline: 3px solid #22b8cc; outline-offset: 2px; box-shadow: none; }
+.tr-admin summary { list-style: none; cursor: pointer; }
+.tr-admin summary::-webkit-details-marker { display: none; }
+
+/* ------------------------------------------------------------------ our menu */
+.tr-admin .tr-admin__open { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; opacity: 0; }
+.tr-admin .tr-admin__menu { flex: 0 0 var(--menu); width: var(--menu); background: linear-gradient(180deg, var(--navy-2), var(--navy) 60%); }
+.tr-admin .tr-admin__menu-in { position: sticky; top: var(--bar); display: flex; flex-direction: column; height: calc(100vh - var(--bar)); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #43536f transparent; }
+.tr-admin .tr-admin__brand { display: flex; flex: none; align-items: center; gap: 10px; height: 64px; padding: 0 18px; border-bottom: 1px solid rgba(255, 255, 255, .1); color: #fff; text-decoration: none; }
+.tr-admin .tr-admin__logo { flex: none; width: 34px; height: 32px; }
+.tr-admin .tr-admin__brand strong { display: block; font-size: 18px; line-height: 1.15; }
+.tr-admin .tr-admin__brand small { display: block; color: #35d0df; font-size: 10px; font-weight: 600; letter-spacing: .06em; }
+.tr-admin .tr-admin__menu ul { flex: 1 0 auto; margin: 0; padding: 14px 12px; list-style: none; }
+.tr-admin .tr-admin__menu li { margin: 0 0 4px; }
+.tr-admin .tr-admin__menu li a, .tr-admin .tr-admin__collapse button { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: 7px; background: none; color: #d5deeb; font: 500 14px/1.2 "TR Inter", sans-serif; text-align: left; text-decoration: none; cursor: pointer; }
+.tr-admin .tr-admin__menu li a:hover, .tr-admin .tr-admin__collapse button:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.tr-admin .tr-admin__menu li a.is-here { background: var(--turquoise); color: #fff; }
+.tr-admin .tr-admin__collapse { flex: none; margin: 0; padding: 0 12px 10px; }
+.tr-admin .tr-admin__me { display: flex; flex: none; align-items: center; gap: 10px; padding: 12px 18px; border-top: 1px solid rgba(255, 255, 255, .1); color: #fff; overflow-wrap: anywhere; }
+.tr-admin .tr-admin__me img, .tr-admin .tr-admin__staff img { flex: none; width: 36px; height: 36px; border-radius: 50%; background: #cfe3f5; }
+.tr-admin .tr-admin__me strong { display: block; font-size: 13px; line-height: 1.25; }
+.tr-admin .tr-admin__me small { color: #aebbd0; font-size: 12px; }
+
+/* ------------------------------------------------------------------- top bar */
+.tr-admin .tr-admin__page { flex: 1 1 0; min-width: 0; }
+.tr-admin .tr-admin__top { position: sticky; z-index: 30; top: var(--bar); display: flex; align-items: center; gap: 18px; height: 64px; padding: 0 var(--gutter); border-bottom: 1px solid var(--line); background: #fff; }
+.tr-admin .tr-admin__burger { display: none; }
+.tr-admin .tr-admin__crumbs { display: flex; flex: 1 1 0; min-width: 0; align-items: center; white-space: nowrap; }
+.tr-admin .tr-admin__crumbs > * { color: var(--muted); text-decoration: none; }
+.tr-admin .tr-admin__crumbs a:hover { color: var(--blue); }
+.tr-admin .tr-admin__crumbs > * + *::before { display: inline-block; width: 6px; height: 6px; margin: 0 11px 2px 9px; border: solid #97a2b5; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); content: ""; }
+.tr-admin .tr-admin__crumbs [aria-current] { overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; }
+.tr-admin .tr-admin__search { display: flex; flex: 0 1 360px; align-items: center; min-width: 120px; height: 38px; border: 1px solid #cfd7e3; border-radius: 8px; background: #fff; }
+.tr-admin .tr-admin__search:focus-within { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.tr-admin .tr-admin__search button { display: flex; flex: none; align-items: center; height: 36px; padding: 0 8px 0 11px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.tr-admin .tr-admin__search input { flex: 1 1 0; width: 100%; min-width: 0; min-height: 0; height: 36px; margin: 0; padding: 0 10px 0 0; border: 0; background: none; box-shadow: none; outline: 0; color: var(--text); font: inherit; text-overflow: ellipsis; }
+.tr-admin .tr-admin__tools { display: flex; flex: none; align-items: center; gap: 12px; }
+.tr-admin .tr-admin__test { padding: 4px 9px; border-radius: 6px; background: #fdeeb8; color: #6f4e00; font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.tr-admin .tr-admin__tool, .tr-admin .tr-admin__bell summary { position: relative; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; color: #33415a; }
+.tr-admin .tr-admin__tool:hover, .tr-admin .tr-admin__bell summary:hover { background: var(--page); color: var(--blue); }
+.tr-admin .tr-admin__tool .tr-admin__icon, .tr-admin .tr-admin__bell .tr-admin__icon { width: 21px; height: 21px; }
+.tr-admin .tr-admin__bell { position: relative; }
+.tr-admin .tr-admin__bell b { position: absolute; top: -1px; right: -1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 9px; background: #d63a1e; color: #fff; font-size: 10.5px; line-height: 16px; text-align: center; }
+.tr-admin .tr-admin__bell > div { position: absolute; z-index: 40; top: calc(100% + 8px); right: 0; width: 300px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: #fff; box-shadow: 0 12px 30px rgba(17, 28, 48, .16); }
+.tr-admin .tr-admin__bell > div a { display: block; padding: 9px 10px; border-radius: 7px; color: var(--text); font-size: 13px; text-decoration: none; }
+.tr-admin .tr-admin__bell > div a:hover { background: var(--page); }
+.tr-admin .tr-admin__staff { display: flex; align-items: center; gap: 9px; line-height: 1.25; }
+.tr-admin .tr-admin__staff strong { display: block; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.tr-admin .tr-admin__staff small { display: block; color: var(--muted); font-size: 12.5px; }
+
+/* ----------------------------------------------------------- title and tiles */
+.tr-admin .tr-admin__main { padding: 24px var(--gutter) 48px; }
+.tr-admin .tr-admin__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 20px; }
+.tr-admin .tr-admin__head > div:first-child { min-width: 0; }
+.tr-admin .tr-admin__head h1 { display: block; margin: 0; padding: 0; color: #0d1830; font: 700 26px/1.25 "TR Inter", sans-serif; letter-spacing: -.01em; }
+.tr-admin .tr-admin__head p { margin: 3px 0 0; color: var(--muted); font-size: 15px; }
+.tr-admin .tr-admin__buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.tr-admin .tr-admin__btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 14px; border: 1px solid #cfd7e3; border-radius: 7px; background: #fff; color: var(--text); font-weight: 500; text-decoration: none; }
+.tr-admin .tr-admin__btn--main { border-color: var(--blue); background: var(--blue); color: #fff; }
+.tr-admin .tr-admin__btn--main:hover, .tr-admin .tr-admin__btn--main:focus { background: #1c48b3; color: #fff; }
+.tr-admin .tr-admin__btn .tr-admin__icon { width: 16px; height: 16px; }
+.tr-admin .tr-admin__tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; margin: 0 0 24px; }
+.tr-admin .tr-admin__tile { display: flex; gap: 14px; min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: #fff; box-shadow: 0 1px 3px rgba(17, 28, 48, .07); }
+.tr-admin .tr-admin__tile > div { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
+.tr-admin .tr-admin__square { display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 8px; color: #fff; }
+.tr-admin .tr-admin__square .tr-admin__icon { width: 21px; height: 21px; }
+.tr-admin .tr-admin__square--blue { background: #2459d6; }
+.tr-admin .tr-admin__square--turquoise { background: #12a5b8; }
+.tr-admin .tr-admin__square--green { background: #22a565; }
+.tr-admin .tr-admin__square--orange { background: #ee8422; }
+.tr-admin .tr-admin__square--purple { background: #8b4fe6; }
+.tr-admin .tr-admin__tile-name { overflow: hidden; color: #3e4b63; text-overflow: ellipsis; white-space: nowrap; }
+.tr-admin .tr-admin__tile strong { margin: 1px 0 4px; font-size: 21px; font-weight: 700; line-height: 1.25; }
+.tr-admin .tr-admin__tile-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; margin-top: auto; color: var(--muted); font-size: 12.5px; }
+.tr-admin .tr-admin__tile-line small { color: #6b7690; font-size: 11px; line-height: 18px; white-space: nowrap; }
+.tr-admin .tr-admin__main > .notice, .tr-admin .tr-admin__main > div.error, .tr-admin .tr-admin__main > div.updated { margin: 0 0 14px; border-radius: 6px; }
+.tr-admin .tr-admin__only { margin: 0 0 14px; }
+
+/* ---------------------------------------------------------- tabs and filters */
+.tr-admin .subsubsub { display: flex; float: none; flex-wrap: wrap; gap: 0 4px; margin: 0 0 14px; border-bottom: 1px solid var(--line); font-size: 0; }
+.tr-admin .subsubsub li { margin: 0; font-size: 0; }
+.tr-admin .subsubsub a { display: block; margin-bottom: -1px; padding: 9px 11px; border-bottom: 2px solid transparent; color: #3e4b63; font-size: 14px; line-height: 1.4; }
+.tr-admin .subsubsub a:hover { color: var(--blue); }
+.tr-admin .subsubsub a.current { border-color: var(--blue); color: var(--blue); font-weight: 600; }
+.tr-admin .subsubsub a .count { color: inherit; font-weight: inherit; }
+.tr-admin .tablenav { height: auto; margin: 0 0 14px; padding: 0; }
+.tr-admin .tr-list .tablenav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tr-admin .tr-list .tablenav br.clear, .tr-admin .tr-list .tablenav::before, .tr-admin .tr-list .tablenav::after { display: none; }
+.tr-admin .tr-list .tablenav .actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; overflow: visible; }
+.tr-admin .tr-list .tablenav .actions.actions:not(:has(*)) { display: none; }
+.tr-admin .tr-list .tablenav select, .tr-admin .tr-list .tablenav .button { float: none; min-height: 36px; height: 36px; margin: 0; border-color: #cfd7e3; border-radius: 7px; background-color: #fff; color: var(--text); font: 400 14px/1.4 "TR Inter", sans-serif; }
+.tr-admin .tr-list .tablenav select { max-width: 260px; padding: 0 28px 0 11px; }
+.tr-admin .tr-list .tablenav .button { padding: 0 14px; font-weight: 500; }
+.tr-admin .tr-list .tablenav .button:hover { border-color: var(--blue); color: var(--blue); }
+
+/* ------------------------------------------------------------ the new tables */
+.tr-admin .tr-table { width: 100%; border: 1px solid var(--line); border-radius: 10px 10px 0 0; border-spacing: 0; border-collapse: separate; background: #fff; box-shadow: 0 1px 3px rgba(17, 28, 48, .06); table-layout: fixed; }
+.tr-admin .tr-table tfoot, .tr-admin .tr-table .toggle-row { display: none; }
+.tr-admin .tr-table th, .tr-admin .tr-table td { padding: 13px 8px; border: 0; border-bottom: 1px solid var(--line); color: var(--text); font-size: 13.5px; line-height: 1.4; text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
+.tr-admin .tr-table th { padding-top: 11px; padding-bottom: 11px; font-weight: 600; vertical-align: middle; overflow-wrap: normal; }
+.tr-admin .tr-table th a { padding: 0; color: inherit; font-weight: 600; }
+.tr-admin .tr-table th:first-child, .tr-admin .tr-table td:first-child { padding-left: 16px; }
+.tr-admin .tr-table th:last-child, .tr-admin .tr-table td:last-child { padding-right: 16px; }
+.tr-admin .tr-table tbody tr:hover > * { background: #fbfcfe; }
+.tr-admin .tr-strong { color: var(--text); font-weight: 600; text-decoration: none; }
+.tr-admin a.tr-strong:hover { color: var(--blue); text-decoration: underline; }
+.tr-admin td.column-package .tr-strong { font-weight: 400; }
+.tr-admin .tr-link { font-weight: 500; text-decoration: none; }
+.tr-admin .tr-link:hover { text-decoration: underline; }
+.tr-admin .tr-nowrap { white-space: nowrap; }
+.tr-admin .tr-line { display: block; font-weight: 400; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.tr-admin .tr-line.tr-line--due { color: #a3321f; font-weight: 600; }
+.tr-admin .tr-person { display: flex; align-items: center; gap: 11px; }
+.tr-admin .tr-person > div { min-width: 0; }
+.tr-admin .tr-face { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; background: #dbe7fb; color: #1f4db8; font-size: 16px; font-weight: 700; object-fit: cover; }
+.tr-admin .tr-face--small { width: 18px; height: 18px; margin-left: -5px; border: 1px solid #fff; font-size: 10px; }
+.tr-admin .tr-face--small:first-child { margin-left: 0; }
+.tr-admin .tr-kids { display: flex; align-items: center; margin-top: 3px; color: #3e4b63; font-size: 12.5px; font-weight: 400; line-height: 1.35; }
+.tr-admin .tr-kids > span:last-child:not(.tr-face) { min-width: 0; margin-left: 7px; }
+.tr-admin .tr-pill { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: 12.5px; font-weight: 500; line-height: 1.4; white-space: nowrap; }
+.tr-admin .tr-pill + .tr-line { margin-top: 5px; }
+.tr-admin .tr-line + .tr-pill { margin-top: 3px; }
+.tr-admin .tr-pill--good { background: #d3f5e1; color: #0e6b3d; }
+.tr-admin .tr-pill--wait { background: #fdeeb8; color: #6f4e00; }
+.tr-admin .tr-pill--bad { background: #fcdcd8; color: #a3241a; }
+.tr-admin .tr-pill--trial { background: #cdf3f7; color: #0b5f6c; }
+.tr-admin .tr-pill--off { background: #e7eaf0; color: #46526a; }
+.tr-admin .tr-bar { display: flex; align-items: center; gap: 8px; }
+.tr-admin .tr-bar i { flex: 1 1 0; max-width: 130px; height: 7px; border-radius: 5px; background: #e3e7ee; overflow: hidden; }
+.tr-admin .tr-bar b { display: block; height: 100%; border-radius: 5px; background: var(--blue); }
+.tr-admin .tr-bar strong { font-size: 13px; }
+
+.tr-admin .tr-table .tr-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.tr-admin .tr-table .tr-row-action a, .tr-admin .tr-more summary { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 9px; border: 1px solid #cfd7e3; border-radius: 6px; background: #fff; color: #26334b; font-size: 13px; font-weight: 400; line-height: 1.3; text-decoration: none; white-space: nowrap; }
+.tr-admin .tr-table .tr-row-action a:hover, .tr-admin .tr-more summary:hover, .tr-admin .tr-more[open] summary { border-color: var(--blue); background: #f4f7fe; color: var(--blue); }
+.tr-admin .tr-table .tr-row-action .tr-admin__icon { width: 14px; height: 14px; }
+.tr-admin .tr-roomy { margin-right: -2px; }
+.tr-admin .tr-table .tr-row-action--copy_link a { border-color: var(--blue); background: var(--blue); color: #fff; }
+.tr-admin .tr-table .tr-row-action--copy_link a:hover { background: #1c48b3; color: #fff; }
+.tr-admin .tr-table .tr-row-actions + .tr-line { margin-top: 5px; }
+.tr-admin .tr-more { position: relative; }
+.tr-admin .tr-more > div { position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; min-width: 220px; padding: 6px; border: 1px solid var(--line); border-radius: 9px; background: #fff; box-shadow: 0 12px 30px rgba(17, 28, 48, .18); }
+.tr-admin .tr-table .tr-more .tr-row-action a { display: flex; min-height: 34px; border: 0; }
+.tr-admin .tr-table .tr-more .tr-row-action--revoke_link a, .tr-admin .tr-table .tr-more .tr-row-action--delete a, .tr-admin .tr-table .tr-more .tr-row-action--deactivate a { color: #a3241a; }
+.tr-admin .tr-table .tr-more .tr-row-action--revoke_link a:hover, .tr-admin .tr-table .tr-more .tr-row-action--delete a:hover, .tr-admin .tr-table .tr-more .tr-row-action--deactivate a:hover { background: #fdeeec; }
+/* The last rows open upwards, so that the list never makes the page longer. */
+.tr-admin .tr-table tbody tr:nth-child(n+4):nth-last-child(-n+2) .tr-more > div { top: auto; bottom: calc(100% + 4px); }
+
+.tr-admin .tr-list:has(.tr-table) .tablenav.bottom { justify-content: space-between; min-height: 52px; margin: 0; padding: 8px 16px; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 10px 10px; background: #fff; }
+.tr-admin .tr-table__count { margin: 0; color: var(--muted); }
+.tr-admin .tr-table__pages { display: flex; gap: 4px; }
+.tr-admin .tr-table__pages .page-numbers { display: flex; align-items: center; justify-content: center; min-width: 32px; height: 32px; padding: 0 6px; border-radius: 7px; color: var(--text); text-decoration: none; }
+.tr-admin .tr-table__pages a:hover { background: var(--page); color: var(--blue); }
+.tr-admin .tr-table__pages .current { background: #e8eefb; color: var(--blue); font-weight: 600; }
+
+.tr-admin .tr-table--families .column-parent_name { width: 20%; }
+.tr-admin .tr-table--families .column-package { width: 14%; }
+.tr-admin .tr-table--families .column-active_students { width: 6%; }
+.tr-admin .tr-table--families .column-monthly_amount { width: 9%; }
+.tr-admin .tr-table--families .column-invoice { width: 14%; }
+.tr-admin .tr-table--families .column-link_status { width: 21%; }
+.tr-admin .tr-table--families .column-actions { width: 16%; }
+.tr-admin .tr-table--students .column-student_name { width: 22%; }
+.tr-admin .tr-table--students .column-family { width: 16%; }
+.tr-admin .tr-table--students .column-status { width: 10%; }
+.tr-admin .tr-table--students .column-actions { width: 15%; }
+
+/* ------------------------------------------- forms, and the screens to come */
+.tr-admin .tr-admin__main h2 { margin: 26px 0 12px; color: #0d1830; font: 600 18px/1.35 "TR Inter", sans-serif; }
+.tr-admin .tr-admin__main h3 { margin: 22px 0 10px; color: #0d1830; font: 600 15.5px/1.35 "TR Inter", sans-serif; }
+.tr-admin .description, .tr-admin p { font-size: 13.5px; }
+.tr-admin .tr-admin__main form > .form-table { margin: 0 0 18px; border: 1px solid var(--line); border-radius: 10px; border-spacing: 0; border-collapse: separate; background: #fff; box-shadow: 0 1px 3px rgba(17, 28, 48, .06); }
+.tr-admin form > .form-table > tbody > tr > * { padding: 16px 20px; border-bottom: 1px solid #edf0f5; }
+.tr-admin form > .form-table > tbody > tr:last-child > * { border-bottom: 0; }
+.tr-admin .form-table th, .tr-admin .form-table td, .tr-admin .form-table td p { color: var(--text); font-size: 14px; }
+.tr-admin .form-table td .description { color: var(--muted); font-size: 13px; }
+.tr-admin .tr-admin__main input:not([type=checkbox]):not([type=radio]):not([type=submit]), .tr-admin .tr-admin__main select, .tr-admin .tr-admin__main textarea { max-width: 100%; border-color: #cfd7e3; border-radius: 7px; }
+.tr-admin .tr-admin__main .button-primary { min-height: 38px; padding: 0 18px; border-color: var(--blue); border-radius: 7px; background: var(--blue); font-weight: 500; }
+.tr-admin .tr-admin__main .button-primary:hover, .tr-admin .tr-admin__main .button-primary:focus { border-color: #1c48b3; background: #1c48b3; }
+.tr-admin .tr-admin__main .button:not(.button-primary) { border-radius: 7px; }
+.tr-admin .tr-family-history { margin: 0; padding: 12px 20px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.tr-admin .tr-family-history li { margin: 0; padding: 5px 0; }
+.tr-admin .tr-invoice-summary__item, .tr-admin .widefat { border-color: var(--line); border-radius: 10px; }
+/* Tables that still have all their old columns: they scroll in their own box, never the page. */
+.tr-admin .widefat:not(.tr-table) { display: block; overflow-x: auto; }
+.tr-admin .widefat:not(.tr-table) th, .tr-admin .widefat:not(.tr-table) td { min-width: 84px; overflow-wrap: break-word; }
+.tr-admin .widefat:not(.tr-table) .check-column { min-width: 0; }
+.tr-admin .widefat:not(.tr-table) th { white-space: nowrap; }
+
+@media (max-width: 1499px) {
+	/* The children stand under the parent already. */
+	.tr-admin .tr-table--families .column-active_students { display: none; }
+	.tr-admin .tr-table--families .column-parent_name { width: 22%; }
+	.tr-admin .tr-table--families .column-package { width: 14%; }
+	.tr-admin .tr-table--families .column-monthly_amount { width: 12%; }
+	.tr-admin .tr-table--families .column-invoice { width: 16%; }
+	.tr-admin .tr-table--families .column-link_status { width: 22%; }
+	.tr-admin .tr-table--families .column-actions { width: 14%; }
+	.tr-admin .tr-table--students .column-status { width: 13%; }
+	.tr-admin .tr-table--students .column-student_name { width: 20%; }
+	.tr-admin .tr-table th, .tr-admin .tr-table td { padding-right: 6px; padding-left: 6px; font-size: 13px; }
+	.tr-admin .tr-table .tr-row-action .tr-admin__icon, .tr-admin .tr-roomy { display: none; }
+	.tr-admin .tr-table .tr-row-action a, .tr-admin .tr-more summary { padding-right: 7px; padding-left: 7px; font-size: 12.5px; }
+	.tr-admin .tr-admin__crumbs { overflow: hidden; }
+	.tr-admin .tr-admin__search { flex-basis: 270px; }
+	.tr-admin .tr-admin__tiles { gap: 14px; }
+	.tr-admin .tr-admin__tile { padding: 14px; gap: 11px; }
+	.tr-admin .tr-admin__tile strong { font-size: 18px; }
+	.tr-admin .tr-admin__top { gap: 12px; }
+}
+@media (max-width: 1399px) {
+	.tr-admin { --menu: 184px; --gutter: 20px; }
+	.tr-admin .tr-admin__crumbs a { display: none; }
+	.tr-admin .tr-admin__crumbs > * + *::before { display: none; }
+}
+/* -------------------------------------------------------------- "Collapse Menu" */
+@media (min-width: 1200px) {
+	.tr-admin.is-collapsed { --menu: 60px; }
+	.tr-admin.is-collapsed .tr-admin__word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+	.tr-admin.is-collapsed .tr-admin__brand, .tr-admin.is-collapsed .tr-admin__me { justify-content: center; padding-right: 0; padding-left: 0; }
+	.tr-admin.is-collapsed .tr-admin__menu li a, .tr-admin.is-collapsed .tr-admin__collapse button { justify-content: center; padding: 0; }
+	.tr-admin.is-collapsed .tr-admin__menu ul { padding-right: 10px; padding-left: 10px; }
+	.tr-admin.is-collapsed .tr-admin__collapse .tr-admin__icon { transform: rotate(180deg); }
+}
+@media (min-width: 783px) and (max-width: 1199px) {
+	.tr-admin { --menu: 56px; --gutter: 18px; }
+	.tr-admin .tr-admin__menu .tr-admin__word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+	.tr-admin .tr-admin__brand, .tr-admin .tr-admin__me { justify-content: center; padding-right: 0; padding-left: 0; }
+	.tr-admin .tr-admin__menu li a { justify-content: center; padding: 0; }
+	.tr-admin .tr-admin__menu ul { padding-right: 9px; padding-left: 9px; }
+	.tr-admin .tr-admin__collapse { display: none; }
+	.tr-admin .tr-admin__staff > span { display: none; }
+}
+@media (max-width: 1100px) {
+	.tr-admin .tr-admin__tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ----------------------------------------------------- one card for each row */
+@media (max-width: 1000px) {
+	.tr-admin .tr-table, .tr-admin .tr-table tbody, .tr-admin .tr-table tr, .tr-admin .tr-table td { display: block; width: auto; }
+	.tr-admin .tr-table { border: 0; border-radius: 0; background: none; box-shadow: none; }
+	.tr-admin .tr-table thead { display: none; }
+	.tr-admin .tr-table tbody tr { margin: 0 0 12px; padding: 6px 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+	/* WordPress hides all but the first cell on phones, behind an arrow; a card shows them all. */
+	.tr-admin .tr-table.tr-table.tr-table tr:not(.inline-edit-row):not(.no-items) td:not(#x) { display: block; width: auto; padding: 8px 16px; border: 0; text-align: left; }
+	.tr-admin .tr-table.tr-table.tr-table tr:not(.inline-edit-row):not(.no-items) td:not(#x)::before { position: static; display: block; width: auto; margin: 0 0 3px; color: var(--muted); font-size: 11.5px; font-weight: 600; content: attr(data-colname); }
+	.tr-admin .tr-table.tr-table.tr-table tr:not(.inline-edit-row):not(.no-items) td.column-primary:not(#x)::before, .tr-admin .tr-table .no-items td::before { display: none; }
+	.tr-admin .tr-table--families.tr-table.tr-table tr:not(.inline-edit-row):not(.no-items) td.column-active_students:not(#x) { display: none; }
+	.tr-admin .tr-table .tr-row-action a, .tr-admin .tr-more summary { min-height: 40px; padding: 6px 12px; font-size: 13.5px; }
+	.tr-admin .tr-roomy { display: inline; }
+	.tr-admin .tr-table .tr-more .tr-row-action a { min-height: 44px; }
+	.tr-admin .tr-more > div { right: auto; left: 0; }
+	.tr-admin .tr-table tbody tr .tr-more > div, .tr-admin .tr-table tbody tr:nth-child(n+4):nth-last-child(-n+2) .tr-more > div { position: static; margin-top: 6px; box-shadow: none; }
+	.tr-admin .tr-more[open] { flex: 1 1 100%; }
+	.tr-admin .tr-list:has(.tr-table) .tablenav.bottom { border-top: 1px solid var(--line); border-radius: 10px; }
+}
+@media (max-width: 782px) {
+	.tr-admin { --bar: 46px; --gutter: 14px; display: block; }
+	.tangnest-robotics-page.auto-fold #wpcontent { padding-left: 0; }
+	.tr-admin .tr-admin__menu { display: none; width: auto; }
+	.tr-admin .tr-admin__open:checked ~ .tr-admin__menu { display: block; }
+	.tr-admin .tr-admin__menu-in { position: static; height: auto; }
+	.tr-admin .tr-admin__menu ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+	.tr-admin .tr-admin__menu li { margin: 0; }
+	.tr-admin .tr-admin__menu li a { min-height: 44px; }
+	.tr-admin .tr-admin__collapse, .tr-admin .tr-admin__me { display: none; }
+	.tr-admin .tr-admin__top { position: static; flex-wrap: wrap; gap: 8px 10px; height: auto; padding: 8px var(--gutter); }
+	.tr-admin .tr-admin__burger { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 8px; background: var(--navy); color: #fff; cursor: pointer; }
+	.tr-admin .tr-admin__open:focus-visible ~ .tr-admin__page .tr-admin__burger { outline: 3px solid #22b8cc; outline-offset: 2px; }
+	.tr-admin .tr-admin__search { flex: 1 0 100%; order: 5; height: 44px; }
+	.tr-admin .tr-admin__search input { height: 42px; font-size: 16px; }
+	.tr-admin .tr-admin__search button { height: 42px; }
+	.tr-admin .tr-admin__tools { gap: 6px; }
+	.tr-admin .tr-admin__tool, .tr-admin .tr-admin__bell summary { width: 40px; height: 40px; }
+	.tr-admin .tr-admin__bell > div { position: fixed; top: 110px; right: 14px; left: 14px; width: auto; }
+	.tr-admin .tr-admin__staff > span { display: none; }
+	.tr-admin .tr-admin__test { font-size: 11px; }
+	.tr-admin .tr-admin__main { padding-top: 16px; }
+	.tr-admin .tr-admin__head h1 { font-size: 22px; }
+	.tr-admin .tr-inline-search { flex-wrap: wrap; }
+	.tr-admin .tr-inline-search input[type="text"] { width: 100%; min-width: 0; }
+	.tr-admin .tr-admin__btn { min-height: 44px; }
+	.tr-admin .tr-list .tablenav select, .tr-admin .tr-list .tablenav .button { min-height: 44px; height: 44px; font-size: 16px; }
+	.tr-admin .tr-list .tablenav.top .actions:has(*) { display: flex; }
+	.tr-admin .subsubsub { gap: 0; }
+	.tr-admin .subsubsub a { padding: 11px 9px; }
+	.tr-admin .tr-table__pages .page-numbers { min-width: 40px; height: 40px; }
+	.tr-admin form > .form-table > tbody > tr > * { padding: 10px 14px; border-bottom: 0; }
+}
+@media (max-width: 480px) {
+	.tr-admin .tr-admin__crumbs { visibility: hidden; }
+	.tr-admin .tr-admin__tiles { gap: 10px; }
+	.tr-admin .tr-admin__tile { flex-direction: column; gap: 8px; padding: 12px; }
+	.tr-admin .tr-admin__tile strong { font-size: 17px; }
 }

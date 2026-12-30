@@ -421,7 +421,30 @@ On My Profile (`TR_Profile`, `includes/class-tr-profile.php`), for a parent with
 
 The welcome email and access-link actions of Families, through the same code (`TR_Admin_Menu::family_send_actions()` and `family_link_actions()`); `tr_return=online` brings staff back to Online. For an unpaid invoice there is also "Send payment reminder", by email (the reminder of the Invoices screen) or WhatsApp. The WhatsApp text has the payment link with a sign-in token, so a parent without a password can pay from it. Both are recorded in the family history; for WhatsApp the plugin knows only that it was opened.
 
+## Staff screens (v0.20.0)
+
+All Robotics screens stand in one frame: our menu, a bar with the search box, the title with its buttons, and on Families and Students four tiles with numbers. WordPress's own menu and bar stay. The "?" in the bar opens this section.
+
+- **Tiles on Families** count programme families only; camps and online families have their own screens. The money is that of the invoices whose period is this month, with the rule of the Invoices screen: waived and cancelled invoices do not count.
+- **Tiles on Students** count all children. "Avg. Course Progress" is the average part of the lessons done in Tutor, over the active children who have their course now.
+- **How fresh**: every tile says "updated HH:MM". The numbers are kept for 5 minutes (progress: 15) and counted again at the next look after any change of a family, a child, an invoice or a package, also when a payment notice, the daily job or WP-CLI made it. A lesson done in Tutor shows after 15 minutes at the latest.
+- **Rows**: the buttons of every day stand in the row, the others under "More…", which opens without JavaScript and with the keyboard. "Invoices" on a family shows that family's invoices of all periods.
+- **The bell** counts payments that need a decision and active families without a package. No bell means nothing waits.
+- **"Collapse Menu"** is remembered for each staff member (user meta `tr_admin_menu_collapsed`).
+- On a phone every row is a card with the same buttons; the menu opens from the button at the top left.
+
+For developers: `TR_Admin_Shell::open()` and `close()` draw the frame, `TR_Admin_Stats` holds the numbers, `TR_Admin_Table` is the base of the lists in the new look. Camps, Online, Packages, Invoices and Settings have the frame but still their old tables and forms.
+
 ## Changelog
+
+### v0.20.0
+
+- Changed: all staff screens stand in one new frame with their own menu, search bar and title.
+- Changed: Families and Students have tiles with numbers, pictures, coloured statuses and button-style actions. Every action is still there, with the same confirmation; the less used ones are under "More…". Billing day and status are now in the "Sort" box, and next billing, balance, last payment and progress are small lines in the row.
+- New: "Send Reminder" or "Send Overdue Notice", and "Invoices", on a family's row.
+- New: on a phone every family and student is a card with all its buttons.
+- Fixed: a WordPress notice ("wpdb::prepare was called incorrectly") from the counts above the lists.
+- No database change.
 
 ### v0.19.1
 

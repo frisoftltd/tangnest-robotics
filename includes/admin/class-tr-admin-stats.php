@@ -1,0 +1,141 @@
+<?php
+if ( ! defined( 'ABSPATH' ) ) { exit; }
+
+/**
+ * The numbers in the tiles of the staff screens (v0.20.0). Reads only.
+ *
+ * They are kept for five minutes, and forgotten as soon as a family, a child,
+ * an invoice or a package is written, whoever writes it: staff, a payment
+ * notice, the daily job or WP-CLI. That is why this class is loaded on every
+ * request and not only in the admin.
+ */
+class TR_Admin_Stats {
+	const PREFIX       = 'tr_admin_stats_';
+	const TTL          = 5 * MINUTE_IN_SECONDS;
+	const PROGRESS_TTL = 15 * MINUTE_IN_SECONDS; // The slow one: every lesson of every child.
+
+	/** Something was written in this request. */
+	private static bool $changed = false;
+
+	public function __construct() {
+		add_filter( 'query', [ __CLASS__, 'watch' ] );
+		add_action( 'shutdown', [ __CLASS__, 'forget_if_changed' ], 0 ); // Before WordPress sends the page (priority 1), and after any COMMIT.
+	}
+
+	/** Every statement WordPress runs passes here. It is never changed. */
+	public static function watch( $sql ) {
+		if ( ! self::$changed && is_string( $sql ) && preg_match( '/^\s*(?:INSERT|UPDATE|DELETE|REPLACE)\b/i', $sql )
+			&& preg_match( '/\b(?:' . implode( '|', array_map( 'preg_quote', [ TR_DB::table_families(), TR_DB::table_students(), TR_DB::table_invoices(), TR_DB::table_programs() ] ) ) . ')\b/', $sql )
+			&& ! preg_match( '/\bSET\s+(?:access|message)_token/i', $sql ) ) { // A parent who opens a link changes no number.
+			self::$changed = true;
+		}
+
+		return $sql;
+	}
+
+	public static function forget_if_changed(): void {
+		if ( self::$changed ) {
+			self::forget();
+		}
+	}
+
+	public static function forget(): void {
+		foreach ( [ 'families', 'students', 'progress' ] as $name ) {
+			delete_transient( self::PREFIX . $name );
+		}
+		self::$changed = false;
+	}
+
+	/** @return array The numbers, with 'at': the time they were counted. */
+	private static function kept( string $name, int $ttl, callable $count ): array {
+		$kept = self::$changed ? false : get_transient( self::PREFIX . $name );
+		if ( is_array( $kept ) && isset( $kept['at'] ) && time() - (int) $kept['at'] < $ttl ) {
+			return $kept;
+		}
+
+		$fresh = $count() + [ 'at' => time() ];
+		if ( ! self::$changed ) {
+			set_transient( self::PREFIX . $name, $fresh, $ttl );
+		}
+
+		return $fresh;
+	}
+
+	/** Programme families, and this month's programme invoices. Camps and Online have their own screens. */
+	public static function families(): array {
+		return self::kept( 'families', self::TTL, static function (): array {
+			global $wpdb;
+
+			$status = [];
+			foreach ( (array) $wpdb->get_results( 'SELECT status, COUNT(*) AS n FROM ' . TR_DB::table_families() . ' WHERE ' . TR_Families::type_clause() . ' GROUP BY status' ) as $row ) {
+				$status[ $row->status ] = (int) $row->n;
+			}
+
+			$totals = [];
+			$unpaid = 0;
+			foreach ( (array) $wpdb->get_results( $wpdb->prepare(
+				'SELECT status, COUNT(*) AS n, COALESCE(SUM(amount), 0) AS total FROM ' . TR_DB::table_invoices() . ' WHERE period = %s AND ' . TR_Families::family_id_in_type( 'family_id' ) . ' GROUP BY status',
+				[ current_time( 'Y-m' ) ]
+			) ) as $row ) {
+				$totals[ $row->status ] = (float) $row->total;
+				$unpaid                += in_array( $row->status, [ 'pending', 'overdue' ], true ) ? (int) $row->n : 0;
+			}
+
+			return [ 'status' => $status, 'unpaid' => $unpaid ] + TR_Invoices::totals_from_status_map( $totals );
+		} );
+	}
+
+	/** All children, and the two packages with the most active children. */
+	public static function students(): array {
+		return self::kept( 'students', self::TTL, static function (): array {
+			global $wpdb;
+
+			$status = [];
+			foreach ( (array) $wpdb->get_results( 'SELECT status, COUNT(*) AS n FROM ' . TR_DB::table_students() . ' GROUP BY status' ) as $row ) {
+				$status[ $row->status ] = (int) $row->n;
+			}
+
+			$packages = [];
+			foreach ( (array) $wpdb->get_results( $wpdb->prepare(
+				'SELECT p.name, COUNT(*) AS children, COUNT(DISTINCT f.id) AS families FROM ' . TR_DB::table_students() . ' s'
+				. ' INNER JOIN ' . TR_DB::table_families() . ' f ON f.id = s.family_id INNER JOIN ' . TR_DB::table_programs() . ' p ON p.id = f.package_id'
+				. ' WHERE s.status = %s GROUP BY p.id, p.name ORDER BY children DESC, p.id ASC LIMIT 2',
+				[ 'active' ]
+			) ) as $row ) {
+				$packages[] = [ 'name' => (string) $row->name, 'children' => (int) $row->children, 'families' => (int) $row->families ];
+			}
+
+			return [ 'status' => $status, 'packages' => $packages ];
+		} );
+	}
+
+	/**
+	 * The average part of the lessons that is done, over the active children who
+	 * have their course in Tutor now. 'percent' is NULL when there is no such child.
+	 */
+	public static function progress(): array {
+		return self::kept( 'progress', self::PROGRESS_TTL, static function (): array {
+			global $wpdb;
+
+			$courses = [];
+			foreach ( TR_Online::tutor_available() ? (array) $wpdb->get_results( $wpdb->prepare(
+				'SELECT DISTINCT s.wp_user_id, p.tutor_course_id FROM ' . TR_DB::table_students() . ' s'
+				. ' INNER JOIN ' . TR_DB::table_families() . ' f ON f.id = s.family_id INNER JOIN ' . TR_DB::table_programs() . ' p ON p.id = f.package_id'
+				. " INNER JOIN {$wpdb->posts} e ON e.post_type = %s AND e.post_parent = p.tutor_course_id AND e.post_author = s.wp_user_id AND e.post_status = %s"
+				. ' WHERE s.status = %s AND s.wp_user_id > 0',
+				[ 'tutor_enrolled', 'completed', 'active' ]
+			) ) : [] as $row ) {
+				$courses[ (int) $row->tutor_course_id ][] = (int) $row->wp_user_id;
+			}
+
+			$parts = [];
+			foreach ( $courses as $course_id => $children ) {
+				foreach ( TR_Tutor_Progress::counts( $course_id, $children ) as $count ) {
+					$parts[] = $count['done'] / $count['total'];
+				}
+			}
+
+			return [ 'children' => count( $parts ), 'percent' => $parts ? (int) round( 100 * array_sum( $parts ) / count( $parts ) ) : null ];
+		} );
+	}
+}

@@ -76,6 +76,7 @@ class TR_Admin_Menu {
 			[],
 			TANGNEST_ROBOTICS_VERSION
 		);
+		wp_enqueue_script( 'tangnest-robotics-admin', TANGNEST_ROBOTICS_PLUGIN_URL . 'assets/js/admin.js', [], TANGNEST_ROBOTICS_VERSION, true );
 	}
 
 	/**
@@ -118,22 +119,39 @@ class TR_Admin_Menu {
 		$table->prepare_items();
 
 		?>
-		<div class="wrap tr-admin-wrap">
-			<h1 class="wp-heading-inline"><?php esc_html_e( 'Families', 'tangnest-robotics' ); ?></h1>
-			<a href="<?php echo esc_url( add_query_arg( [ 'page' => self::PAGE_FAMILIES, 'action' => 'add' ], admin_url( 'admin.php' ) ) ); ?>" class="page-title-action"><?php esc_html_e( 'Add New', 'tangnest-robotics' ); ?></a>
-			<hr class="wp-header-end">
-
+		<?php
+		$now = TR_Admin_Stats::families();
+		$n   = static fn( string $status ): int => $now['status'][ $status ] ?? 0;
+		/* translators: 1: active families, 2: inactive families */
+		$split = sprintf( __( 'Active: %1$d | Inactive: %2$d', 'tangnest-robotics' ), $n( 'active' ), $n( 'inactive' ) )
+			/* translators: %d: families that finished the programme */
+			. ( $n( 'completed' ) > 0 ? ' | ' . sprintf( __( 'Completed: %d', 'tangnest-robotics' ), $n( 'completed' ) ) : '' );
+		TR_Admin_Shell::open( [
+			'page'     => self::PAGE_FAMILIES,
+			'title'    => __( 'Families & Robotics Management', 'tangnest-robotics' ),
+			'subtitle' => __( 'Manage parents, enrolled students, packages, access links, and invoice status.', 'tangnest-robotics' ),
+			'search'   => __( 'Search by parent name or email…', 'tangnest-robotics' ),
+			'buttons'  => [ [ __( 'Add New Family', 'tangnest-robotics' ), add_query_arg( [ 'page' => self::PAGE_FAMILIES, 'action' => 'add' ], admin_url( 'admin.php' ) ), true ] ],
+			'tiles'    => [
+				[ 'blue', 'families', __( 'Total Families', 'tangnest-robotics' ), number_format_i18n( array_sum( $now['status'] ) ), $split, $now['at'] ],
+				[ 'turquoise', 'invoices', __( 'Total Invoiced', 'tangnest-robotics' ), number_format( $now['invoiced'] ) . ' RWF', __( 'This month', 'tangnest-robotics' ), $now['at'] ],
+				/* translators: %s: percentage */
+				[ 'green', 'paid', __( 'Collected', 'tangnest-robotics' ), number_format( $now['collected'] ) . ' RWF', sprintf( __( 'This month, %s%% paid', 'tangnest-robotics' ), number_format( $now['collection_rate'], 1 ) ), $now['at'] ],
+				/* translators: %d: number of invoices */
+				[ 'orange', 'clock', __( 'Outstanding', 'tangnest-robotics' ), number_format( $now['outstanding'] ) . ' RWF', sprintf( _n( 'This month, %d unpaid invoice', 'This month, %d unpaid invoices', $now['unpaid'], 'tangnest-robotics' ), $now['unpaid'] ), $now['at'] ],
+			],
+		] );
+		?>
 			<?php self::render_copy_link_box(); ?>
 
-			<form method="get">
+			<form method="get" id="<?php echo esc_attr( TR_Admin_Shell::FORM ); ?>" class="tr-list">
 				<input type="hidden" name="page" value="<?php echo esc_attr( self::PAGE_FAMILIES ); ?>">
 				<?php
 				$table->views();
-				$table->search_box( __( 'Search families', 'tangnest-robotics' ), 'tr-families' );
 				$table->display();
 				?>
 			</form>
-		</div>
+		<?php TR_Admin_Shell::close(); ?>
 		<?php
 	}
 
@@ -242,19 +260,43 @@ class TR_Admin_Menu {
 		$table = new TR_Students_Table();
 		$table->prepare_items();
 		?>
-		<div class="wrap tr-admin-wrap">
-			<h1 class="wp-heading-inline"><?php esc_html_e( 'Students', 'tangnest-robotics' ); ?></h1>
-			<a href="<?php echo esc_url( add_query_arg( [ 'page' => self::PAGE_STUDENTS, 'action' => 'add' ], admin_url( 'admin.php' ) ) ); ?>" class="page-title-action"><?php esc_html_e( 'Add New', 'tangnest-robotics' ); ?></a>
-			<hr class="wp-header-end">
-			<form method="get">
+		<?php
+		$now      = TR_Admin_Stats::students();
+		$progress = TR_Admin_Stats::progress();
+		$n        = static fn( string $status ): int => $now['status'][ $status ] ?? 0;
+		/* translators: 1: active students, 2: withdrawn students */
+		$split = sprintf( __( '%1$d Active | %2$d Withdrawn', 'tangnest-robotics' ), $n( 'active' ), $n( 'withdrawn' ) )
+			/* translators: %d: archived students */
+			. ( $n( 'archived' ) > 0 ? ' | ' . sprintf( __( '%d Archived', 'tangnest-robotics' ), $n( 'archived' ) ) : '' );
+		$tiles = [ [ 'blue', 'families', __( 'Total Students', 'tangnest-robotics' ), number_format_i18n( array_sum( $now['status'] ) ), $split, $now['at'] ] ];
+		foreach ( $now['packages'] as $i => $package ) {
+			/* translators: %d: number of families */
+			$tiles[] = [ [ 'turquoise', 'purple' ][ $i ], [ 'packages', 'online' ][ $i ], $package['name'], number_format_i18n( $package['children'] ), sprintf( _n( 'Active students, %d family', 'Active students, %d families', $package['families'], 'tangnest-robotics' ), $package['families'] ), $now['at'] ];
+		}
+		$tiles[] = [
+			'green', 'chart', __( 'Avg. Course Progress', 'tangnest-robotics' ), null === $progress['percent'] ? '—' : $progress['percent'] . '%',
+			/* translators: %d: number of children */
+			0 === $progress['children'] ? __( 'No child has a Tutor course yet', 'tangnest-robotics' ) : sprintf( _n( 'Based on %d child with a Tutor course', 'Based on %d children with a Tutor course', $progress['children'], 'tangnest-robotics' ), $progress['children'] ),
+			$progress['at'],
+		];
+		TR_Admin_Shell::open( [
+			'page'     => self::PAGE_STUDENTS,
+			'title'    => __( 'Students Directory', 'tangnest-robotics' ),
+			'subtitle' => __( 'Monitor individual student enrollment, progress through packages, and active status.', 'tangnest-robotics' ),
+			'search'   => __( 'Search by student or parent name…', 'tangnest-robotics' ),
+			'buttons'  => [ [ __( 'Add New Student', 'tangnest-robotics' ), add_query_arg( [ 'page' => self::PAGE_STUDENTS, 'action' => 'add' ], admin_url( 'admin.php' ) ), true ] ],
+			'tiles'    => $tiles,
+		] );
+		?>
+			<form method="get" id="<?php echo esc_attr( TR_Admin_Shell::FORM ); ?>" class="tr-list">
 				<input type="hidden" name="page" value="<?php echo esc_attr( self::PAGE_STUDENTS ); ?>">
 				<?php
+				TR_Admin_Shell::keep_order();
 				$table->views();
-				$table->search_box( __( 'Search students', 'tangnest-robotics' ), 'tr-students' );
 				$table->display();
 				?>
 			</form>
-		</div>
+		<?php TR_Admin_Shell::close(); ?>
 		<?php
 	}
 
@@ -324,23 +366,33 @@ class TR_Admin_Menu {
 				$period_label
 			)
 			: __( 'Invoices', 'tangnest-robotics' );
+
+		// v0.20.0: "Invoices" on a family's row.
+		$family    = TR_Invoices_Table::family_filter() > 0 ? TR_Families::get( TR_Invoices_Table::family_filter() ) : null;
+		$user      = null !== $family ? get_userdata( (int) $family->parent_user_id ) : null;
+		$of_family = $user ? $user->display_name : ( TR_Invoices_Table::family_filter() > 0 ? __( '(no user)', 'tangnest-robotics' ) : '' );
 		?>
-		<div class="wrap tr-admin-wrap">
-			<h1 class="wp-heading-inline"><?php echo esc_html( $heading ); ?></h1>
-			<hr class="wp-header-end">
+		<?php TR_Admin_Shell::open( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'title' => $heading, 'search' => __( 'Search by parent name', 'tangnest-robotics' ) ] ); ?>
+
+			<?php if ( '' !== $of_family ) : ?>
+				<p class="tr-admin__only"><?php /* translators: %s: parent name */ echo esc_html( sprintf( __( 'Only the invoices of %s, all periods.', 'tangnest-robotics' ), $of_family ) ); ?> <a href="<?php echo esc_url( admin_url( 'admin.php?page=' . self::PAGE_INVOICES ) ); ?>"><?php esc_html_e( 'Show all families', 'tangnest-robotics' ); ?></a></p>
+			<?php endif; ?>
 
 			<?php $table->render_summary_bar(); ?>
 			<?php $table->render_monthly_breakdown(); ?>
 
-			<form method="get">
+			<form method="get" id="<?php echo esc_attr( TR_Admin_Shell::FORM ); ?>" class="tr-list">
 				<input type="hidden" name="page" value="<?php echo esc_attr( self::PAGE_INVOICES ); ?>">
 				<?php
+				TR_Admin_Shell::keep_order();
+				if ( TR_Invoices_Table::family_filter() > 0 ) {
+					echo '<input type="hidden" name="family_id" value="' . esc_attr( (string) TR_Invoices_Table::family_filter() ) . '">';
+				}
 				$table->views();
-				$table->search_box( __( 'Search by parent name', 'tangnest-robotics' ), 'tr-invoices' );
 				$table->display();
 				?>
 			</form>
-		</div>
+		<?php TR_Admin_Shell::close(); ?>
 		<?php
 	}
 
@@ -664,6 +716,16 @@ class TR_Admin_Menu {
 		}
 	}
 
+	/** Active programme families that cannot be billed. For the notice and the bell. */
+	public static function families_without_package(): int {
+		global $wpdb;
+
+		return (int) $wpdb->get_var( $wpdb->prepare(
+			'SELECT COUNT(*) FROM ' . TR_DB::table_families() . ' WHERE status = %s AND package_id IS NULL AND ' . TR_Families::type_clause(),
+			[ 'active' ]
+		) );
+	}
+
 	/**
 	 * A family with no package can never be billed correctly and its Pay
 	 * button is hidden everywhere — this is the admin-facing counterpart
@@ -679,12 +741,7 @@ class TR_Admin_Menu {
 			return;
 		}
 
-		global $wpdb;
-		$families_table = TR_DB::table_families();
-		$count = (int) $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM {$families_table} WHERE status = %s AND package_id IS NULL AND " . TR_Families::type_clause(),
-			[ 'active' ]
-		) );
+		$count = self::families_without_package();
 
 		if ( $count <= 0 ) {
 			return;

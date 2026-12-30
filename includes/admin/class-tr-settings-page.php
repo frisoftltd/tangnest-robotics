@@ -337,8 +337,7 @@ class TR_Settings_Page {
 			delete_transient( self::error_key() );
 		}
 		?>
-		<div class="wrap tr-admin-wrap">
-			<h1><?php esc_html_e( 'Robotics Settings', 'tangnest-robotics' ); ?></h1>
+		<?php TR_Admin_Shell::open( [ 'page' => TR_Admin_Menu::PAGE_SETTINGS, 'title' => __( 'Robotics Settings', 'tangnest-robotics' ) ] ); ?>
 			<?php TR_Child_Passwords::render_settings_notice(); ?>
 
 			<?php if ( isset( $_GET['updated'] ) ) : ?>
@@ -726,7 +725,7 @@ class TR_Settings_Page {
 				<p><?php esc_html_e( 'Runs the same daily job that checks every active family\'s billing day and creates any invoices that are due today. Safe to run more than once — an invoice already created for the current period is never duplicated.', 'tangnest-robotics' ); ?></p>
 				<?php submit_button( __( 'Generate Invoices Now', 'tangnest-robotics' ), 'secondary' ); ?>
 			</form>
-		</div>
+		<?php TR_Admin_Shell::close(); ?>
 		<?php
 	}
 }

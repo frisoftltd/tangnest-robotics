@@ -114,7 +114,7 @@ class TR_Students {
 		[ $where_sql, $params ] = self::build_where( $args );
 		$sql = "SELECT COUNT(*) FROM " . self::table() . " WHERE {$where_sql}";
 
-		return (int) $wpdb->get_var( $wpdb->prepare( $sql, $params ) );
+		return (int) $wpdb->get_var( empty( $params ) ? $sql : $wpdb->prepare( $sql, $params ) );
 	}
 
 	/**

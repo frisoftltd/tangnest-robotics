@@ -50,6 +50,12 @@ class TR_Invoices_Table extends WP_List_Table {
 			return $this->resolved_period;
 		}
 
+		// v0.20.0: one family's invoices, of all periods unless one is chosen. The remembered period stays as it is.
+		if ( self::family_filter() > 0 ) {
+			$this->resolved_period = isset( $_GET['period'] ) ? sanitize_text_field( wp_unslash( $_GET['period'] ) ) : '';
+			return $this->resolved_period;
+		}
+
 		$user_id = get_current_user_id();
 
 		if ( isset( $_GET['period'] ) ) {
@@ -68,6 +74,11 @@ class TR_Invoices_Table extends WP_List_Table {
 		}
 
 		return $this->resolved_period;
+	}
+
+	/** "Invoices" on a family's row (v0.20.0). 0: every family. */
+	public static function family_filter(): int {
+		return isset( $_GET['family_id'] ) && is_scalar( $_GET['family_id'] ) ? absint( $_GET['family_id'] ) : 0;
 	}
 
 	/**
@@ -154,6 +165,10 @@ class TR_Invoices_Table extends WP_List_Table {
 	protected function get_views(): array {
 		$current  = isset( $_REQUEST['status'] ) ? sanitize_key( wp_unslash( $_REQUEST['status'] ) ) : '';
 		$base_url = admin_url( 'admin.php?page=' . TR_Admin_Menu::PAGE_INVOICES );
+		$family   = self::family_filter();
+		if ( $family > 0 ) {
+			$base_url = add_query_arg( 'family_id', $family, $base_url );
+		}
 
 		$labels = [
 			''        => __( 'All', 'tangnest-robotics' ),
@@ -284,6 +299,11 @@ class TR_Invoices_Table extends WP_List_Table {
 			$params[]       = $package;
 		}
 
+		if ( self::family_filter() > 0 ) {
+			$where[]  = 'i.family_id = %d';
+			$params[] = self::family_filter();
+		}
+
 		if ( '' !== $search ) {
 			$where[]  = 'u.display_name LIKE %s';
 			$params[] = '%' . $wpdb->esc_like( $search ) . '%';
@@ -292,7 +312,7 @@ class TR_Invoices_Table extends WP_List_Table {
 		$where_sql = implode( ' AND ', $where );
 		$from_sql  = self::from_sql();
 
-		$total = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) {$from_sql} WHERE {$where_sql}", $params ) );
+		$total = (int) $wpdb->get_var( empty( $params ) ? "SELECT COUNT(*) {$from_sql} WHERE {$where_sql}" : $wpdb->prepare( "SELECT COUNT(*) {$from_sql} WHERE {$where_sql}", $params ) );
 
 		$offset          = ( max( 1, $current_page ) - 1 ) * $per_page;
 		$select_params   = $params;
@@ -349,7 +369,7 @@ class TR_Invoices_Table extends WP_List_Table {
 		// that MySQL rejects outright. The query then silently returns no
 		// rows, which is why every summary figure was showing zero.
 		$sql  = 'SELECT i.status, COALESCE(SUM(i.amount), 0) AS total ' . self::from_sql() . " WHERE {$where_sql} GROUP BY i.status";
-		$rows = $wpdb->get_results( $wpdb->prepare( $sql, $params ) );
+		$rows = $wpdb->get_results( empty( $params ) ? $sql : $wpdb->prepare( $sql, $params ) );
 
 		$totals_by_status = [];
 		foreach ( $rows as $row ) {

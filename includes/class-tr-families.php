@@ -615,6 +615,14 @@ class TR_Families {
 		}
 	}
 
+	/** The month a family is in, and all its months (NULL: not known). @return array{0:int, 1:?int} */
+	public static function month_of( object $family ): array {
+		$total = self::total_months( (int) $family->id );
+		$month = (int) $family->months_paid + 1;
+
+		return [ null !== $total ? min( $month, max( $total, 1 ) ) : $month, $total ];
+	}
+
 	/**
 	 * Reads the family's own total_months() (v0.10.0 — per-family
 	 * duration) rather than the package's — every child on the family
@@ -630,10 +638,7 @@ class TR_Families {
 			return __( 'No package', 'tangnest-robotics' );
 		}
 
-		$months_total = self::total_months( (int) $family->id );
-		$current      = null !== $months_total
-			? min( (int) $family->months_paid + 1, max( $months_total, 1 ) )
-			: (int) $family->months_paid + 1;
+		[ $current, $months_total ] = self::month_of( $family );
 
 		if ( null === $months_total ) {
 			return sprintf(
@@ -724,7 +729,7 @@ class TR_Families {
 		[ $where_sql, $params ] = self::build_where( $args );
 		$sql = "SELECT COUNT(*) FROM " . self::table() . " WHERE {$where_sql}";
 
-		return (int) $wpdb->get_var( $wpdb->prepare( $sql, $params ) );
+		return (int) $wpdb->get_var( empty( $params ) ? $sql : $wpdb->prepare( $sql, $params ) );
 	}
 
 	private static function build_where( array $args ): array {

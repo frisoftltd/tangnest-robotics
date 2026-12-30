@@ -1,15 +1,18 @@
 <?php
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-if ( ! class_exists( 'WP_List_Table' ) ) {
-	require_once ABSPATH . 'wp-admin/includes/class-wp-list-table.php';
-}
-
 /**
  * Families list. Joins wp_users/wp_usermeta directly (with prepare()) since
  * TR_Families itself stays a thin wrapper over its own table only.
+ *
+ * v0.20.0: seven columns in the look of the design. What had a column of its
+ * own before is a small line in one of them, and every action is still there.
  */
-class TR_Families_Table extends WP_List_Table {
+class TR_Families_Table extends TR_Admin_Table {
+
+	/** For the families on this page, by family id. Read once for all rows. */
+	private array $children = [];
+	private array $invoices = [];
 
 	public function __construct() {
 		parent::__construct( [
@@ -21,29 +24,48 @@ class TR_Families_Table extends WP_List_Table {
 
 	public function get_columns(): array {
 		return [
-			'parent_name'      => __( 'Parent', 'tangnest-robotics' ),
-			'email'            => __( 'Email', 'tangnest-robotics' ),
-			'phone'            => __( 'Phone', 'tangnest-robotics' ),
-			'active_students'  => __( 'Active Students', 'tangnest-robotics' ),
-			'package'          => __( 'Package', 'tangnest-robotics' ),
-			'monthly_amount'   => __( 'Monthly Amount', 'tangnest-robotics' ),
-			'progress'         => __( 'Progress', 'tangnest-robotics' ),
-			'billing_day'      => __( 'Billing Day', 'tangnest-robotics' ),
-			'next_billing'     => __( 'Next Billing Date', 'tangnest-robotics' ),
-			'balance'          => __( 'Balance', 'tangnest-robotics' ),
-			'last_payment'     => __( 'Last Payment', 'tangnest-robotics' ),
-			'link_status'      => __( 'Access Link', 'tangnest-robotics' ),
-			'message_link'     => __( 'Message Link', 'tangnest-robotics' ),
-			'status'           => __( 'Status', 'tangnest-robotics' ),
+			'parent_name'     => __( 'Parent & Contact', 'tangnest-robotics' ),
+			'package'         => __( 'Package', 'tangnest-robotics' ),
+			'active_students' => __( 'Children', 'tangnest-robotics' ),
+			'monthly_amount'  => __( 'Amount', 'tangnest-robotics' ),
+			'invoice'         => __( 'Invoice Status', 'tangnest-robotics' ),
+			'link_status'     => __( 'Access Link & Messaging', 'tangnest-robotics' ),
+			'actions'         => __( 'Actions', 'tangnest-robotics' ),
 		];
 	}
 
 	protected function get_sortable_columns(): array {
 		return [
 			'monthly_amount' => [ 'monthly_amount', false ],
-			'billing_day'    => [ 'billing_day', false ],
-			'status'         => [ 'status', false ],
 		];
+	}
+
+	/** Billing day and status have no column of their own any more, so sorting by them is here. */
+	protected function extra_tablenav( $which ): void {
+		if ( 'top' !== $which ) {
+			return;
+		}
+
+		$by    = isset( $_REQUEST['orderby'] ) ? sanitize_key( wp_unslash( $_REQUEST['orderby'] ) ) : '';
+		$words = [
+			''               => __( 'Sort: as added', 'tangnest-robotics' ),
+			'monthly_amount' => __( 'Monthly amount', 'tangnest-robotics' ),
+			'billing_day'    => __( 'Billing day', 'tangnest-robotics' ),
+			'status'         => __( 'Status', 'tangnest-robotics' ),
+		];
+		$down  = isset( $_REQUEST['order'] ) && 'desc' === $_REQUEST['order'];
+		?>
+		<div class="alignleft actions">
+			<select name="orderby" aria-label="<?php esc_attr_e( 'Sort by', 'tangnest-robotics' ); ?>">
+				<?php foreach ( $words as $value => $label ) : ?><option value="<?php echo esc_attr( $value ); ?>" <?php selected( $by, $value ); ?>><?php echo esc_html( $label ); ?></option><?php endforeach; ?>
+			</select>
+			<select name="order" aria-label="<?php esc_attr_e( 'Order', 'tangnest-robotics' ); ?>">
+				<option value="asc"><?php esc_html_e( 'Lowest first', 'tangnest-robotics' ); ?></option>
+				<option value="desc" <?php selected( $down, true ); ?>><?php esc_html_e( 'Highest first', 'tangnest-robotics' ); ?></option>
+			</select>
+			<?php submit_button( __( 'Sort', 'tangnest-robotics' ), '', '', false ); ?>
+		</div>
+		<?php
 	}
 
 	protected function get_primary_column_name(): string {
@@ -111,7 +133,7 @@ class TR_Families_Table extends WP_List_Table {
 		$where_sql = implode( ' AND ', $where );
 
 		$count_sql = "SELECT COUNT(*) FROM {$families_table} f LEFT JOIN {$wpdb->users} u ON u.ID = f.parent_user_id WHERE {$where_sql}";
-		$total     = (int) $wpdb->get_var( $wpdb->prepare( $count_sql, $params ) );
+		$total     = (int) $wpdb->get_var( empty( $params ) ? $count_sql : $wpdb->prepare( $count_sql, $params ) );
 
 		$offset       = ( max( 1, $current_page ) - 1 ) * $per_page;
 		$select_params = $params;
@@ -128,6 +150,7 @@ class TR_Families_Table extends WP_List_Table {
 				LIMIT %d OFFSET %d";
 
 		$this->items = $wpdb->get_results( $wpdb->prepare( $sql, $select_params ) );
+		$this->read_rows_together();
 
 		$this->_column_headers = [ $this->get_columns(), [], $this->get_sortable_columns() ];
 		$this->set_pagination_args( [
@@ -137,40 +160,81 @@ class TR_Families_Table extends WP_List_Table {
 		] );
 	}
 
-	public function column_default( $item, $column_name ) {
-		switch ( $column_name ) {
-			case 'email':
-				return esc_html( $item->user_email ?? '' );
-			case 'phone':
-				return esc_html( $item->phone ?? '' );
-			case 'active_students':
-				return esc_html( (string) $item->active_students );
-			case 'package':
-				if ( empty( $item->package_id ) ) {
-					return '<span class="tr-warning-flag">' . esc_html__( '⚠ No package', 'tangnest-robotics' ) . '</span>';
-				}
-				$package = TR_Programs::get( (int) $item->package_id );
-				return esc_html( $package->name ?? __( '(deleted)', 'tangnest-robotics' ) );
-			case 'monthly_amount':
-				return $this->format_monthly_amount( $item );
-			case 'progress':
-				return esc_html( TR_Families::progress_label( $item ) );
-			case 'billing_day':
-				return (int) $item->billing_day > 0 ? esc_html( (string) (int) $item->billing_day ) : esc_html__( 'Not set', 'tangnest-robotics' );
-			case 'next_billing':
-				$next = TR_Families::next_billing_date( (int) $item->id );
-				return $next ? esc_html( $next ) : '&#8212;';
-			case 'balance':
-				$balance = TR_Invoices::family_balance( (int) $item->id );
-				return esc_html( number_format( $balance, 2 ) ) . ' RWF';
-			case 'last_payment':
-				$last = TR_Invoices::last_payment_for_family( (int) $item->id );
-				return $last && $last->paid_at ? esc_html( substr( $last->paid_at, 0, 10 ) ) : esc_html__( 'Never', 'tangnest-robotics' );
-			case 'status':
-				return esc_html( ucfirst( $item->status ) );
-			default:
-				return '';
+	/** The children and the invoices of the families on this page: two statements instead of three for every row. */
+	private function read_rows_together(): void {
+		global $wpdb;
+
+		$this->children = $this->invoices = [];
+		$ids            = array_map( static fn( $item ) => (int) $item->id, (array) $this->items );
+		if ( empty( $ids ) ) {
+			return;
 		}
+
+		update_meta_cache( 'user', array_map( static fn( $item ) => (int) $item->parent_user_id, $this->items ) );
+		$in = implode( ', ', $ids ); // Whole numbers.
+		foreach ( (array) $wpdb->get_results( 'SELECT * FROM ' . TR_DB::table_students() . " WHERE status = 'active' AND family_id IN ({$in}) ORDER BY id ASC" ) as $child ) {
+			$this->children[ (int) $child->family_id ][] = $child;
+		}
+		foreach ( (array) $wpdb->get_results( 'SELECT * FROM ' . TR_DB::table_invoices() . " WHERE status IN ('pending', 'overdue', 'paid') AND family_id IN ({$in}) ORDER BY due_date ASC" ) as $invoice ) {
+			$this->invoices[ (int) $invoice->family_id ][] = $invoice;
+		}
+	}
+
+	public function column_default( $item, $column_name ) {
+		return 'active_students' === $column_name ? esc_html( (string) $item->active_students ) : '';
+	}
+
+	/** The package, how far the family is, and the family's status when it is not simply active. */
+	public function column_package( $item ): string {
+		$package = empty( $item->package_id ) ? null : TR_Programs::get( (int) $item->package_id );
+		$words   = empty( $item->package_id ) ? '' : TR_Families::progress_label( $item );
+		if ( 'active' === $item->status ) {
+			$words = ltrim( $words . ' · ' . __( 'Active', 'tangnest-robotics' ), ' ·' );
+		}
+
+		return ( empty( $item->package_id )
+				? '<span class="tr-warning-flag">' . esc_html__( '⚠ No package', 'tangnest-robotics' ) . '</span>'
+				: '<span class="tr-strong">' . esc_html( $package->name ?? __( '(deleted)', 'tangnest-robotics' ) ) . '</span>' )
+			. ( '' !== $words ? self::line( $words ) : '' )
+			. ( 'active' !== $item->status ? self::pill( ucfirst( $item->status ), 'off' ) : '' );
+	}
+
+	/** The family's unpaid invoices, the one that was due first in front. */
+	private function unpaid( object $item ): array {
+		return array_values( array_filter( $this->invoices[ (int) $item->id ] ?? [], static fn( $invoice ) => 'paid' !== $invoice->status ) );
+	}
+
+	/** Overdue when any invoice is, else Pending when any is unpaid, else Paid. Below it what the old columns said. */
+	public function column_invoice( $item ): string {
+		$unpaid = $this->unpaid( $item );
+		$states = array_map( [ 'TR_Invoices', 'effective_status' ], $unpaid );
+		$paid   = array_filter( array_map( static fn( $invoice ) => 'paid' === $invoice->status ? substr( (string) $invoice->paid_at, 0, 10 ) : '', $this->invoices[ (int) $item->id ] ?? [] ) );
+		$day    = (int) $item->billing_day;
+		$next   = TR_Families::next_billing_date( (int) $item->id );
+
+		if ( in_array( 'overdue', $states, true ) ) {
+			$out = self::pill( __( 'Overdue', 'tangnest-robotics' ), 'bad' );
+		} elseif ( ! empty( $unpaid ) ) {
+			$out = self::pill( __( 'Pending', 'tangnest-robotics' ), 'wait' );
+		} elseif ( ! empty( $this->invoices[ (int) $item->id ] ) ) {
+			$out = self::pill( __( 'Paid', 'tangnest-robotics' ), 'good' );
+		} else {
+			$out = self::pill( __( 'No invoice', 'tangnest-robotics' ), 'off' );
+		}
+
+		return $out
+			/* translators: %s: amount */
+			. self::line( sprintf( __( 'Balance: %s', 'tangnest-robotics' ), self::money( array_sum( array_map( static fn( $invoice ) => (float) $invoice->amount, $unpaid ) ) ) ), $unpaid ? 'tr-line--due' : '' )
+			/* translators: %s: date, or "Never" */
+			. self::line( sprintf( __( 'Last payment: %s', 'tangnest-robotics' ), $paid ? max( $paid ) : __( 'Never', 'tangnest-robotics' ) ) )
+			. self::line( $day > 0
+				/* translators: 1: date, 2: day of the month */
+				? sprintf( __( 'Next billing: %1$s (day %2$d)', 'tangnest-robotics' ), $next ?: '—', $day )
+				: __( 'Billing day: Not set', 'tangnest-robotics' ) );
+	}
+
+	public function column_monthly_amount( $item ): string {
+		return $this->format_monthly_amount( $item );
 	}
 
 	/**
@@ -180,7 +244,7 @@ class TR_Families_Table extends WP_List_Table {
 	 * family would actually be billed next.
 	 */
 	private function format_monthly_amount( object $item ): string {
-		$amount = esc_html( $item->monthly_amount ) . ' RWF';
+		$amount = '<span class="tr-nowrap">' . esc_html( self::money( (float) $item->monthly_amount ) ) . '</span>';
 
 		if ( null === $item->negotiated_amount ) {
 			return $amount;
@@ -193,27 +257,84 @@ class TR_Families_Table extends WP_List_Table {
 		return $amount . ' <span class="tr-badge tr-badge--negotiated">' . esc_html__( 'Negotiated', 'tangnest-robotics' ) . '</span>';
 	}
 
+	private static function edit_url( object $item ): string {
+		return add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'action' => 'edit', 'id' => $item->id ], admin_url( 'admin.php' ) );
+	}
+
+	private static function parent_name( object $item ): string {
+		return (string) ( $item->display_name ?? __( '(no user)', 'tangnest-robotics' ) );
+	}
+
 	public function column_parent_name( $item ): string {
-		$edit_url = add_query_arg(
-			[ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'action' => 'edit', 'id' => $item->id ],
-			admin_url( 'admin.php' )
+		$name     = self::parent_name( $item );
+		$children = $this->children[ (int) $item->id ] ?? [];
+		$faces    = '';
+		foreach ( array_slice( $children, 0, 3 ) as $child ) {
+			$faces .= self::child_face( (int) $child->id, $child->first_name, 'tr-face--small' );
+		}
+		$names = array_map( static fn( $child ) => $child->first_name, $children );
+		$last  = array_pop( $names );
+
+		return '<div class="tr-person">' . self::parent_face( (int) $item->parent_user_id, $name )
+			. '<div><a class="tr-strong" href="' . esc_url( self::edit_url( $item ) ) . '">' . esc_html( $name ) . '</a>'
+			. self::line( (string) ( $item->user_email ?? '' ) )
+			. ( '' !== (string) ( $item->phone ?? '' ) ? self::line( $item->phone ) : '' )
+			. ( $children ? '<span class="tr-kids">' . $faces . '<span>' . esc_html( $names ? implode( ', ', $names ) . ' & ' . $last : $last ) . '</span></span>' : '' )
+			. '</div></div>';
+	}
+
+	/** Copy and send, the state of both links, and whether the parent has a password. Regenerate and Revoke are under "More...". */
+	public function column_link_status( $item ): string {
+		$link = TR_Admin_Menu::family_link_actions( $item );
+		$send = TR_Admin_Menu::family_send_actions( $item );
+		$due  = $this->unpaid( $item )[0] ?? null;
+		$out  = self::action( 'copy_link', $link['copy_link'], 'copy' )
+			. self::action( 'send_link_whatsapp', $send['send_link_whatsapp'], 'chat', __( 'Send |WhatsApp', 'tangnest-robotics' ) )
+			. self::action( 'send_link_email', $send['send_link_email'], 'mail', __( 'Send |Email', 'tangnest-robotics' ) );
+		if ( null !== $due ) {
+			$out .= self::action(
+				'send_reminder_email',
+				self::reminder_link( $due, 'send_reminder_email', __( 'Send reminder (Email)', 'tangnest-robotics' ) ),
+				'mail',
+				'overdue' === TR_Invoices::effective_status( $due ) ? __( 'Send |Overdue Notice', 'tangnest-robotics' ) : __( 'Send |Reminder', 'tangnest-robotics' )
+			);
+		}
+
+		return '<div class="tr-row-actions">' . $out . '</div>'
+			/* translators: 1: state of the access link, 2: state of the link in automatic messages */
+			. self::line( sprintf( __( 'Link: %1$s · in messages: %2$s', 'tangnest-robotics' ), TR_Access_Tokens::status_label( $item ), TR_Message_Tokens::status_label( $item ) ) )
+			. self::line( TR_Profile::password_label( $item ) );
+	}
+
+	/** The payment reminder of the Invoices screen, which comes back here. */
+	private static function reminder_link( object $invoice, string $action, string $words ): string {
+		$url = wp_nonce_url(
+			add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'tr_row_action' => $action, 'id' => (int) $invoice->id, 'tr_return' => 'families' ], admin_url( 'admin.php' ) ),
+			'tr_invoice_row_action_' . (int) $invoice->id
 		);
 
-		$name = $item->display_name ?? __( '(no user)', 'tangnest-robotics' );
+		return '<a href="' . esc_url( $url ) . '"' . ( 'send_reminder_whatsapp' === $action ? ' target="_blank" rel="noopener"' : '' ) . '>' . esc_html( $words ) . '</a>';
+	}
 
-		$actions = [
-			'edit' => sprintf( '<a href="%s">%s</a>', esc_url( $edit_url ), esc_html__( 'Edit', 'tangnest-robotics' ) ),
+	public function column_actions( $item ): string {
+		$name = self::parent_name( $item );
+		$link = TR_Admin_Menu::family_link_actions( $item );
+		$send = TR_Admin_Menu::family_send_actions( $item );
+		$due  = $this->unpaid( $item )[0] ?? null;
+
+		$more = [
+			'create_invoice' => sprintf(
+				'<a href="%s">%s</a>',
+				esc_url( add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'action' => 'create_invoice', 'id' => $item->id ], admin_url( 'admin.php' ) ) ),
+				esc_html__( 'Create invoice', 'tangnest-robotics' )
+			),
+			'resend_welcome' => $send['resend_welcome'],
 		];
-
-		$actions += TR_Admin_Menu::family_send_actions( $item );
-
-		$actions['create_invoice'] = sprintf(
-			'<a href="%s">%s</a>',
-			esc_url( add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'action' => 'create_invoice', 'id' => $item->id ], admin_url( 'admin.php' ) ) ),
-			esc_html__( 'Create invoice', 'tangnest-robotics' )
-		);
-
-		$actions['delete'] = sprintf(
+		if ( null !== $due ) {
+			$more['send_reminder_whatsapp'] = self::reminder_link( $due, 'send_reminder_whatsapp', __( 'Send reminder (WhatsApp)', 'tangnest-robotics' ) );
+		}
+		$more          += array_diff_key( $link, [ 'copy_link' => 1 ] ); // Regenerate, Revoke.
+		$more['delete'] = sprintf(
 			'<a href="%s" onclick="return confirm(\'%s\');">%s</a>',
 			esc_url( TR_Admin_Menu::family_row_action_url( (int) $item->id, 'delete' ) ),
 			esc_js( sprintf(
@@ -224,42 +345,10 @@ class TR_Families_Table extends WP_List_Table {
 			esc_html__( 'Delete', 'tangnest-robotics' )
 		);
 
-		return sprintf( '<a href="%s"><strong>%s</strong></a>%s', esc_url( $edit_url ), esc_html( $name ), $this->render_actions_html( $actions ) );
-	}
-
-	/**
-	 * Copy link / Regenerate / Revoke live here, next to the status text
-	 * they act on, instead of crowding the Parent column with eight links.
-	 */
-	public function column_link_status( $item ): string {
-		return esc_html( TR_Access_Tokens::status_label( $item ) ) . '<br><span class="tr-invoice-meta">' . esc_html( TR_Profile::password_label( $item ) ) . '</span>' . '<div class="tr-access-link-actions">' . $this->render_actions_html( TR_Admin_Menu::family_link_actions( $item ) ) . '</div>';
-	}
-
-	/**
-	 * The message-token slot (spec v0.7.0) has no admin actions of its
-	 * own — it mints itself automatically on the first automatic send and
-	 * is then reused by every later one for as long as it stays valid
-	 * (v0.8.4: see TR_Message_Tokens::get_or_generate()), and Revoke above
-	 * already clears both slots at once. Just the status, so an admin can
-	 * tell at a glance which of the two a parent is stuck on.
-	 */
-	public function column_message_link( $item ): string {
-		return esc_html( TR_Message_Tokens::status_label( $item ) );
-	}
-
-	/**
-	 * Builds row-actions markup by hand instead of WP core's row_actions()
-	 * helper — see the identical method in TR_Invoices_Table for why (that
-	 * helper always joins with a literal " | ", with no clean way to strip
-	 * it via CSS without also hiding the links).
-	 */
-	private function render_actions_html( array $actions ): string {
-		$items = '';
-		foreach ( $actions as $key => $html ) {
-			$items .= '<span class="tr-row-action tr-row-action--' . esc_attr( $key ) . '">' . $html . '</span>';
-		}
-
-		return '<div class="row-actions tr-row-actions">' . $items . '</div>';
+		return '<div class="tr-row-actions">'
+			. self::action( 'edit', sprintf( '<a href="%s">%s</a>', esc_url( self::edit_url( $item ) ), esc_html__( 'Edit', 'tangnest-robotics' ) ), 'edit' )
+			. self::action( 'invoices', sprintf( '<a href="%s">%s</a>', esc_url( add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'family_id' => $item->id ], admin_url( 'admin.php' ) ) ), esc_html__( 'Invoices', 'tangnest-robotics' ) ), 'invoices' )
+			. self::more( $more, $name ) . '</div>';
 	}
 
 	public function no_items(): void {

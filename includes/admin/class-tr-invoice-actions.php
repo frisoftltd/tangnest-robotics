@@ -272,8 +272,7 @@ class TR_Invoice_Actions {
 			delete_transient( self::error_key() );
 		}
 		?>
-		<div class="wrap tr-admin-wrap">
-			<h1><?php esc_html_e( 'Create Invoice', 'tangnest-robotics' ); ?></h1>
+		<?php TR_Admin_Shell::open( [ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'title' => __( 'Create Invoice', 'tangnest-robotics' ), 'here' => __( 'Create Invoice', 'tangnest-robotics' ) ] ); ?>
 
 			<?php if ( ! empty( $errors ) ) : ?>
 				<div class="notice notice-error"><ul><?php foreach ( $errors as $error ) : ?><li><?php echo esc_html( $error ); ?></li><?php endforeach; ?></ul></div>
@@ -345,7 +344,7 @@ class TR_Invoice_Actions {
 				} );
 			})();
 			</script>
-		</div>
+		<?php TR_Admin_Shell::close(); ?>
 		<?php
 	}
 
@@ -761,7 +760,7 @@ class TR_Invoice_Actions {
 	 * redirect.
 	 */
 	private static function redirect_with_notice( string $notice ): void {
-		$pages  = [ 'camps' => TR_Camps::PAGE, 'online' => TR_Admin_Menu::PAGE_ONLINE ];
+		$pages  = [ 'camps' => TR_Camps::PAGE, 'online' => TR_Admin_Menu::PAGE_ONLINE, 'families' => TR_Admin_Menu::PAGE_FAMILIES ];
 		$return = isset( $_REQUEST['tr_return'] ) && is_string( $_REQUEST['tr_return'] ) ? $_REQUEST['tr_return'] : '';
 
 		wp_safe_redirect( add_query_arg( [
@@ -789,8 +788,7 @@ class TR_Invoice_Actions {
 		$family = TR_Families::get( (int) $invoice->family_id );
 		$user   = $family ? get_userdata( (int) $family->parent_user_id ) : null;
 		?>
-		<div class="wrap tr-admin-wrap">
-			<h1><?php esc_html_e( 'Record Payment', 'tangnest-robotics' ); ?></h1>
+		<?php TR_Admin_Shell::open( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'title' => __( 'Record Payment', 'tangnest-robotics' ), 'here' => __( 'Record Payment', 'tangnest-robotics' ) ] ); ?>
 
 			<?php if ( ! empty( $errors ) ) : ?>
 				<div class="notice notice-error"><ul><?php foreach ( $errors as $error ) : ?><li><?php echo esc_html( $error ); ?></li><?php endforeach; ?></ul></div>
@@ -838,7 +836,7 @@ class TR_Invoice_Actions {
 				<?php submit_button( __( 'Record Payment', 'tangnest-robotics' ) ); ?>
 				<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . TR_Admin_Menu::PAGE_INVOICES ) ); ?>"><?php esc_html_e( 'Cancel', 'tangnest-robotics' ); ?></a>
 			</form>
-		</div>
+		<?php TR_Admin_Shell::close(); ?>
 		<?php
 	}
 
@@ -860,8 +858,7 @@ class TR_Invoice_Actions {
 		$family = TR_Families::get( (int) $invoice->family_id );
 		$user   = $family ? get_userdata( (int) $family->parent_user_id ) : null;
 		?>
-		<div class="wrap tr-admin-wrap">
-			<h1><?php esc_html_e( 'Waive Invoice', 'tangnest-robotics' ); ?></h1>
+		<?php TR_Admin_Shell::open( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'title' => __( 'Waive Invoice', 'tangnest-robotics' ), 'here' => __( 'Waive Invoice', 'tangnest-robotics' ) ] ); ?>
 
 			<?php if ( ! empty( $errors ) ) : ?>
 				<div class="notice notice-error"><ul><?php foreach ( $errors as $error ) : ?><li><?php echo esc_html( $error ); ?></li><?php endforeach; ?></ul></div>
@@ -892,7 +889,7 @@ class TR_Invoice_Actions {
 				<?php submit_button( __( 'Waive Invoice', 'tangnest-robotics' ) ); ?>
 				<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . TR_Admin_Menu::PAGE_INVOICES ) ); ?>"><?php esc_html_e( 'Cancel', 'tangnest-robotics' ); ?></a>
 			</form>
-		</div>
+		<?php TR_Admin_Shell::close(); ?>
 		<?php
 	}
 
@@ -918,8 +915,7 @@ class TR_Invoice_Actions {
 		$family = TR_Families::get( (int) $invoice->family_id );
 		$user   = $family ? get_userdata( (int) $family->parent_user_id ) : null;
 		?>
-		<div class="wrap tr-admin-wrap">
-			<h1><?php esc_html_e( 'Edit Invoice Amount', 'tangnest-robotics' ); ?></h1>
+		<?php TR_Admin_Shell::open( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'title' => __( 'Edit Invoice Amount', 'tangnest-robotics' ), 'here' => __( 'Edit Invoice Amount', 'tangnest-robotics' ) ] ); ?>
 
 			<?php if ( ! empty( $errors ) ) : ?>
 				<div class="notice notice-error"><ul><?php foreach ( $errors as $error ) : ?><li><?php echo esc_html( $error ); ?></li><?php endforeach; ?></ul></div>
@@ -954,7 +950,7 @@ class TR_Invoice_Actions {
 				<?php submit_button( __( 'Save New Amount', 'tangnest-robotics' ) ); ?>
 				<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . TR_Admin_Menu::PAGE_INVOICES ) ); ?>"><?php esc_html_e( 'Cancel', 'tangnest-robotics' ); ?></a>
 			</form>
-		</div>
+		<?php TR_Admin_Shell::close(); ?>
 		<?php
 	}
 }

@@ -17,7 +17,7 @@ define( 'TANGNEST_ROBOTICS_VERSION', '0.15.0' ); define( 'TANGNEST_ROBOTICS_DB_V
 // ------------------------------------------------------------ WP stand-ins
 class DieCalled extends Exception {}
 class WP_Error { private string $m; private string $c; public function __construct( $c = '', $m = '' ) { $this->m = $m; $this->c = $c; } public function get_error_code() { return $this->c; } public function get_error_message() { return $this->m; } }
-class WP_User { public $ID = 0; public $user_email = ''; public $user_login = ''; public $display_name = ''; public $first_name = ''; public $last_name = ''; public $user_pass = ''; public $role = 'subscriber'; }
+class WP_User { public $ID = 0; public $user_email = ''; public $user_login = ''; public $display_name = ''; public $first_name = ''; public $last_name = ''; public $user_pass = ''; public $role = 'subscriber'; public $roles = []; }
 
 defined( 'WEEK_IN_SECONDS' ) || define( 'WEEK_IN_SECONDS', 604800 );
 function current_time( $t ) { return [ 'mysql' => '2026-12-11 09:00:00', 'Y-m-d' => '2026-12-11', 'Y-m' => '2026-12' ][ $t ] ?? time(); }
@@ -107,7 +107,7 @@ class TR_Parent_Dashboard {
 	const SHORT_TOKEN_PATTERN = '[A-Za-z0-9_-]{22}'; public static function short_link_base() { return 'p'; } public static function is_link_previewer_request() { return ! empty( $GLOBALS['PREVIEW'] ); }
 }
 class TR_IremboPay_Settings { public static function is_enabled() { return true; } public static function parents_can_pay() { return true; } public static function test_label_html() { return $GLOBALS['TEST_LABEL'] ?? ''; } public static function show_test_label() { return '' !== ( $GLOBALS['TEST_LABEL'] ?? '' ); } public static function is_test_mode() { return false; } public static function is_live_paused() { return false; } }
-class TR_Payment {
+class TR_Payment { public static function hold_messages(): array { return $GLOBALS['HELD'] ?? []; }
 	public static function can_check( $i ) { return false; } public static function is_payable( $i ) { return in_array( $i->status, [ 'pending', 'overdue' ], true ); } public static function parents_can_pay( $i ) { return self::is_payable( $i ); }
 	public static function payment_page_url( int $id ) { return 'http://example.test/dashboard/?tr_pay=' . $id; } public static function clear_hold( $i ) {}
 }

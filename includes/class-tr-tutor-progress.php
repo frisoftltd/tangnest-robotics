@@ -54,4 +54,33 @@ class TR_Tutor_Progress {
 
 		return empty( $lessons ) ? null : [ 'done' => count( array_filter( array_column( $lessons, 'done' ) ) ), 'total' => count( $lessons ), 'lessons' => $lessons ];
 	}
+
+	/**
+	 * Done and total for many children of one course (v0.20.0). The same lessons
+	 * and the same Tutor question as lessons(), but the course is read once and
+	 * the children's marks are fetched together.
+	 *
+	 * @param int[] $children WordPress user ids.
+	 * @return array<int, array{done:int, total:int}> By user id. Empty when it cannot be known.
+	 */
+	public static function counts( int $course_id, array $children ): array {
+		$first = empty( $children ) ? null : self::lessons( $course_id, (int) reset( $children ) );
+		if ( null === $first ) {
+			return [];
+		}
+
+		$out = [];
+		foreach ( array_chunk( $children, 200 ) as $some ) {
+			update_meta_cache( 'user', $some );
+			foreach ( $some as $child_id ) {
+				$done = 0;
+				foreach ( array_keys( $first['lessons'] ) as $lesson_id ) {
+					$done += tutor_utils()->is_completed_lesson( $lesson_id, (int) $child_id ) ? 1 : 0;
+				}
+				$out[ (int) $child_id ] = [ 'done' => $done, 'total' => $first['total'] ];
+			}
+		}
+
+		return $out;
+	}
 }

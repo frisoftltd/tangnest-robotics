@@ -128,9 +128,7 @@ class TR_Online_Page {
 			'not_found'      => [ 'error', __( 'That online family could not be found.', 'tangnest-robotics' ) ],
 		];
 		?>
-		<div class="wrap tr-admin-wrap">
-			<h1 class="wp-heading-inline"><?php esc_html_e( 'Online', 'tangnest-robotics' ); ?></h1>
-			<hr class="wp-header-end">
+		<?php TR_Admin_Shell::open( [ 'page' => TR_Admin_Menu::PAGE_ONLINE, 'title' => __( 'Online', 'tangnest-robotics' ) ] ); ?>
 
 			<?php if ( isset( $notices[ $notice ] ) ) : ?>
 				<div class="notice notice-<?php echo esc_attr( $notices[ $notice ][0] ); ?> is-dismissible"><p><?php echo esc_html( $notices[ $notice ][1] ); ?></p></div>
@@ -198,7 +196,7 @@ class TR_Online_Page {
 
 			<?php TR_Invoice_Lines::render_upgrade_box(); ?>
 			<?php self::render_completed_list( TR_Online::completed_with_payment() ); ?>
-		</div>
+		<?php TR_Admin_Shell::close(); ?>
 		<?php
 	}
 

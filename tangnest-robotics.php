@@ -3,7 +3,7 @@
  * Plugin Name:       Tangnest Robotics — Class & Payment Manager
  * Plugin URI:        https://github.com/frisoftltd/tangnest-robotics
  * Description:       Manages robotics class enrollment, family billing, and IremboPay payments for Tangnest. Standalone — does not require WooCommerce or Tutor LMS.
- * Version:           0.19.1
+ * Version:           0.20.0
  * Author:            Fri Soft Ltd
  * Author URI:        https://frisoft.rw
  * License:           GPL-2.0-or-later
@@ -15,7 +15,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-define( 'TANGNEST_ROBOTICS_VERSION',     '0.19.1' );
+define( 'TANGNEST_ROBOTICS_VERSION',     '0.20.0' );
 define( 'TANGNEST_ROBOTICS_DB_VERSION',  '0.18.0' );
 define( 'TANGNEST_ROBOTICS_PLUGIN_FILE', __FILE__ );
 define( 'TANGNEST_ROBOTICS_PLUGIN_DIR',  plugin_dir_path( __FILE__ ) );
@@ -88,9 +88,12 @@ final class Tangnest_Robotics {
 		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-child-pictures.php';
 		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-parent-picture.php';
 		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/class-tr-course-gate.php';
+		require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/admin/class-tr-admin-stats.php'; // Every request: a payment notice changes the numbers too.
 
 		if ( is_admin() ) {
 			require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/admin/class-tr-admin-menu.php';
+			require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/admin/class-tr-admin-shell.php';
+			require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/admin/class-tr-admin-table.php';
 			require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/admin/class-tr-packages-page.php';
 			require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/admin/class-tr-families-table.php';
 			require_once TANGNEST_ROBOTICS_PLUGIN_DIR . 'includes/admin/class-tr-family-edit.php';
@@ -135,9 +138,11 @@ final class Tangnest_Robotics {
 		new TR_Child_Pictures();
 		new TR_Parent_Picture();
 		new TR_Course_Gate();
+		new TR_Admin_Stats();
 
 		if ( is_admin() ) {
 			new TR_Admin_Menu();
+			new TR_Admin_Shell();
 		}
 	}
 

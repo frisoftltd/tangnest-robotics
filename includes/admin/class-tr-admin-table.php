@@ -1,0 +1,110 @@
+<?php
+if ( ! defined( 'ABSPATH' ) ) { exit; }
+
+if ( ! class_exists( 'WP_List_Table' ) ) {
+	require_once ABSPATH . 'wp-admin/includes/class-wp-list-table.php';
+}
+
+/** What the lists in the new look share (v0.20.0): pictures, pills, button-style actions and page numbers. */
+abstract class TR_Admin_Table extends WP_List_Table {
+
+	protected function get_table_classes(): array {
+		return [ 'widefat', 'tr-table', 'tr-table--' . $this->_args['plural'] ];
+	}
+
+	/** Page numbers under the table only: "Showing 1–20 of 37". */
+	protected function pagination( $which ): void {
+		if ( 'bottom' !== $which || empty( $this->_pagination_args['total_items'] ) ) {
+			return;
+		}
+
+		$total = (int) $this->_pagination_args['total_items'];
+		$each  = (int) $this->_pagination_args['per_page'];
+		$now   = $this->get_pagenum();
+		$from  = min( $total, ( $now - 1 ) * $each + 1 );
+
+		echo '<p class="tr-table__count">' . esc_html( sprintf(
+			/* translators: 1: first row, 2: last row, 3: all rows */
+			__( 'Showing %1$s–%2$s of %3$s', 'tangnest-robotics' ),
+			number_format_i18n( $from ),
+			number_format_i18n( min( $total, $now * $each ) ),
+			number_format_i18n( $total )
+		) ) . '</p>';
+
+		// A page number must not bring an old message or a used link back.
+		$here = remove_query_arg( array_merge( wp_removable_query_args(), [ 'paged', 'tr_notice', 'tr_show_link' ] ) );
+		echo '<nav class="tr-table__pages" aria-label="' . esc_attr__( 'Pages', 'tangnest-robotics' ) . '">' . paginate_links( [
+			'base'      => str_replace( '%', '%%', esc_url_raw( $here ) ) . ( false === strpos( $here, '?' ) ? '?' : '&' ) . 'paged=%#%',
+			'format'    => '',
+			'total'     => (int) $this->_pagination_args['total_pages'],
+			'current'   => $now,
+			'mid_size'  => 1,
+			'prev_text' => '<span aria-hidden="true">&lsaquo;</span><span class="screen-reader-text">' . esc_html__( 'Previous page', 'tangnest-robotics' ) . '</span>',
+			'next_text' => '<span aria-hidden="true">&rsaquo;</span><span class="screen-reader-text">' . esc_html__( 'Next page', 'tangnest-robotics' ) . '</span>',
+		] ) . '</nav>'; // paginate_links() escapes the addresses.
+	}
+
+	/** @param string $kind good, wait, bad, trial or off. */
+	protected static function pill( string $words, string $kind ): string {
+		return '<span class="tr-pill tr-pill--' . esc_attr( $kind ) . '">' . esc_html( $words ) . '</span>';
+	}
+
+	/** A round picture, or the first letter. For the eye only: the name stands next to it. */
+	protected static function face( string $picture, string $name, string $class = '' ): string {
+		$class = trim( 'tr-face ' . $class );
+
+		return '' !== $picture
+			? '<img class="' . esc_attr( $class ) . '" src="' . esc_url( $picture ) . '" alt="" loading="lazy">'
+			: '<span class="' . esc_attr( $class ) . '" aria-hidden="true">' . esc_html( mb_strtoupper( mb_substr( trim( $name ), 0, 1 ) ) ) . '</span>';
+	}
+
+	protected static function child_face( int $student_id, string $name, string $class = '' ): string {
+		return self::face( TR_Child_Pictures::url( TR_Child_Pictures::chosen( $student_id ) ), $name, $class );
+	}
+
+	/** The picture the parent has in the parent app. No choice made: the letter, so that staff do not see one face in every row. */
+	protected static function parent_face( int $user_id, string $name ): string {
+		$chosen = '' === (string) get_user_meta( $user_id, TR_Parent_Picture::META, true ) ? '' : TR_Parent_Picture::chosen( $user_id );
+		$url    = TR_Parent_Picture::PORTRAIT === $chosen ? TR_Child_Pictures::image_url( 'parent-portrait', [ 'png', 'webp', 'jpg' ] ) : TR_Child_Pictures::url( (int) $chosen );
+
+		return self::face( $url, $name );
+	}
+
+	/**
+	 * A row action as a button. $link is the finished, escaped link, with its
+	 * nonce and its confirmation: they are never touched here. $short: fewer
+	 * words on the button; the whole words become its tooltip. What stands before
+	 * "|" in them is left out where there is little room.
+	 */
+	protected static function action( string $key, string $link, string $icon = '', string $short = '' ): string {
+		$icon  = '' !== $icon ? TR_Admin_Shell::icon( $icon ) : '';
+		$parts = explode( '|', $short, 2 );
+		$label = isset( $parts[1] ) ? '<span class="tr-roomy">' . esc_html( $parts[0] ) . '</span>' . esc_html( $parts[1] ) : esc_html( $short );
+		$link = preg_replace_callback( '#^<a (.*)>([^<>]*)</a>$#s', static function ( array $m ) use ( $icon, $short, $label ): string {
+			return '<a ' . ( '' !== $short ? 'title="' . $m[2] . '" ' : '' ) . $m[1] . '>' . $icon . ( '' !== $short ? $label : $m[2] ) . '</a>';
+		}, $link );
+
+		return '<span class="tr-row-action tr-row-action--' . esc_attr( $key ) . '">' . $link . '</span>';
+	}
+
+	/** "More...": opens without JavaScript and with the keyboard. @param array<string, string> $actions key => finished link. */
+	protected static function more( array $actions, string $name ): string {
+		$items = '';
+		foreach ( $actions as $key => $link ) {
+			$items .= self::action( $key, $link );
+		}
+
+		return '' === $items ? '' : '<details class="tr-more" name="tr-more"><summary>' . esc_html__( 'More…', 'tangnest-robotics' )
+			. '<span class="screen-reader-text"> ' . esc_html( $name ) . '</span></summary><div>' . $items . '</div></details>';
+	}
+
+	/** One small grey line. */
+	protected static function line( string $words, string $class = '' ): string {
+		return '<span class="' . esc_attr( trim( 'tr-line ' . $class ) ) . '">' . esc_html( $words ) . '</span>';
+	}
+
+	/** Whole amounts without decimals. */
+	protected static function money( float $amount ): string {
+		return number_format( $amount, floor( $amount ) === $amount ? 0 : 2 ) . ' RWF';
+	}
+}
