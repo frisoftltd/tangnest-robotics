@@ -423,19 +423,31 @@ The welcome email and access-link actions of Families, through the same code (`T
 
 ## Staff screens (v0.20.0)
 
-All Robotics screens stand in one frame: our menu, a bar with the search box, the title with its buttons, and on Families and Students four tiles with numbers. WordPress's own menu and bar stay. The "?" in the bar opens this section.
+All Robotics screens stand in one frame: our menu, a bar with the search box, the title with its buttons, and on Families, Students, Online and Camps four tiles with numbers. Our menu has our own seven screens only; Dashboard, Tutor LMS, Thinking Quest and Users are in the WordPress menu next to it. WordPress's own menu and bar stay. The "?" in the bar opens this section.
 
 - **Tiles on Families** count programme families only; camps and online families have their own screens. The money is that of the invoices whose period is this month, with the rule of the Invoices screen: waived and cancelled invoices do not count.
 - **Tiles on Students** count all children. "Avg. Course Progress" is the average part of the lessons done in Tutor, over the active children who have their course now.
+- **Tiles on Online** count all online invoices, whatever their month; **tiles on Camps** follow the chosen tab and camp, on all its pages. Waived and cancelled invoices do not count.
+- **Online and Camps** show 20 families a page. The search finds parents, emails, children and courses (camps). The tabs on Online: Enrolled = at least one child has the course; Waiting Payment = an unpaid invoice; Active Trials = a child with a running trial; Overdue = an unpaid invoice after its due date. A family can be in several tabs.
+- **Test mode**: the "Sandbox Test Mode" pill in the bar says the whole sentence when you point at it. The red bar stays on Settings and on screens without the pill. On the live site there is no pill: there the red bar is on every Robotics screen while test mode is on.
 - **How fresh**: every tile says "updated HH:MM". The numbers are kept for 5 minutes (progress: 15) and counted again at the next look after any change of a family, a child, an invoice or a package, also when a payment notice, the daily job or WP-CLI made it. A lesson done in Tutor shows after 15 minutes at the latest.
 - **Rows**: the buttons of every day stand in the row, the others under "More…", which opens without JavaScript and with the keyboard. "Invoices" on a family shows that family's invoices of all periods.
 - **The bell** counts payments that need a decision and active families without a package. No bell means nothing waits.
 - **"Collapse Menu"** is remembered for each staff member (user meta `tr_admin_menu_collapsed`).
 - On a phone every row is a card with the same buttons; the menu opens from the button at the top left.
 
-For developers: `TR_Admin_Shell::open()` and `close()` draw the frame, `TR_Admin_Stats` holds the numbers, `TR_Admin_Table` is the base of the lists in the new look. Camps, Online, Packages, Invoices and Settings have the frame but still their old tables and forms.
+For developers: `TR_Admin_Shell::open()` and `close()` draw the frame, `TR_Admin_Stats` holds the numbers, `TR_Admin_Table` is the base of the lists in the new look. Packages, Invoices and Settings have the frame but still their old tables and forms.
 
 ## Changelog
+
+### v0.20.1
+
+- Changed: Online and Camps have the new look: tiles, pictures, coloured statuses, button-style actions with "More…", cards on a phone, and pages of 20. Every action is still there, with the same confirmation.
+- New: a search box on Online and Camps; on Online also tabs, and filters by course and invoice status.
+- Changed: our menu has our own screens only. Dashboard, Tutor LMS, Thinking Quest and Users & Tools are in the WordPress menu next to it.
+- Changed: the red "TEST MODE is on" bar is gone where the top bar has the "Sandbox Test Mode" pill, which now has the whole sentence as its title. It stays on Settings, and on the live site.
+- Fixed: a page number under a list could show an old message again.
+- No database change.
 
 ### v0.20.0
 

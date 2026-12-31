@@ -155,7 +155,7 @@ class TR_Admin_Menu {
 		<?php
 	}
 
-	/** The link that "Copy link" or "Regenerate link" was pressed for, shown once. On Families and Online. */
+	/** The link that "Copy link" or "Regenerate link" was pressed for, shown once. On Families, Online and Camps. */
 	public static function render_copy_link_box(): void {
 		if ( ! isset( $_GET['tr_show_link'] ) ) {
 			return;
@@ -170,7 +170,7 @@ class TR_Admin_Menu {
 		}
 		delete_transient( $key );
 		?>
-		<div class="notice notice-warning">
+		<div class="notice notice-warning tr-link-box">
 			<p>
 				<strong>
 					<?php
@@ -668,6 +668,10 @@ class TR_Admin_Menu {
 	 * v0.14.3 — red, not dismissible, on every plugin screen: either test
 	 * mode is on, or live payments are paused because this looks like a copy
 	 * of the live site.
+	 *
+	 * v0.20.1: where the top bar has the "Sandbox Test Mode" pill, the test mode
+	 * bar would say it twice. It stays on Settings, where test mode is switched.
+	 * On the live site there is no pill, so there the bar stays everywhere.
 	 */
 	public function render_payment_mode_notice(): void {
 		if ( ! current_user_can( self::CAP ) ) {
@@ -680,10 +684,11 @@ class TR_Admin_Menu {
 		}
 
 		if ( TR_IremboPay_Settings::is_test_mode() ) {
+			if ( TR_IremboPay_Settings::show_test_label() && TR_Admin_Shell::has_screen( $screen->id ) && false === strpos( $screen->id, self::PAGE_SETTINGS ) ) {
+				return;
+			}
 			$title = __( 'TEST MODE is on.', 'tangnest-robotics' );
-			$text  = TR_IremboPay_Settings::is_production_site()
-				? __( 'Parents see no Pay button and cannot pay online. Switch test mode off to take real payments again.', 'tangnest-robotics' )
-				: __( 'This is not the live site, so only the IremboPay sandbox is used. No real money can be taken here.', 'tangnest-robotics' );
+			$text  = TR_IremboPay_Settings::test_mode_text();
 		} elseif ( TR_IremboPay_Settings::is_live_paused() && ! empty( TR_IremboPay_Settings::get()['enabled'] ) ) {
 			$title = __( 'Online payments are paused.', 'tangnest-robotics' );
 			$text  = __( 'This site has a different address from the one where live payments were set up, so it may be a copy. Parents cannot pay online until an administrator confirms the address.', 'tangnest-robotics' );

@@ -218,6 +218,21 @@ class TR_Invoices {
 		return [ implode( ' AND ', $where ), $params ];
 	}
 
+	/** All invoices of several families in one statement, in the order of get_by_family(). @return array<int, object[]> family id => invoices. */
+	public static function get_by_families( array $family_ids ): array {
+		global $wpdb;
+
+		$out = array_fill_keys( array_map( 'intval', $family_ids ), [] );
+		if ( ! empty( $out ) ) {
+			$in = implode( ', ', array_keys( $out ) ); // Whole numbers.
+			foreach ( (array) $wpdb->get_results( 'SELECT * FROM ' . self::table() . " WHERE family_id IN ({$in}) ORDER BY period DESC, id ASC" ) as $invoice ) {
+				$out[ (int) $invoice->family_id ][] = $invoice;
+			}
+		}
+
+		return $out;
+	}
+
 	public static function get_by_family( int $family_id, string $status = 'any' ): array {
 		global $wpdb;
 

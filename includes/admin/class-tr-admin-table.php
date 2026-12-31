@@ -32,7 +32,11 @@ abstract class TR_Admin_Table extends WP_List_Table {
 		) ) . '</p>';
 
 		// A page number must not bring an old message or a used link back.
-		$here = remove_query_arg( array_merge( wp_removable_query_args(), [ 'paged', 'tr_notice', 'tr_show_link' ] ) );
+		// WordPress puts everything of this address into each link, so it is taken out of the finished links too.
+		$used = array_merge( wp_removable_query_args(), [ 'tr_notice', 'tr_show_link', 'tr_online_notice', 'tr_online_msg' ] );
+		$tidy = static fn( $link ) => remove_query_arg( $used, $link );
+		$here = $tidy( remove_query_arg( 'paged' ) );
+		add_filter( 'paginate_links', $tidy );
 		echo '<nav class="tr-table__pages" aria-label="' . esc_attr__( 'Pages', 'tangnest-robotics' ) . '">' . paginate_links( [
 			'base'      => str_replace( '%', '%%', esc_url_raw( $here ) ) . ( false === strpos( $here, '?' ) ? '?' : '&' ) . 'paged=%#%',
 			'format'    => '',
@@ -42,6 +46,7 @@ abstract class TR_Admin_Table extends WP_List_Table {
 			'prev_text' => '<span aria-hidden="true">&lsaquo;</span><span class="screen-reader-text">' . esc_html__( 'Previous page', 'tangnest-robotics' ) . '</span>',
 			'next_text' => '<span aria-hidden="true">&rsaquo;</span><span class="screen-reader-text">' . esc_html__( 'Next page', 'tangnest-robotics' ) . '</span>',
 		] ) . '</nav>'; // paginate_links() escapes the addresses.
+		remove_filter( 'paginate_links', $tidy );
 	}
 
 	/** @param string $kind good, wait, bad, trial or off. */
@@ -68,6 +73,51 @@ abstract class TR_Admin_Table extends WP_List_Table {
 		$url    = TR_Parent_Picture::PORTRAIT === $chosen ? TR_Child_Pictures::image_url( 'parent-portrait', [ 'png', 'webp', 'jpg' ] ) : TR_Child_Pictures::url( (int) $chosen );
 
 		return self::face( $url, $name );
+	}
+
+	/**
+	 * The first cell of a family: the parent with picture, some small lines, and
+	 * the children with theirs. $address: of the form behind the name.
+	 */
+	protected static function parent_cell( object $item, string $address, array $lines, array $children ): string {
+		$name  = self::parent_name( $item );
+		$faces = '';
+		foreach ( array_slice( $children, 0, 3 ) as $child ) {
+			$faces .= self::child_face( (int) $child->id, $child->first_name, 'tr-face--small' );
+		}
+		$names = array_map( static fn( $child ) => $child->first_name, $children );
+		$last  = array_pop( $names );
+
+		return '<div class="tr-person">' . self::parent_face( (int) $item->parent_user_id, $name )
+			. '<div><a class="tr-strong" href="' . esc_url( $address ) . '">' . esc_html( $name ) . '</a>'
+			. implode( '', array_map( [ self::class, 'line' ], array_filter( array_map( 'strval', $lines ), 'strlen' ) ) )
+			. ( $children ? '<span class="tr-kids">' . $faces . '<span>' . esc_html( $names ? implode( ', ', $names ) . ' & ' . $last : $last ) . '</span></span>' : '' )
+			. '</div></div>';
+	}
+
+	protected static function parent_name( object $item ): string {
+		return (string) ( $item->display_name ?? __( '(no user)', 'tangnest-robotics' ) );
+	}
+
+	protected static function invoice_pill( object $invoice ): string {
+		$status = TR_Invoices::effective_status( $invoice );
+
+		return self::pill( ucfirst( $status ), [ 'paid' => 'good', 'pending' => 'wait', 'overdue' => 'bad' ][ $status ] ?? 'off' );
+	}
+
+	/** The packages above a list. */
+	protected static function package_filter( array $packages, int $chosen, string $all, string $label ): void {
+		?>
+		<select name="package_id" aria-label="<?php echo esc_attr( $label ); ?>">
+			<option value="0"><?php echo esc_html( $all ); ?></option>
+			<?php foreach ( $packages as $package ) : ?><option value="<?php echo esc_attr( $package->id ); ?>" <?php selected( $chosen, (int) $package->id ); ?>><?php echo esc_html( $package->name ); ?></option><?php endforeach; ?>
+		</select>
+		<?php
+	}
+
+	/** One value of the address, cleaned. */
+	protected static function asked( string $name ): string {
+		return isset( $_REQUEST[ $name ] ) && is_string( $_REQUEST[ $name ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ $name ] ) ) : '';
 	}
 
 	/**

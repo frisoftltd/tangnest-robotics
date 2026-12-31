@@ -40,7 +40,7 @@ class TR_Admin_Stats {
 	}
 
 	public static function forget(): void {
-		foreach ( [ 'families', 'students', 'progress' ] as $name ) {
+		foreach ( [ 'families', 'students', 'progress', 'online', 'camps' ] as $name ) {
 			delete_transient( self::PREFIX . $name );
 		}
 		self::$changed = false;
@@ -83,6 +83,43 @@ class TR_Admin_Stats {
 
 			return [ 'status' => $status, 'unpaid' => $unpaid ] + TR_Invoices::totals_from_status_map( $totals );
 		} );
+	}
+
+	/** The invoices of all online families, whatever their month. */
+	public static function online(): array {
+		return self::kept( 'online', self::TTL, static function (): array {
+			global $wpdb;
+
+			$totals = $count = [];
+			foreach ( (array) $wpdb->get_results( 'SELECT status, COUNT(*) AS n, COALESCE(SUM(amount), 0) AS total FROM ' . TR_DB::table_invoices() . ' WHERE ' . TR_Families::family_id_in_type( 'family_id', TR_Families::online_type() ) . ' GROUP BY status' ) as $row ) {
+				$totals[ $row->status ] = (float) $row->total;
+				$count[ $row->status ]  = (int) $row->n;
+			}
+
+			return [ 'paid' => $count['paid'] ?? 0, 'unpaid' => ( $count['pending'] ?? 0 ) + ( $count['overdue'] ?? 0 ) ] + TR_Invoices::totals_from_status_map( $totals );
+		} );
+	}
+
+	/** The camps of one tab of the Camps screen, or one of its camps ($package_id). */
+	public static function camps( string $view, int $package_id = 0 ): array {
+		$kept  = self::kept( 'camps', self::TTL, static fn(): array => [ 'views' => TR_Camps::numbers() ] );
+		$camps = $kept['views'][ $view ] ?? [];
+		if ( $package_id > 0 ) {
+			$camps = array_intersect_key( $camps, [ $package_id => 1 ] );
+		}
+
+		$out    = [ 'camps' => count( $camps ), 'families' => 0, 'children' => 0, 'unpaid' => 0, 'at' => $kept['at'] ];
+		$totals = [];
+		foreach ( $camps as $camp ) {
+			foreach ( [ 'families', 'children', 'unpaid' ] as $name ) {
+				$out[ $name ] += $camp[ $name ];
+			}
+			foreach ( $camp['total'] as $status => $total ) {
+				$totals[ $status ] = ( $totals[ $status ] ?? 0.0 ) + $total;
+			}
+		}
+
+		return $out + TR_Invoices::totals_from_status_map( $totals );
 	}
 
 	/** All children, and the two packages with the most active children. */

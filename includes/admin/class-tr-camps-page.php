@@ -4,7 +4,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 /**
  * Robotics → Camps (v0.12.0). Lists camp-type families only
  * (TR_Camps::get_rows() always names camp_type() explicitly), shows camp
- * revenue as its own four cards — kept apart from the programme's
+ * revenue as its own tiles — kept apart from the programme's
  * monthly collection figures on the Invoices screen — and hosts Move to
  * programme, the conversion the whole camp design exists for.
  *
@@ -78,14 +78,14 @@ class TR_Camps_Page {
 		exit;
 	}
 
-	private static function row_action_url( int $family_id, string $action ): string {
+	public static function row_action_url( int $family_id, string $action ): string {
 		return wp_nonce_url(
 			add_query_arg( [ 'page' => TR_Camps::PAGE, 'tr_row_action' => $action, 'id' => $family_id ], admin_url( 'admin.php' ) ),
 			'tr_camp_row_action_' . $family_id
 		);
 	}
 
-	private static function invoice_row_action_url( int $invoice_id, string $action ): string {
+	public static function invoice_row_action_url( int $invoice_id, string $action ): string {
 		return wp_nonce_url(
 			add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'tr_row_action' => $action, 'id' => $invoice_id, 'tr_return' => 'camps' ], admin_url( 'admin.php' ) ),
 			'tr_invoice_row_action_' . $invoice_id
@@ -113,157 +113,42 @@ class TR_Camps_Page {
 	// --------------------------------------------------------------------- list
 
 	private static function render_list(): void {
-		$view       = isset( $_GET['view'] ) && TR_Camps::VIEW_PAST === $_GET['view'] ? TR_Camps::VIEW_PAST : TR_Camps::VIEW_CURRENT;
-		$package_id = isset( $_GET['package_id'] ) ? absint( $_GET['package_id'] ) : 0;
+		$table = new TR_Camps_Table();
+		$table->prepare_items();
 
-		$rows    = TR_Camps::get_rows( [ 'view' => $view, 'package_id' => $package_id ] );
-		$totals  = TR_Camps::totals_for_rows( $rows );
-		$packages = TR_Camps::camp_packages();
-
-		$copy_link = null;
-		if ( isset( $_GET['tr_show_link'] ) ) {
-			$key       = 'tr_copy_link_' . get_current_user_id();
-			$copy_link = get_transient( $key );
-			if ( $copy_link ) {
-				delete_transient( $key );
-			}
-		}
-
-		$base_url    = add_query_arg( [ 'page' => TR_Camps::PAGE ], admin_url( 'admin.php' ) );
-		$current_url = $package_id > 0 ? add_query_arg( 'package_id', $package_id, $base_url ) : $base_url;
+		$past = TR_Camps::VIEW_PAST === $table->view();
+		$now  = TR_Admin_Stats::camps( $table->view(), $table->package_id() );
+		TR_Admin_Shell::open( [
+			'page'     => TR_Admin_Menu::PAGE_CAMPS,
+			'title'    => __( 'Camps & Registrations', 'tangnest-robotics' ),
+			'subtitle' => __( 'Manage camp families, their invoices and access links, and move them to the programme.', 'tangnest-robotics' ),
+			'search'   => __( 'Search parents, children, or camps…', 'tangnest-robotics' ),
+			'tiles'    => [
+				/* translators: %d: number of families */
+				[ 'blue', 'camps', $past ? __( 'Past Camps', 'tangnest-robotics' ) : __( 'Current Camps', 'tangnest-robotics' ), number_format_i18n( $now['camps'] ), sprintf( _n( '%d family', '%d families', $now['families'], 'tangnest-robotics' ), $now['families'] ), $now['at'] ],
+				[ 'turquoise', 'families', __( 'Children', 'tangnest-robotics' ), number_format_i18n( $now['children'] ), __( 'Active, on these camps', 'tangnest-robotics' ), $now['at'] ],
+				/* translators: %s: amount */
+				[ 'purple', 'invoices', __( 'Invoiced', 'tangnest-robotics' ), number_format( $now['invoiced'] ) . ' RWF', sprintf( __( 'Outstanding: %s', 'tangnest-robotics' ), number_format( $now['outstanding'] ) . ' RWF' ), $now['at'] ],
+				/* translators: %s: percentage */
+				[ 'green', 'paid', __( 'Collected', 'tangnest-robotics' ), number_format( $now['collected'] ) . ' RWF', sprintf( __( 'Paid rate: %s%%', 'tangnest-robotics' ), number_format( $now['collection_rate'], 1 ) ), $now['at'] ],
+			],
+		] );
+		TR_Admin_Menu::render_copy_link_box();
 		?>
-		<?php TR_Admin_Shell::open( [ 'page' => TR_Admin_Menu::PAGE_CAMPS, 'title' => __( 'Camps', 'tangnest-robotics' ) ] ); ?>
-
-			<?php if ( $copy_link ) : ?>
-				<div class="notice notice-warning">
-					<p><strong><?php esc_html_e( 'Here is the family\'s current access link.', 'tangnest-robotics' ); ?></strong></p>
-					<p>
-						<input type="text" readonly value="<?php echo esc_attr( $copy_link['url'] ); ?>" id="tr-copy-link-field" class="large-text" onclick="this.select();" style="max-width:480px;">
-						<button type="button" class="button" onclick="var f=document.getElementById('tr-copy-link-field'); f.select(); f.setSelectionRange(0,99999); document.execCommand('copy');"><?php esc_html_e( 'Copy', 'tangnest-robotics' ); ?></button>
-					</p>
-				</div>
-			<?php elseif ( isset( $_GET['tr_show_link'] ) ) : ?>
-				<div class="notice notice-error"><p><?php esc_html_e( 'Could not generate a link — check that a dashboard page is configured under Robotics → Settings.', 'tangnest-robotics' ); ?></p></div>
-			<?php endif; ?>
-
-			<p class="description">
-				<?php esc_html_e( 'Camp revenue is reported here, separately from the programme\'s monthly figures on the Invoices screen. The cards below cover the camps currently listed.', 'tangnest-robotics' ); ?>
-			</p>
-
-			<div class="tr-invoice-summary">
-				<div class="tr-invoice-summary__item">
-					<span class="tr-invoice-summary__label"><?php esc_html_e( 'Invoiced', 'tangnest-robotics' ); ?></span>
-					<span class="tr-invoice-summary__value"><?php echo esc_html( number_format( $totals['invoiced'], 0 ) ); ?> RWF</span>
-				</div>
-				<div class="tr-invoice-summary__item">
-					<span class="tr-invoice-summary__label"><?php esc_html_e( 'Collected', 'tangnest-robotics' ); ?></span>
-					<span class="tr-invoice-summary__value tr-invoice-summary__value--good"><?php echo esc_html( number_format( $totals['collected'], 0 ) ); ?> RWF</span>
-				</div>
-				<div class="tr-invoice-summary__item">
-					<span class="tr-invoice-summary__label"><?php esc_html_e( 'Outstanding', 'tangnest-robotics' ); ?></span>
-					<span class="tr-invoice-summary__value tr-invoice-summary__value--bad"><?php echo esc_html( number_format( $totals['outstanding'], 0 ) ); ?> RWF</span>
-				</div>
-				<div class="tr-invoice-summary__item">
-					<span class="tr-invoice-summary__label"><?php esc_html_e( 'Paid rate', 'tangnest-robotics' ); ?></span>
-					<span class="tr-invoice-summary__value"><?php echo esc_html( number_format( $totals['collection_rate'], 1 ) ); ?>%</span>
-				</div>
-			</div>
-
-			<ul class="subsubsub">
-				<li><a href="<?php echo esc_url( $current_url ); ?>" class="<?php echo TR_Camps::VIEW_CURRENT === $view ? 'current' : ''; ?>"><?php esc_html_e( 'Current &amp; upcoming', 'tangnest-robotics' ); ?></a> |</li>
-				<li><a href="<?php echo esc_url( add_query_arg( 'view', TR_Camps::VIEW_PAST, $current_url ) ); ?>" class="<?php echo TR_Camps::VIEW_PAST === $view ? 'current' : ''; ?>"><?php esc_html_e( 'Past camps', 'tangnest-robotics' ); ?></a></li>
-			</ul>
-
-			<form method="get" style="clear:both;margin:8px 0;">
+			<form method="get" id="<?php echo esc_attr( TR_Admin_Shell::FORM ); ?>" class="tr-list">
 				<input type="hidden" name="page" value="<?php echo esc_attr( TR_Camps::PAGE ); ?>">
-				<?php if ( TR_Camps::VIEW_PAST === $view ) : ?>
-					<input type="hidden" name="view" value="<?php echo esc_attr( TR_Camps::VIEW_PAST ); ?>">
-				<?php endif; ?>
-				<label class="screen-reader-text" for="tr-camp-filter"><?php esc_html_e( 'Filter by camp', 'tangnest-robotics' ); ?></label>
-				<select name="package_id" id="tr-camp-filter">
-					<option value="0"><?php esc_html_e( 'All camps', 'tangnest-robotics' ); ?></option>
-					<?php foreach ( $packages as $package ) : ?>
-						<option value="<?php echo esc_attr( $package->id ); ?>" <?php selected( $package_id, (int) $package->id ); ?>>
-							<?php echo esc_html( $package->name ); ?>
-						</option>
-					<?php endforeach; ?>
-				</select>
-				<?php submit_button( __( 'Filter', 'tangnest-robotics' ), '', 'filter_action', false ); ?>
+				<?php
+				$table->keep_view();
+				$table->views();
+				$table->display();
+				?>
 			</form>
 
-			<table class="wp-list-table widefat fixed striped">
-				<thead>
-					<tr>
-						<th><?php esc_html_e( 'Parent', 'tangnest-robotics' ); ?></th>
-						<th><?php esc_html_e( 'Email', 'tangnest-robotics' ); ?></th>
-						<th><?php esc_html_e( 'Phone', 'tangnest-robotics' ); ?></th>
-						<th><?php esc_html_e( 'Children', 'tangnest-robotics' ); ?></th>
-						<th><?php esc_html_e( 'Camp', 'tangnest-robotics' ); ?></th>
-						<th><?php esc_html_e( 'Amount', 'tangnest-robotics' ); ?></th>
-						<th><?php esc_html_e( 'Invoice', 'tangnest-robotics' ); ?></th>
-						<th><?php esc_html_e( 'Registered', 'tangnest-robotics' ); ?></th>
-					</tr>
-				</thead>
-				<tbody>
-					<?php if ( empty( $rows ) ) : ?>
-						<tr><td colspan="8"><?php echo esc_html( TR_Camps::VIEW_PAST === $view ? __( 'No past camps.', 'tangnest-robotics' ) : __( 'No camp registrations yet.', 'tangnest-robotics' ) ); ?></td></tr>
-					<?php else : ?>
-						<?php foreach ( $rows as $row ) : ?>
-							<?php self::render_row( $row ); ?>
-						<?php endforeach; ?>
-					<?php endif; ?>
-				</tbody>
-			</table>
-		<?php TR_Admin_Shell::close(); ?>
+			<p class="description">
+				<?php esc_html_e( 'Camp revenue is reported here, separately from the programme\'s monthly figures on the Invoices screen. The numbers at the top cover the chosen tab and camp, on all its pages.', 'tangnest-robotics' ); ?>
+			</p>
 		<?php
-	}
-
-	private static function render_row( object $row ): void {
-		$family_id = (int) $row->id;
-		$invoice   = $row->invoice;
-		$unpaid    = $invoice && in_array( TR_Invoices::effective_status( $invoice ), [ 'pending', 'overdue' ], true );
-
-		$edit_url = add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'action' => 'edit', 'id' => $family_id ], admin_url( 'admin.php' ) );
-		$move_url = add_query_arg( [ 'page' => TR_Camps::PAGE, 'action' => 'move', 'id' => $family_id ], admin_url( 'admin.php' ) );
-
-		$actions = [ '<a href="' . esc_url( $edit_url ) . '">' . esc_html__( 'Edit', 'tangnest-robotics' ) . '</a>' ];
-
-		if ( $unpaid ) {
-			$pay_url = add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'action' => 'record_payment', 'id' => (int) $invoice->id, 'tr_return' => 'camps' ], admin_url( 'admin.php' ) );
-			$actions[] = '<a href="' . esc_url( $pay_url ) . '">' . esc_html__( 'Record payment', 'tangnest-robotics' ) . '</a>';
-			$actions[] = esc_html__( 'Send reminder:', 'tangnest-robotics' )
-				. ' <a href="' . esc_url( self::invoice_row_action_url( (int) $invoice->id, 'send_reminder_email' ) ) . '">' . esc_html__( 'Email', 'tangnest-robotics' ) . '</a>'
-				. ' / <a href="' . esc_url( self::invoice_row_action_url( (int) $invoice->id, 'send_reminder_whatsapp' ) ) . '">' . esc_html__( 'WhatsApp', 'tangnest-robotics' ) . '</a>';
-		}
-
-		$actions[] = '<a href="' . esc_url( self::row_action_url( $family_id, 'copy_link' ) ) . '">' . esc_html__( 'Copy access link', 'tangnest-robotics' ) . '</a>';
-		$actions[] = '<a href="' . esc_url( $move_url ) . '">' . esc_html__( 'Move to programme', 'tangnest-robotics' ) . '</a>';
-		$actions[] = '<a href="' . esc_url( self::row_action_url( $family_id, 'delete' ) ) . '" class="submitdelete" onclick="return confirm(\'' . esc_js( __( 'Permanently delete this camp family, its children and unpaid invoice? This cannot be undone.', 'tangnest-robotics' ) ) . '\');">' . esc_html__( 'Delete', 'tangnest-robotics' ) . '</a>';
-		?>
-		<tr>
-			<td>
-				<strong><a href="<?php echo esc_url( $edit_url ); ?>"><?php echo esc_html( $row->display_name ?? __( '(no user)', 'tangnest-robotics' ) ); ?></a></strong>
-				<div class="row-actions" style="position:static;"><?php echo implode( ' | ', $actions ); // Every fragment is escaped where it is built; wp_kses would strip the delete confirm. ?></div>
-			</td>
-			<td><?php echo esc_html( $row->user_email ?? '' ); ?></td>
-			<td><?php echo esc_html( $row->phone ?? '' ); ?></td>
-			<td><?php echo esc_html( (string) $row->active_students ); ?></td>
-			<td>
-				<?php echo esc_html( $row->camp_name ?? __( '(deleted camp)', 'tangnest-robotics' ) ); ?>
-				<br><span class="tr-invoice-meta"><?php echo esc_html( TR_Programs::format_date_range( $row->program_start_date, $row->program_end_date ) ); ?></span>
-			</td>
-			<td><?php echo esc_html( number_format( (float) $row->monthly_amount, 0 ) ); ?> RWF</td>
-			<td>
-				<?php if ( $invoice ) : ?>
-					<?php $status = TR_Invoices::effective_status( $invoice ); ?>
-					<span class="tr-badge tr-badge--<?php echo esc_attr( $status ); ?>"><?php echo esc_html( ucfirst( $status ) ); ?></span>
-				<?php else : ?>
-					&#8212;
-				<?php endif; ?>
-			</td>
-			<td><?php echo esc_html( substr( (string) $row->created_at, 0, 10 ) ); ?></td>
-		</tr>
-		<?php
+		TR_Admin_Shell::close();
 	}
 
 	// --------------------------------------------------------- Move to programme

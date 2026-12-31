@@ -17,8 +17,6 @@ class TR_Admin_Shell {
 	const FORM      = 'tr-admin-list';
 
 	const ICONS = [
-		'home'     => 'M3 11.5 12 4l9 7.5M5.5 10v10h13V10M10 20v-6h4v6',
-		'tutor'    => 'M12 5 2 10l10 5 10-5-10-5ZM6 12.5V17c3.5 2.7 8.5 2.7 12 0v-4.5M22 10v6',
 		'families' => 'M8.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 11a3 3 0 1 0-1-5.8M17 14.2c2.9.3 5 2.5 5 5.8',
 		'camps'    => 'M12 5 3 20h18L12 5ZM12 5l1.5-2.5M12 5l-1.5-2.5M9 20l3-6 3 6',
 		'online'   => 'M3 5h18v11H3zM8 20h8M12 16v4',
@@ -26,8 +24,6 @@ class TR_Admin_Shell {
 		'packages' => 'M12 3 4 7.2v9.6L12 21l8-4.2V7.2ZM4 7.2l8 4.2 8-4.2M12 11.4V21',
 		'invoices' => 'M6 3h8l5 5v13H6ZM14 3v5h5M9 13h7M9 17h7',
 		'settings' => 'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4ZM19 12a7 7 0 0 0-.1-1.3l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2.3-1.3L14 3h-4l-.3 2.5a7 7 0 0 0-2.3 1.3l-2.3-1-2 3.4 2 1.5a7 7 0 0 0 0 2.6l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2.3 1.3L10 21h4l.3-2.5a7 7 0 0 0 2.3-1.3l2.3 1 2-3.4-2-1.5a7 7 0 0 0 .1-1.3Z',
-		'quest'    => 'M9.5 18h5M10.5 21h3M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3Z',
-		'users'    => 'm14.5 6.5 3-3 3 3-3 3M4 20l8.5-8.5M4 4l5 5M15 15l5 5M4 4l1.5 3.5L9 9 7.500 5.500Z',
 		'menu'     => 'M4 6h16M4 12h16M4 18h16',
 		'collapse' => 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM13.500 8.500 10 12l3.500 3.500',
 		'search'   => 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM16 16l5 5',
@@ -91,48 +87,26 @@ class TR_Admin_Shell {
 		];
 	}
 
+	/** Is this one of the screens drawn in the shell? $screen_id: WordPress's name for it. */
+	public static function has_screen( string $screen_id ): bool {
+		foreach ( array_keys( self::SCREENS ) as $page ) {
+			if ( substr( $screen_id, -strlen( $page ) - 1 ) === '_' . $page ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	private static function page_url( string $page ): string {
 		return admin_url( 'admin.php?page=' . $page );
 	}
 
-	/**
-	 * The address of somebody else's screen, from the menu WordPress built for
-	 * THIS person: '' when the plugin is off or they may not open it.
-	 */
-	private static function other_url( string $slug_part ): string {
-		global $menu, $submenu;
-
-		$entries = (array) $menu;
-		foreach ( (array) $submenu as $under ) {
-			$entries = array_merge( $entries, (array) $under );
-		}
-		foreach ( $entries as $entry ) {
-			$slug = (string) ( $entry[2] ?? '' );
-			if ( ( $slug === $slug_part || ( 'tutor' !== $slug_part && false !== strpos( $slug, $slug_part ) ) ) && current_user_can( $entry[1] ?? 'do_not_allow' ) ) {
-				return (string) menu_page_url( $slug, false );
-			}
-		}
-
-		return '';
-	}
-
-	/** @return array<int, array{0:string, 1:string, 2:string, 3:string}> address, icon, name, page ('' for a screen that is not ours). */
+	/** Our own screens only (v0.20.1): the WordPress menu next to ours has all the others. @return array<int, array{0:string, 1:string, 2:string, 3:string}> address, icon, name, page. */
 	private static function menu(): array {
-		$out = [ [ admin_url(), 'home', __( 'Dashboard', 'tangnest-robotics' ), '' ] ];
-
-		$tutor = self::other_url( 'tutor' );
-		if ( '' !== $tutor ) {
-			$out[] = [ $tutor, 'tutor', __( 'Tutor LMS', 'tangnest-robotics' ), '' ];
-		}
+		$out = [];
 		foreach ( self::names() as $page => $name ) {
 			$out[] = [ self::page_url( $page ), self::SCREENS[ $page ], $name, $page ];
-		}
-		$quest = self::other_url( 'thinking-quest' );
-		if ( '' !== $quest ) {
-			$out[] = [ $quest, 'quest', __( 'Thinking Quest', 'tangnest-robotics' ), '' ];
-		}
-		if ( current_user_can( 'list_users' ) ) {
-			$out[] = [ admin_url( 'users.php' ), 'users', __( 'Users & Tools', 'tangnest-robotics' ), '' ];
 		}
 
 		return $out;
@@ -206,7 +180,7 @@ class TR_Admin_Shell {
 						</div>
 					<?php endif; ?>
 					<div class="tr-admin__tools">
-						<?php if ( TR_IremboPay_Settings::show_test_label() ) : ?><span class="tr-admin__test"><?php esc_html_e( 'Sandbox Test Mode', 'tangnest-robotics' ); ?></span><?php endif; ?>
+						<?php if ( TR_IremboPay_Settings::show_test_label() ) : ?><span class="tr-admin__test" title="<?php echo esc_attr( __( 'TEST MODE is on.', 'tangnest-robotics' ) . ' ' . TR_IremboPay_Settings::test_mode_text() ); ?>"><?php esc_html_e( 'Sandbox Test Mode', 'tangnest-robotics' ); ?></span><?php endif; ?>
 						<a class="tr-admin__tool" href="<?php echo esc_url( self::README ); ?>" target="_blank" rel="noopener noreferrer" title="<?php esc_attr_e( 'Help (opens the plugin guide)', 'tangnest-robotics' ); ?>" aria-label="<?php esc_attr_e( 'Help (opens the plugin guide)', 'tangnest-robotics' ); ?>"><?php echo self::icon( 'help' ); // Escaped where it is built. ?></a>
 						<?php if ( ! empty( $notices ) ) : ?>
 							<details class="tr-admin__drop tr-admin__bell" name="tr-admin-drop">

@@ -151,6 +151,13 @@ class TR_IremboPay_Settings {
 		return self::is_test_mode() && ! self::is_production_site();
 	}
 
+	/** What test mode means on this site, for staff: in the red bar, and behind the pill in the top bar. */
+	public static function test_mode_text(): string {
+		return self::is_production_site()
+			? __( 'Parents see no Pay button and cannot pay online. Switch test mode off to take real payments again.', 'tangnest-robotics' )
+			: __( 'This is not the live site, so only the IremboPay sandbox is used. No real money can be taken here.', 'tangnest-robotics' );
+	}
+
 	/** Ready-made for emails and pages; '' when it does not apply. */
 	public static function test_label_html(): string {
 		if ( ! self::show_test_label() ) {

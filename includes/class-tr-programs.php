@@ -469,6 +469,18 @@ class TR_Programs {
 		return $row ?: null;
 	}
 
+	/** The packages that families of this type are on, by name. */
+	public static function used_by( string $family_type ): array {
+		global $wpdb;
+
+		return (array) $wpdb->get_results(
+			'SELECT DISTINCT p.* FROM ' . TR_DB::table_programs() . ' p
+			 INNER JOIN ' . TR_DB::table_families() . ' f ON f.package_id = p.id
+			 WHERE ' . TR_Families::type_clause( $family_type, 'f.family_type' ) . '
+			 ORDER BY p.name ASC'
+		);
+	}
+
 	public static function get_list( array $args = [] ): array {
 		global $wpdb;
 

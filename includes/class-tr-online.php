@@ -67,46 +67,126 @@ class TR_Online {
 
 	// ------------------------------------------------------------ reporting
 
-	/** Online families with parent, package and invoice resolved — one row per family. */
+	/** The tabs of the Online screen (v0.20.1). A family can be in several. */
+	const VIEWS = [ 'enrolled', 'waiting', 'trial', 'overdue' ];
+
+	/** The families "f" that have an invoice in this state, as effective_status() sees it. Prepared. */
+	private static function invoice_clause( string $status ): string {
+		global $wpdb;
+
+		$today = current_time( 'Y-m-d' );
+		$has   = 'EXISTS ( SELECT 1 FROM ' . TR_DB::table_invoices() . ' i WHERE i.family_id = f.id AND ';
+
+		switch ( $status ) {
+			case 'unpaid':
+				return $has . "i.status IN ('pending', 'overdue') )";
+			case 'overdue':
+				return $has . $wpdb->prepare( "( i.status = 'overdue' OR ( i.status = 'pending' AND i.due_date < %s ) ) )", [ $today ] );
+			case 'pending':
+				return $has . $wpdb->prepare( "i.status = 'pending' AND ( i.due_date IS NULL OR i.due_date >= %s ) )", [ $today ] );
+			case 'cancelled': // Shown only for a family that has no other invoice: see live_invoices().
+				return $has . "i.status = 'cancelled' ) AND NOT " . $has . "i.status <> 'cancelled' )";
+			default:
+				return $has . $wpdb->prepare( 'i.status = %s )', [ $status ] );
+		}
+	}
+
+	/** The families "f" of one tab. Prepared. */
+	private static function view_clause( string $view ): string {
+		global $wpdb;
+
+		switch ( $view ) {
+			case 'waiting':
+				return self::invoice_clause( 'unpaid' );
+			case 'overdue':
+				return self::invoice_clause( 'overdue' );
+			case 'trial':
+				return 'EXISTS ( SELECT 1 FROM ' . TR_DB::table_students() . ' s WHERE s.family_id = f.id AND ' . $wpdb->prepare( 's.status = %s AND s.trial_status = %s )', [ 'active', TR_Online_Trials::STATUS_ACTIVE ] );
+			case 'enrolled': // At least one child has the course and can open it: the same mark as has_enrolled_children().
+				$failed = implode( ', ', array_map( 'absint', array_keys( self::failures() ) ) );
+
+				return 'EXISTS ( SELECT 1 FROM ' . TR_DB::table_students() . " s INNER JOIN {$wpdb->usermeta} m ON m.user_id = s.wp_user_id AND "
+					. $wpdb->prepare( 'm.meta_key = %s AND m.meta_value > 0 WHERE s.family_id = f.id AND s.status = %s AND s.trial_status <> %s )', [ self::META_ENROLLED_VIA, 'active', TR_Online_Trials::STATUS_SUSPENDED ] )
+					. ( '' !== $failed ? ' AND f.id NOT IN ( SELECT family_id FROM ' . TR_DB::table_invoices() . " WHERE id IN ({$failed}) )" : '' );
+			default:
+				return '1=1';
+		}
+	}
+
+	/** "FROM ... WHERE ..." for the list and for its number of rows. Prepared. */
+	private static function list_sql( array $args ): string {
+		global $wpdb;
+
+		$where = [ TR_Families::type_clause( TR_Families::online_type(), 'f.family_type' ) ];
+
+		if ( absint( $args['package_id'] ?? 0 ) > 0 ) {
+			$where[] = 'f.package_id = ' . absint( $args['package_id'] );
+		}
+		if ( in_array( $args['view'] ?? '', self::VIEWS, true ) ) {
+			$where[] = self::view_clause( $args['view'] );
+		}
+		if ( in_array( $args['invoice'] ?? '', TR_Invoices::STATUSES, true ) ) {
+			$where[] = self::invoice_clause( $args['invoice'] );
+		}
+		if ( '' !== (string) ( $args['search'] ?? '' ) ) {
+			$like    = '%' . $wpdb->esc_like( (string) $args['search'] ) . '%';
+			$where[] = $wpdb->prepare( '( u.display_name LIKE %s OR u.user_email LIKE %s OR p.name LIKE %s OR EXISTS ( SELECT 1 FROM ' . TR_DB::table_students() . " s WHERE s.family_id = f.id AND CONCAT( s.first_name, ' ', s.last_name ) LIKE %s ) )", [ $like, $like, $like, $like ] );
+		}
+
+		return 'FROM ' . TR_DB::table_families() . " f
+				LEFT JOIN {$wpdb->users} u ON u.ID = f.parent_user_id
+				LEFT JOIN " . TR_DB::table_programs() . ' p ON p.id = f.package_id
+				WHERE ' . implode( ' AND ', $where );
+	}
+
+	/**
+	 * Online families with parent, package and invoices resolved — one row per
+	 * family. $args: package_id, search (parent, email, child or course), view
+	 * (one of VIEWS), invoice (a status), order ('asc': oldest first), per_page
+	 * and page. Without per_page: all of them.
+	 */
 	public static function get_rows( array $args = [] ): array {
 		global $wpdb;
 
-		$args = wp_parse_args( $args, [ 'package_id' => 0, 'search' => '' ] );
+		$order = 'asc' === ( $args['order'] ?? '' ) ? 'ASC' : 'DESC';
+		$each  = absint( $args['per_page'] ?? 0 );
+		$rows  = (array) $wpdb->get_results(
+			'SELECT f.*, u.display_name, u.user_email, p.name AS package_name, p.tutor_course_id,
+				(SELECT COUNT(*) FROM ' . TR_DB::table_students() . " s WHERE s.family_id = f.id AND s.status = 'active') AS active_students
+				" . self::list_sql( $args ) . "
+				ORDER BY f.created_at {$order}, f.id {$order}"
+				. ( $each > 0 ? sprintf( ' LIMIT %d OFFSET %d', $each, ( max( 1, absint( $args['page'] ?? 1 ) ) - 1 ) * $each ) : '' )
+		);
 
-		$families_table = TR_DB::table_families();
-		$programs_table = TR_DB::table_programs();
-		$students_table = TR_DB::table_students();
-
-		$where  = [ TR_Families::type_clause( TR_Families::online_type(), 'f.family_type' ) ];
-		$params = [];
-
-		if ( absint( $args['package_id'] ) > 0 ) {
-			$where[]  = 'f.package_id = %d';
-			$params[] = absint( $args['package_id'] );
-		}
-
-		if ( '' !== (string) $args['search'] ) {
-			$like     = '%' . $wpdb->esc_like( (string) $args['search'] ) . '%';
-			$where[]  = '(u.display_name LIKE %s OR u.user_email LIKE %s)';
-			$params[] = $like;
-			$params[] = $like;
-		}
-
-		$sql = "SELECT f.*, u.display_name, u.user_email, p.name AS package_name, p.tutor_course_id,
-					(SELECT COUNT(*) FROM {$students_table} s WHERE s.family_id = f.id AND s.status = 'active') AS active_students
-				FROM {$families_table} f
-				LEFT JOIN {$wpdb->users} u ON u.ID = f.parent_user_id
-				LEFT JOIN {$programs_table} p ON p.id = f.package_id
-				WHERE " . implode( ' AND ', $where ) . "
-				ORDER BY f.created_at DESC, f.id DESC";
-
-		$rows = $wpdb->get_results( empty( $params ) ? $sql : $wpdb->prepare( $sql, $params ) );
-
+		$invoices = TR_Invoices::get_by_families( array_map( static fn( $row ) => (int) $row->id, $rows ) );
 		foreach ( $rows as $row ) {
-			$row->invoices = self::invoices_for_family( (int) $row->id );
+			$row->invoices = self::live_invoices( $invoices[ (int) $row->id ] );
 		}
 
 		return $rows;
+	}
+
+	public static function count_rows( array $args = [] ): int {
+		global $wpdb;
+
+		return (int) $wpdb->get_var( 'SELECT COUNT(*) ' . self::list_sql( $args ) );
+	}
+
+	/** How many families each tab has; 'all' for all. @return array<string, int> */
+	public static function count_views(): array {
+		global $wpdb;
+
+		$columns = 'COUNT(*) AS n_all';
+		foreach ( self::VIEWS as $view ) {
+			$columns .= ', COALESCE( SUM( ' . self::view_clause( $view ) . " ), 0 ) AS n_{$view}";
+		}
+		$row = (array) $wpdb->get_row( "SELECT {$columns} " . self::list_sql( [] ) );
+		$out = [];
+		foreach ( array_merge( [ 'all' ], self::VIEWS ) as $view ) {
+			$out[ $view ] = (int) ( $row[ "n_{$view}" ] ?? 0 );
+		}
+
+		return $out;
 	}
 
 	/**
@@ -117,7 +197,10 @@ class TR_Online {
 	 * @return object[]
 	 */
 	public static function invoices_for_family( int $family_id ): array {
-		$invoices = TR_Invoices::get_by_family( $family_id );
+		return self::live_invoices( TR_Invoices::get_by_family( $family_id ) );
+	}
+
+	private static function live_invoices( array $invoices ): array {
 		usort( $invoices, static function ( $a, $b ) {
 			return (int) $a->id <=> (int) $b->id;
 		} );

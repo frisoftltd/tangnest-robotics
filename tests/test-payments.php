@@ -170,7 +170,7 @@ class TR_Online {
 	public static function has_enrolled_children( $i ) { return false; } public static function enrollment_state( $r, $i ) { return ''; } public static function failures() { return []; }
 }
 class TR_Child_Passwords { public static function render_settings_notice() {} }
-class TR_Admin_Shell { public static function open( array $a ): void { echo '<h1>' . $a['title'] . '</h1>'; } public static function close(): void {} }
+class TR_Admin_Shell { public static function open( array $a ): void { echo '<h1>' . $a['title'] . '</h1>'; } public static function close(): void {} public static function icon( $n ) { return ''; } public static function has_screen( string $id ): bool { return 0 === strpos( $id, 'robotics_page_' ); } } // The real has_screen(): test-admin-screens.php.
 class TR_Access_Tokens { public static function is_link_session() { return false; } public static function status_label( $f ) { return ''; } } class TR_Child_Links { public static function render_notice() {} }
 class TR_Camp_Registration { const OPTION = 'y'; public static function settings() { return array_fill_keys( [ 'enabled', 'page_id', 'notify_email' ], '' ); } }
 class TR_Camps { const PAGE = 'tangnest-robotics-camps'; public static function invoice_for_family( int $id ) { return TR_Invoices::get( 1 ); } }
@@ -227,7 +227,7 @@ class Invoice_DB {
 }
 
 foreach ( [ 'app-data', 'irembopay-settings', 'irembopay-api', 'invoices', 'payment', 'webhook', 'online-trials', 'online-cards', 'profile' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
-foreach ( [ 'admin-menu', 'settings-page', 'invoice-actions', 'online-page', 'invoices-table' ] as $f ) { require_once ROOT . "includes/admin/class-tr-$f.php"; }
+foreach ( [ 'admin-menu', 'settings-page', 'invoice-actions', 'online-page', 'invoices-table', 'admin-table', 'online-table' ] as $f ) { require_once ROOT . "includes/admin/class-tr-$f.php"; }
 require_once ROOT . 'includes/cli/class-tr-cli-commands.php';
 
 $failures = 0; $passes = 0;
@@ -372,6 +372,18 @@ foreach ( [ 'families', 'invoices', 'online', 'settings', 'packages' ] as $scree
 $GLOBALS['SCREEN'] = 'dashboard';
 check( '' === render( [ menu(), 'render_payment_mode_notice' ] ), 'red notice: only on the plugin\'s own screens' );
 
+// v0.20.1: where the top bar has the "Sandbox Test Mode" pill, the red bar does not say it again.
+site( 'staging' );
+foreach ( [ 'families', 'camps', 'online', 'students', 'packages', 'invoices' ] as $screen ) {
+	$GLOBALS['SCREEN'] = 'robotics_page_tangnest-robotics-' . $screen;
+	check( TR_IremboPay_Settings::show_test_label() && '' === render( [ menu(), 'render_payment_mode_notice' ] ), "staging: the pill and no red bar on the $screen screen" );
+}
+foreach ( [ 'robotics_page_tangnest-robotics-settings' => 'on Settings, where test mode is switched', 'tools_page_tangnest-robotics-other' => 'on a screen without the pill' ] as $screen => $where ) {
+	$GLOBALS['SCREEN'] = $screen; $html = render( [ menu(), 'render_payment_mode_notice' ] );
+	check( false !== strpos( $html, '<strong>TEST MODE is on.</strong> This is not the live site' ), "staging: the red bar stays $where" );
+}
+$GLOBALS['SCREEN'] = 'dashboard';
+
 site( 'staging' );
 foreach ( parent_views() + trial_views() as $name => $html ) { if ( 'trial dashboard' !== $name ) { check( false !== strpos( $html, 'TEST MODE' ) && false !== strpos( $html, 'Pay now' ), "staging: $name says TEST MODE and can be paid" ); } }
 $page = pay_page();
@@ -443,12 +455,13 @@ check( false !== strpos( render( [ menu(), 'render_action_notices' ] ), 'The pro
 // The same on the Online screen.
 site( 'staging', $on, [ 'irembopay_invoice_number' => 'GOOD' ] );
 $row  = (object) [ 'id' => 999, 'parent_user_id' => 999, 'invoices' => [ TR_Invoices::get( 1 ) ], 'display_name' => 'Made Up', 'user_email' => 'madeup@example.com', 'active_students' => 1, 'package_name' => 'P', 'monthly_amount' => 47500, 'trial_status' => 'none', 'trial_ends_at' => null, 'trial_days' => null, 'created_at' => '2026-12-01 00:00:00' ];
-$html = render( static fn() => call( 'TR_Online_Page', 'render_row', $row ) );
+$online = static function ( object $row ): string { return ( new TR_Online_Table() )->column_actions( $row ); };
+$html = $online( $row );
 check( false !== strpos( $html, 'Check with IremboPay' ) && false !== strpos( $html, 'tr_row_action=check&' ), 'button: offered on the Online screen' );
 $table = ( new ReflectionClass( 'TR_Invoices_Table' ) )->newInstanceWithoutConstructor(); $m = new ReflectionMethod( $table, 'row_actions_for' ); $m->setAccessible( true );
 check( isset( $m->invoke( $table, TR_Invoices::get( 1 ) )['check_irembopay'] ), 'button: offered on the Invoices screen' );
 $row->invoices[0]->irembopay_transaction_id = 'TR-1-LIVE';
-check( false === strpos( render( static fn() => call( 'TR_Online_Page', 'render_row', $row ) ), 'Check with IremboPay' ) && ! isset( $m->invoke( $table, $row->invoices[0] )['check_irembopay'] ), 'button: not offered for a number from the other mode' );
+check( false === strpos( $online( $row ), 'Check with IremboPay' ) && ! isset( $m->invoke( $table, $row->invoices[0] )['check_irembopay'] ), 'button: not offered for a number from the other mode' );
 $_GET = [ 'tr_row_action' => 'check', 'id' => '1', 'page' => 'tangnest-robotics-online' ]; $_REQUEST = $_GET + [ '_wpnonce' => 'wrong' ];
 try { TR_Online_Page::maybe_handle_actions(); $r = 'ran'; } catch ( DieCalled $e ) { $r = 'refused'; }
 check( 'refused' === $r && 'pending' === status(), 'button: on the Online screen a wrong nonce does nothing' );

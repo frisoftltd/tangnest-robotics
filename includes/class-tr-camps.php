@@ -26,16 +26,42 @@ class TR_Camps {
 	 * one row per family. $args:
 	 *   view       'current' (camp ends today or later) | 'past' | 'all'
 	 *   package_id restrict to one camp package
-	 *   search     parent name / email substring
+	 *   search     part of the parent's name or email, a child's name or the camp
+	 *   per_page, page   (v0.20.1) without per_page: all of them
 	 */
 	public static function get_rows( array $args = [] ): array {
 		global $wpdb;
 
-		$args = wp_parse_args( $args, [ 'view' => self::VIEW_CURRENT, 'package_id' => 0, 'search' => '' ] );
+		$each = absint( $args['per_page'] ?? 0 );
+		$rows = (array) $wpdb->get_results(
+			"SELECT f.*, u.display_name, u.user_email,
+					p.name AS camp_name,
+					(SELECT um.meta_value FROM {$wpdb->usermeta} um WHERE um.user_id = f.parent_user_id AND um.meta_key = 'phone_number' LIMIT 1) AS phone,
+					(SELECT COUNT(*) FROM " . TR_DB::table_students() . " s WHERE s.family_id = f.id AND s.status = 'active') AS active_students
+				" . self::list_sql( $args ) . '
+				ORDER BY f.created_at DESC, f.id DESC'
+				. ( $each > 0 ? sprintf( ' LIMIT %d OFFSET %d', $each, ( max( 1, absint( $args['page'] ?? 1 ) ) - 1 ) * $each ) : '' )
+		);
 
-		$families_table = TR_DB::table_families();
-		$programs_table = TR_DB::table_programs();
-		$students_table = TR_DB::table_students();
+		$invoices = TR_Invoices::get_by_families( array_map( static fn( $row ) => (int) $row->id, $rows ) );
+		foreach ( $rows as $row ) {
+			$row->invoice = self::live_invoice( $invoices[ (int) $row->id ] );
+		}
+
+		return $rows;
+	}
+
+	public static function count_rows( array $args = [] ): int {
+		global $wpdb;
+
+		return (int) $wpdb->get_var( 'SELECT COUNT(*) ' . self::list_sql( $args ) );
+	}
+
+	/** "FROM ... WHERE ..." for the list and for its number of rows. Prepared. */
+	private static function list_sql( array $args ): string {
+		global $wpdb;
+
+		$args = wp_parse_args( $args, [ 'view' => self::VIEW_CURRENT, 'package_id' => 0, 'search' => '' ] );
 
 		$where  = [ TR_Families::type_clause( TR_Families::camp_type(), 'f.family_type' ) ];
 		$params = [];
@@ -60,28 +86,51 @@ class TR_Camps {
 
 		if ( '' !== (string) $args['search'] ) {
 			$like     = '%' . $wpdb->esc_like( (string) $args['search'] ) . '%';
-			$where[]  = '(u.display_name LIKE %s OR u.user_email LIKE %s)';
-			$params[] = $like;
-			$params[] = $like;
+			$where[]  = '( u.display_name LIKE %s OR u.user_email LIKE %s OR p.name LIKE %s OR EXISTS ( SELECT 1 FROM ' . TR_DB::table_students() . " s WHERE s.family_id = f.id AND CONCAT( s.first_name, ' ', s.last_name ) LIKE %s ) )";
+			$params   = array_merge( $params, [ $like, $like, $like, $like ] );
 		}
 
-		$sql = "SELECT f.*, u.display_name, u.user_email,
-					p.name AS camp_name,
-					(SELECT um.meta_value FROM {$wpdb->usermeta} um WHERE um.user_id = f.parent_user_id AND um.meta_key = 'phone_number' LIMIT 1) AS phone,
-					(SELECT COUNT(*) FROM {$students_table} s WHERE s.family_id = f.id AND s.status = 'active') AS active_students
-				FROM {$families_table} f
+		$sql = 'FROM ' . TR_DB::table_families() . " f
 				LEFT JOIN {$wpdb->users} u ON u.ID = f.parent_user_id
-				LEFT JOIN {$programs_table} p ON p.id = f.package_id
-				WHERE " . implode( ' AND ', $where ) . "
-				ORDER BY f.created_at DESC, f.id DESC";
+				LEFT JOIN " . TR_DB::table_programs() . ' p ON p.id = f.package_id
+				WHERE ' . implode( ' AND ', $where );
 
-		$rows = $wpdb->get_results( empty( $params ) ? $sql : $wpdb->prepare( $sql, $params ) );
+		return empty( $params ) ? $sql : $wpdb->prepare( $sql, $params );
+	}
 
-		foreach ( $rows as $row ) {
-			$row->invoice = self::invoice_for_family( (int) $row->id );
+	/**
+	 * The numbers of the tiles, for each view and camp: families, active
+	 * children, and the invoices by status (one invoice for each family, as in
+	 * the list). Kept by TR_Admin_Stats::camps().
+	 *
+	 * @return array<string, array<int, array{families:int, children:int, total:array<string, float>, unpaid:int}>>
+	 */
+	public static function numbers(): array {
+		global $wpdb;
+
+		$families = (array) $wpdb->get_results( $wpdb->prepare(
+			'SELECT f.id, f.package_id, ( f.program_end_date >= %s ) AS is_current,
+				( SELECT COUNT(*) FROM ' . TR_DB::table_students() . ' s WHERE s.family_id = f.id AND s.status = %s ) AS children
+			FROM ' . TR_DB::table_families() . ' f WHERE ' . TR_Families::type_clause( TR_Families::camp_type(), 'f.family_type' ),
+			[ current_time( 'Y-m-d' ), 'active' ]
+		) );
+		$invoices = TR_Invoices::get_by_families( array_map( static fn( $family ) => (int) $family->id, $families ) );
+
+		$out = [ self::VIEW_CURRENT => [], self::VIEW_PAST => [] ];
+		foreach ( $families as $family ) {
+			$one     = &$out[ (int) $family->is_current ? self::VIEW_CURRENT : self::VIEW_PAST ][ (int) $family->package_id ];
+			$one     = $one ?? [ 'families' => 0, 'children' => 0, 'total' => [], 'unpaid' => 0 ];
+			$invoice = self::live_invoice( $invoices[ (int) $family->id ] );
+			$one['families']++;
+			$one['children'] += (int) $family->children;
+			if ( null !== $invoice ) {
+				$one['total'][ $invoice->status ] = ( $one['total'][ $invoice->status ] ?? 0.0 ) + (float) $invoice->amount;
+				$one['unpaid']                   += in_array( $invoice->status, [ 'pending', 'overdue' ], true ) ? 1 : 0;
+			}
+			unset( $one );
 		}
 
-		return $rows;
+		return $out;
 	}
 
 	/**
@@ -89,8 +138,10 @@ class TR_Camps {
 	 * is any, else whatever exists.
 	 */
 	public static function invoice_for_family( int $family_id ): ?object {
-		$invoices = TR_Invoices::get_by_family( $family_id );
+		return self::live_invoice( TR_Invoices::get_by_family( $family_id ) );
+	}
 
+	private static function live_invoice( array $invoices ): ?object {
 		foreach ( $invoices as $invoice ) {
 			if ( 'cancelled' !== $invoice->status ) {
 				return $invoice;
@@ -140,14 +191,7 @@ class TR_Camps {
 	 * package type to filter by).
 	 */
 	public static function camp_packages(): array {
-		global $wpdb;
-
-		return (array) $wpdb->get_results(
-			'SELECT DISTINCT p.* FROM ' . TR_DB::table_programs() . ' p
-			 INNER JOIN ' . TR_DB::table_families() . ' f ON f.package_id = p.id
-			 WHERE ' . TR_Families::type_clause( TR_Families::camp_type(), 'f.family_type' ) . '
-			 ORDER BY p.name ASC'
-		);
+		return TR_Programs::used_by( TR_Families::camp_type() );
 	}
 
 	/**

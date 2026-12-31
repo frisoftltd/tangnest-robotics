@@ -22,17 +22,16 @@ function number_format_i18n( $n ) { return number_format( $n ); }
 function wp_roles() { return (object) [ 'role_names' => [ 'administrator' => 'Administrator' ] ]; }
 function translate_user_role( $r ) { return $r; }
 function get_avatar( $id, $s ) { return '<img alt="" src="avatar">'; }
-function menu_page_url( $slug, $e = true ) { return admin_url( 'admin.php?page=' . $slug ); }
 function wp_get_referer() { return false; }
 function wp_removable_query_args() { return [ 'updated' ]; }
-function remove_query_arg( $k ) { return 'admin.php?page=x&status=active'; }
+function remove_query_arg( $k, $u = '' ) { return 'admin.php?page=x&status=active'; }
 function esc_url_raw( $u ) { return $u; }
 function paginate_links( $a ) { $GLOBALS['LINKS'] = $a; return '[pages]'; }
 function update_meta_cache( $t, $ids ) { return []; }
 function submit_button( ...$a ) { echo '<input type="submit">'; }
 function tiles( string $method ): array { return array_diff_key( TR_Admin_Stats::$method(), [ 'at' => 1 ] ); }
 
-foreach ( [ 'admin-stats', 'admin-shell', 'admin-table', 'families-table', 'students-table', 'admin-menu', 'invoice-actions', 'invoices-table' ] as $f ) { require_once ROOT . "includes/admin/class-tr-$f.php"; }
+foreach ( [ 'admin-stats', 'admin-shell', 'admin-table', 'families-table', 'students-table', 'admin-menu', 'invoice-actions', 'invoices-table', 'online-page', 'online-table', 'camps-page', 'camps-table' ] as $f ) { require_once ROOT . "includes/admin/class-tr-$f.php"; }
 $GLOBALS['CAPS'] = [ 'manage_options', 'list_users' ];
 
 /** Answers the statements of the tiles; counts them. */
@@ -60,6 +59,14 @@ $n = count( $db->asked ); tiles( 'families' ); tiles( 'families' );
 check( count( $db->asked ) === $n, 'kept: the second look asks the database nothing' );
 $t = tiles( 'students' ); check( 24 === array_sum( $t['status'] ) && [ 'Package A', 5, 3 ] === array_values( $t['packages'][0] ) && 2 === count( $t['packages'] ), 'students by status and the two largest packages' );
 $t = tiles( 'progress' ); check( null === $t['percent'] && 0 === $t['children'], 'no child with a Tutor course: no percentage, no error' );
+
+$db->answers = [ 'GROUP BY status' => [ [ 'status' => 'paid', 'n' => 2, 'total' => 100000 ], [ 'status' => 'pending', 'n' => 1, 'total' => 47500 ], [ 'status' => 'overdue', 'n' => 1, 'total' => 2500 ], [ 'status' => 'cancelled', 'n' => 3, 'total' => 9 ] ] ] + $db->answers; $db->asked = [];
+$t = tiles( 'online' ); check( [ 2, 2, 150000.0, 100000.0, 50000.0 ] === [ $t['paid'], $t['unpaid'], $t['invoiced'], $t['collected'], $t['outstanding'] ] && false !== strpos( implode( $db->asked ), "family_type = 'online'" ) && false === strpos( implode( $db->asked ), 'period' ), 'Online: all online invoices, every month' ); array_shift( $db->answers );
+$camp = static fn( $id, $p, $now, $kids ) => [ 'id' => $id, 'package_id' => $p, 'is_current' => $now, 'children' => $kids ]; $bill = static fn( $id, $f, $s, $a ) => [ 'id' => $id, 'family_id' => $f, 'status' => $s, 'amount' => $a ];
+$db->answers = [ 'is_current' => [ $camp( 1, 7, 1, 2 ), $camp( 2, 7, 1, 1 ), $camp( 3, 8, 1, 1 ), $camp( 4, 8, 0, 3 ), $camp( 5, 9, null, 1 ) ], 'family_id IN' => [ $bill( 1, 1, 'cancelled', 5 ), $bill( 2, 1, 'paid', 1000 ), $bill( 3, 2, 'pending', 3000 ), $bill( 4, 4, 'paid', 700 ), $bill( 5, 3, 'waived', 900 ) ] ] + $db->answers;
+$t = TR_Admin_Stats::camps( 'current' ); check( [ 2, 3, 4, 4000.0, 1000.0, 3000.0, 25.0, 1 ] === [ $t['camps'], $t['families'], $t['children'], $t['invoiced'], $t['collected'], $t['outstanding'], $t['collection_rate'], $t['unpaid'] ], 'Camps: the current ones; a cancelled invoice does not hide the live one' );
+$t = TR_Admin_Stats::camps( 'past' ); check( [ 2, 2, 700.0 ] === [ $t['camps'], $t['families'], $t['invoiced'] ], 'past camps, also one without an end date' ); $t = TR_Admin_Stats::camps( 'current', 7 ); check( [ 1, 2, 3 ] === [ $t['camps'], $t['families'], $t['children'] ], 'one camp' ); check( 0 === TR_Admin_Stats::camps( 'current', 99 )['families'], 'an unknown camp: nothing' );
+TR_Admin_Stats::watch( "UPDATE wp_tr_invoices SET status = 'paid'" ); TR_Admin_Stats::forget_if_changed(); check( false === get_transient( TR_Admin_Stats::PREFIX . 'online' ) && false === get_transient( TR_Admin_Stats::PREFIX . 'camps' ), 'a payment: the numbers of Online and Camps are forgotten too' ); $db->answers = array_slice( $db->answers, 2, null, true );
 
 $old = TR_Admin_Stats::families(); $old['at'] = time() - 299; set_transient( TR_Admin_Stats::PREFIX . 'families', $old, 300 ); $n = count( $db->asked ); TR_Admin_Stats::families(); $young = count( $db->asked ) === $n;
 $old['at'] = time() - 301; set_transient( TR_Admin_Stats::PREFIX . 'families', $old, 300 ); $again = TR_Admin_Stats::families(); check( $young && count( $db->asked ) > $n && time() - $again['at'] < 5, 'older than five minutes: counted again' );
@@ -98,7 +105,6 @@ set_transient( TR_Admin_Stats::PREFIX . 'families', [ 'at' => 1 ], 9 ); TR_Admin
 
 // --------------------------------------------------------- the shell and menu
 site(); $GLOBALS['ME'] = $staff = wp_insert_user( [ 'user_login' => 'staff', 'user_email' => 'staff@example.test', 'user_pass' => 'x', 'display_name' => 'Staff <b>' ] ); get_userdata( $staff )->roles = [ 'administrator' ]; $GLOBALS['wpdb'] = $db;
-$GLOBALS['menu'] = [ [ 'Tutor LMS', 'manage_options', 'tutor' ] ]; $GLOBALS['submenu'] = [ 'options-general.php' => [ [ 'Thinking Quest', 'secret_cap', 'tangnest-thinking-quest' ] ] ];
 function screen( array $more = [] ): string {
 	ob_start(); TR_Admin_Shell::open( $more + [ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'title' => 'Families <x>', 'search' => 'Search here', 'tiles' => [ [ 'blue', 'families', 'Total <i>', '42', 'Active: 36', 14 * 3600 + 5 * 60 ] ] ] ); TR_Admin_Shell::close(); return ob_get_clean();
 }
@@ -107,9 +113,8 @@ check( 1 === substr_count( $h, 'class="is-here"' ) && 1 === preg_match( '#famili
 foreach ( TR_Admin_Shell::SCREENS as $page => $icon ) { $x = screen( [ 'page' => $page, 'here' => 'A form' ] ); check( 1 === substr_count( $x, 'class="is-here"' ) && 1 === preg_match( '#page=' . preg_quote( $page ) . '" title="[^"]*" class="is-here"#', $x ), "active item follows the screen, also on its forms: $icon" ); }
 check( substr_count( $h, '<div' ) === substr_count( $h, '</div>' ) && false === strpos( $h, '<x>' ) && false === strpos( $h, 'Total <i>' ) && false === strpos( $h, 'Staff <b>' ), 'closed and escaped' );
 check( false !== strpos( $h, 'updated 14:05' ), 'every tile says when it was counted' );
-check( false !== strpos( $h, 'Tutor LMS' ) && false === strpos( $h, 'Thinking Quest' ), 'other plugins only for who may open them' );
-$GLOBALS['CAPS'][] = 'secret_cap'; check( false !== strpos( screen(), 'Thinking Quest' ), 'Thinking Quest when it is there' ); array_pop( $GLOBALS['CAPS'] );
-$GLOBALS['menu'] = $GLOBALS['submenu'] = []; check( false === strpos( screen(), 'Tutor LMS' ), 'no link to a plugin that is off' );
+preg_match_all( '#<li><a href="[^"]*page=([\w-]+)" title="([^"]*)"#', $h, $m ); check( [ 'Families', 'Camps', 'Online', 'Students', 'Packages', 'Invoices', 'Settings' ] === $m[2] && array_keys( TR_Admin_Shell::SCREENS ) === $m[1] && 7 === substr_count( $h, '<li>' ), 'our menu: our seven screens and nothing else' );
+check( TR_Admin_Shell::has_screen( 'toplevel_page_tangnest-robotics-families' ) && TR_Admin_Shell::has_screen( 'robotics_page_tangnest-robotics-online' ) && ! TR_Admin_Shell::has_screen( 'tools_page_tangnest-robotics-other' ) && ! TR_Admin_Shell::has_screen( 'dashboard' ), 'which screens stand in the shell' );
 check( false !== strpos( $h, 'form="' . TR_Admin_Shell::FORM . '"' ) && false === strpos( screen( [ 'search' => '' ] ), 'type="search"' ), 'the search box belongs to the list; a form has none' );
 
 // "Collapse Menu": per person.
@@ -158,6 +163,31 @@ $l = links( ( $r = student_row() )['actions'] ); check( [ 'edit', 'deactivate' ]
 check( false !== strpos( $r['status'], 'tr-pill--good">Active' ) && false === strpos( $r['family'], '<b>' ), 'the status pill; the parent\'s name escaped' );
 $l = links( ( $r = student_row( [ 'status' => 'withdrawn' ] ) )['actions'] ); check( [ 'edit', 'reactivate' ] === array_keys( $l ) && false !== strpos( $r['status'], 'tr-pill--off">Withdrawn' ), 'a withdrawn student: Edit and Reactivate' );
 check( [ 'edit' ] === array_keys( links( student_row( [ 'status' => 'archived' ] )['actions'] ) ) && false === strpos( student_row( [ 'status' => 'archived' ] )['actions'], '<details' ), 'an archived student: Edit only, as before, without an empty "More..."' );
+
+// ------------------------------------------------------- the rows of Online
+function cells( WP_List_Table $t, object $row ): array { $o = []; foreach ( array_keys( $t->get_columns() ) as $c ) { $o[ $c ] = $t->{"column_$c"}( $row ); } return $o; }
+function online_row( array $invoices, array $over = [] ): array { return cells( new TR_Online_Table(), (object) ( $over + [ 'invoices' => array_map( static fn( $x ) => (object) $x, $invoices ), 'display_name' => "O'Parent <b>", 'user_email' => 'p@example.test', 'active_students' => 1, 'package_name' => 'Course <i>' ] + (array) db()->t['wp_tr_families'][1] ) ); }
+$always = [ 'copy_link', 'regenerate_link', 'revoke_link', 'send_link_whatsapp', 'send_link_email', 'resend_welcome', 'edit', 'delete' ];
+$r = online_row( [ $late ] ); $l = links( implode( $r ) );
+check( [] === array_diff( array_merge( $always, [ 'record_payment', 'waive_9', 'send_reminder_email', 'send_reminder_whatsapp_9' ] ), array_keys( $l ) ), 'Online, unpaid: every action of the old list' );
+check( false !== strpos( $r['invoice'], 'tr-pill--bad">Overdue' ) && 'Send Overdue Notice' === $l['send_reminder_email'][0] && [ 'edit', 'record_payment' ] === array_keys( links( substr( $r['actions'], 0, strpos( $r['actions'], '<details' ) ) ) ), 'Overdue; Edit and Record payment stand in the row' );
+foreach ( [ 'delete', 'revoke_link', 'regenerate_link' ] as $k ) { check( false !== strpos( $l[ $k ][2], 'onclick="return confirm(' ), "Online asks first: $k" ); }
+foreach ( array_diff( array_keys( $l ), [ 'edit', 'record_payment', 'waive_9' ] ) as $k ) { check( false !== strpos( $l[ $k ][1], '_wpnonce=' ), "Online has its key: $k" ); }
+check( false === strpos( implode( $r ), "O'Parent <b>" ) && false === strpos( implode( $r ), '<i>' ), 'Online: names and courses are escaped' );
+$r = online_row( [ $paid, $late, $soon ] ); $l = links( implode( $r ) );
+check( 'Record Payment #9' === $l['record_payment'][0] && false !== strpos( $l['record_payment'][2], 'title="Record payment #9"' ) && 'Record payment #10' === $l['record_payment_10'][0] && isset( $l['waive_9'], $l['waive_10'], $l['send_reminder_email_10'], $l['send_reminder_whatsapp_9'], $l['send_reminder_whatsapp_10'] ), 'several invoices: each has its actions, with its number' );
+check( 3 === substr_count( $r['invoice'], 'tr-part' ) && false !== strpos( $r['invoice'], '#10 · 1,000 RWF' ) && 3 === substr_count( $r['enrollment'], 'tr-part' ), 'several invoices: each with its own state' );
+check( isset( links( $r['actions'] )['rerun'] ) || isset( links( $r['actions'] )['rerun_8'] ), 'a paid invoice: Re-run enrollment' );
+$l = links( implode( online_row( [ $paid ] ) ) ); check( [] === preg_grep( '/reminder|waive|record/', array_keys( $l ) ), 'paid: no reminder, no payment to record' );
+check( '—' === substr( online_row( [] )['invoice'], 0, 3 ), 'no invoice: a dash' );
+
+// -------------------------------------------------------- the rows of Camps
+function camp_row( ?array $invoice ): array { return cells( new TR_Camps_Table(), (object) ( [ 'invoice' => $invoice ? (object) $invoice : null, 'display_name' => "O'Parent <b>", 'user_email' => 'p@example.test', 'phone' => '+250788000001', 'active_students' => 2, 'camp_name' => 'Camp <i>' ] + (array) db()->t['wp_tr_families'][1] ) ); }
+$r = camp_row( $late ); $l = links( implode( $r ) );
+check( [] === array_diff( [ 'edit', 'record_payment', 'send_reminder_email', 'send_reminder_whatsapp', 'copy_link', 'move', 'delete' ], array_keys( $l ) ) && 7 === count( $l ), 'Camps, unpaid: every action of the old list, and no other' );
+check( false !== strpos( $l['delete'][2], 'onclick="return confirm(' ) && false !== strpos( $l['delete'][1], '_wpnonce=' ) && false !== strpos( $l['copy_link'][1], '_wpnonce=' ) && false !== strpos( $l['record_payment'][1], 'tr_return=camps' ), 'Delete asks first and has its key' );
+check( false === strpos( implode( $r ), '<i>' ) && false !== strpos( $r['parent_name'], '+250788000001' ) && false !== strpos( $r['camp'], '2 children' ), 'the camp with its children, the phone number; escaped' );
+check( [ 'copy_link', 'edit', 'move', 'delete' ] === array_keys( links( implode( camp_row( $paid ) ) ) ) && '—' === camp_row( null )['invoice'], 'Camps, paid: no reminder, no payment to record' );
 
 // ----------------------------------------------------------- page numbers
 $t = new TR_Families_Table(); $p = new ReflectionMethod( $t, 'pagination' ); $p->setAccessible( true );

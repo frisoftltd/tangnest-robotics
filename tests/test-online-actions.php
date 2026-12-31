@@ -7,7 +7,8 @@
  */
 
 require __DIR__ . '/online-site.php';
-foreach ( [ 'admin-menu', 'online-page', 'invoice-actions' ] as $f ) { require_once ROOT . "includes/admin/class-tr-$f.php"; }
+class WP_List_Table { protected $_args = []; public function __construct( $a = [] ) { $this->_args = $a; } }
+foreach ( [ 'admin-menu', 'online-page', 'invoice-actions', 'admin-shell', 'admin-table', 'online-table' ] as $f ) { require_once ROOT . "includes/admin/class-tr-$f.php"; }
 
 $GLOBALS['CAPS'] = [ 'manage_options' ];
 define( 'TR_ACCESS_LINK_UNUSED_EXPIRY_DAYS', 7 ); define( 'TR_ACCESS_GRACE_WINDOW_MINUTES', 120 ); define( 'TR_ACCESS_MAX_DEVICES', 3 );
@@ -22,8 +23,9 @@ function press( string $url, callable $handler ): string {
 function online_row( int $family ): array {
 	$row = clone db()->t['wp_tr_families'][ $family ]; $u = get_userdata( $row->parent_user_id );
 	$row->display_name = $u->display_name; $row->user_email = $u->user_email; $row->package_name = 'Online (made up)'; $row->active_students = 1; $row->invoices = TR_Online::invoices_for_family( $family );
-	$m = new ReflectionMethod( 'TR_Online_Page', 'render_row' ); $m->setAccessible( true ); ob_start(); $m->invoke( null, $row ); $GLOBALS['ROW'] = ob_get_clean();
-	preg_match_all( '#<a href="([^"]*)"[^>]*>(.*?)</a>#s', $GLOBALS['ROW'], $x ); return array_combine( array_map( 'strip_tags', $x[2] ), $x[1] );
+	$table = new TR_Online_Table(); $GLOBALS['ROW'] = ''; foreach ( array_keys( $table->get_columns() ) as $c ) { $GLOBALS['ROW'] .= $table->{"column_$c"}( $row ); }
+	// The whole words are the title of a button that shows fewer.
+	preg_match_all( '#<a (?:title="([^"]*)" )?[^>]*?href="([^"]*)"[^>]*>(.*?)</a>#s', $GLOBALS['ROW'], $x ); return array_combine( array_map( static fn( $t, $w ) => $t ?: strip_tags( $w ), $x[1], $x[3] ), $x[2] );
 }
 $me = start( 1 ); $GLOBALS['ME'] = $staff = wp_insert_user( [ 'user_login' => 'staff', 'user_email' => 'staff@example.test', 'user_pass' => 'x', 'display_name' => 'Staff' ] ); $GLOBALS['SENT'] = [];
 $family = static fn() => [ $menu, 'maybe_handle_family_row_actions' ]; $invoice = [ 'TR_Invoice_Actions', 'maybe_handle_row_actions' ];
@@ -31,7 +33,7 @@ $ON = 'page=tangnest-robotics-online'; $event = static fn() => array_values( arr
 
 $l = online_row( 1 ); $all = [ 'Edit', 'Resend welcome email', 'Send access link (WhatsApp)', 'Send access link (Email)', 'Record payment', 'Waive', 'Send payment reminder (Email)', 'Send payment reminder (WhatsApp)', 'Delete', 'Copy link' ];
 check( [] === array_diff( $all, array_keys( $l ) ), 'an unpaid family: every action is there' );
-check( ! isset( $l['Regenerate link'] ) && ! isset( $l['Revoke'] ) && false !== strpos( $ROW, 'No link sent' ) && false !== strpos( $ROW, 'Message link state' ), 'both link columns; nothing to revoke before there is a link' );
+check( ! isset( $l['Regenerate link'] ) && ! isset( $l['Revoke'] ) && false !== strpos( $ROW, 'No link sent' ) && false !== strpos( $ROW, 'in messages: ' ), 'both link columns; nothing to revoke before there is a link' );
 check( 2 === substr_count( $ROW, 'target="_blank" rel="noopener"' ), 'WhatsApp opens in a new tab' );
 
 check( false !== strpos( $to = press( $l['Resend welcome email'], $family() ), $ON ) && false !== strpos( $to, 'welcome_sent' ) && [ 'welcome', [ $me, 1 ] ] === end( $GLOBALS['SENT'] ), 'welcome email: sent, back to Online with the notice' );

@@ -395,6 +395,29 @@
 .tr-admin .tr-table--students .column-family { width: 16%; }
 .tr-admin .tr-table--students .column-status { width: 10%; }
 .tr-admin .tr-table--students .column-actions { width: 15%; }
+/* Eight columns: the messages without their icon and without "Send", so that two stand side by side. */
+.tr-admin .tr-table--online .column-parent_name { width: 18%; }
+.tr-admin .tr-table--online .column-course { width: 13%; }
+.tr-admin .tr-table--online .column-amount { width: 8.5%; }
+.tr-admin .tr-table--online .column-invoice { width: 9.5%; }
+.tr-admin .tr-table--online .column-enrollment { width: 10.5%; }
+.tr-admin .tr-table--online .column-trial { width: 10.5%; }
+.tr-admin .tr-table--online .column-link_status { width: 18%; }
+.tr-admin .tr-table--online .column-actions { width: 12%; }
+.tr-admin .tr-table--online .tr-row-action a { white-space: normal; }
+.tr-admin .tr-table.tr-table--online .tr-row-action--record_payment a { display: inline-block; }
+.tr-admin .tr-table--online .column-link_status .tr-roomy, .tr-admin .tr-table.tr-table--online .column-link_status .tr-row-action:not(.tr-row-action--copy_link) .tr-admin__icon { display: none; }
+.tr-admin .tr-table--online .tr-pill { white-space: normal; }
+.tr-admin .tr-table--camps .column-parent_name { width: 22%; }
+.tr-admin .tr-table--camps .column-camp { width: 20%; }
+.tr-admin .tr-table--camps .column-amount { width: 10%; }
+.tr-admin .tr-table--camps .column-invoice { width: 11%; }
+.tr-admin .tr-table--camps .column-link_status { width: 20%; }
+.tr-admin .tr-table--camps .column-actions { width: 17%; }
+.tr-admin .tr-part + .tr-part { margin-top: 9px; }
+.tr-admin .tr-narrow { display: none; }
+/* The access link that "Copy link" was pressed for. */
+.tr-admin .tr-link-box { padding: 6px 16px; border: 1px solid #c5dcf5; border-left-width: 1px; border-radius: 9px; background: #edf5fd; box-shadow: none; }
 
 /* ------------------------------------------- forms, and the screens to come */
 .tr-admin .tr-admin__main h2 { margin: 26px 0 12px; color: #0d1830; font: 600 18px/1.35 "TR Inter", sans-serif; }
@@ -427,6 +450,18 @@
 	.tr-admin .tr-table--families .column-invoice { width: 16%; }
 	.tr-admin .tr-table--families .column-link_status { width: 22%; }
 	.tr-admin .tr-table--families .column-actions { width: 14%; }
+	.tr-admin .tr-table--online .column-amount { display: none; }
+	.tr-admin .tr-table--online .tr-narrow { display: block; }
+	.tr-admin .tr-table--online .tr-person > .tr-face { display: none; }
+	.tr-admin .tr-table--online .column-parent_name { width: 19%; }
+	.tr-admin .tr-table--online .column-course { width: 13%; }
+	.tr-admin .tr-table--online .column-invoice { width: 12%; }
+	.tr-admin .tr-table--online .column-enrollment { width: 13%; }
+	.tr-admin .tr-table--online .column-trial { width: 13%; }
+	.tr-admin .tr-table--online .column-link_status { width: 18%; }
+	.tr-admin .tr-table--online .column-actions { width: 12%; }
+	.tr-admin .tr-table--camps .column-amount { width: 13%; }
+	.tr-admin .tr-table--camps .column-camp { width: 17%; }
 	.tr-admin .tr-table--students .column-status { width: 13%; }
 	.tr-admin .tr-table--students .column-student_name { width: 20%; }
 	.tr-admin .tr-table th, .tr-admin .tr-table td { padding-right: 6px; padding-left: 6px; font-size: 13px; }
@@ -476,9 +511,10 @@
 	.tr-admin .tr-table.tr-table.tr-table tr:not(.inline-edit-row):not(.no-items) td:not(#x) { display: block; width: auto; padding: 8px 16px; border: 0; text-align: left; }
 	.tr-admin .tr-table.tr-table.tr-table tr:not(.inline-edit-row):not(.no-items) td:not(#x)::before { position: static; display: block; width: auto; margin: 0 0 3px; color: var(--muted); font-size: 11.5px; font-weight: 600; content: attr(data-colname); }
 	.tr-admin .tr-table.tr-table.tr-table tr:not(.inline-edit-row):not(.no-items) td.column-primary:not(#x)::before, .tr-admin .tr-table .no-items td::before { display: none; }
-	.tr-admin .tr-table--families.tr-table.tr-table tr:not(.inline-edit-row):not(.no-items) td.column-active_students:not(#x) { display: none; }
+	.tr-admin .tr-table--families.tr-table.tr-table tr:not(.inline-edit-row):not(.no-items) td.column-active_students:not(#x), .tr-admin .tr-table--online.tr-table.tr-table tr:not(.inline-edit-row):not(.no-items) td.column-amount:not(#x) { display: none; }
 	.tr-admin .tr-table .tr-row-action a, .tr-admin .tr-more summary { min-height: 40px; padding: 6px 12px; font-size: 13.5px; }
-	.tr-admin .tr-roomy { display: inline; }
+	.tr-admin .tr-roomy, .tr-admin .tr-table--online .column-link_status .tr-roomy { display: inline; }
+	.tr-admin .tr-table--online .tr-person > .tr-face { display: inline-flex; }
 	.tr-admin .tr-table .tr-more .tr-row-action a { min-height: 44px; }
 	.tr-admin .tr-more > div { right: auto; left: 0; }
 	.tr-admin .tr-table tbody tr .tr-more > div, .tr-admin .tr-table tbody tr:nth-child(n+4):nth-last-child(-n+2) .tr-more > div { position: static; margin-top: 6px; box-shadow: none; }

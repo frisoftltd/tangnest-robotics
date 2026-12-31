@@ -261,26 +261,8 @@ class TR_Families_Table extends TR_Admin_Table {
 		return add_query_arg( [ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'action' => 'edit', 'id' => $item->id ], admin_url( 'admin.php' ) );
 	}
 
-	private static function parent_name( object $item ): string {
-		return (string) ( $item->display_name ?? __( '(no user)', 'tangnest-robotics' ) );
-	}
-
 	public function column_parent_name( $item ): string {
-		$name     = self::parent_name( $item );
-		$children = $this->children[ (int) $item->id ] ?? [];
-		$faces    = '';
-		foreach ( array_slice( $children, 0, 3 ) as $child ) {
-			$faces .= self::child_face( (int) $child->id, $child->first_name, 'tr-face--small' );
-		}
-		$names = array_map( static fn( $child ) => $child->first_name, $children );
-		$last  = array_pop( $names );
-
-		return '<div class="tr-person">' . self::parent_face( (int) $item->parent_user_id, $name )
-			. '<div><a class="tr-strong" href="' . esc_url( self::edit_url( $item ) ) . '">' . esc_html( $name ) . '</a>'
-			. self::line( (string) ( $item->user_email ?? '' ) )
-			. ( '' !== (string) ( $item->phone ?? '' ) ? self::line( $item->phone ) : '' )
-			. ( $children ? '<span class="tr-kids">' . $faces . '<span>' . esc_html( $names ? implode( ', ', $names ) . ' & ' . $last : $last ) . '</span></span>' : '' )
-			. '</div></div>';
+		return self::parent_cell( $item, self::edit_url( $item ), [ $item->user_email ?? '', $item->phone ?? '' ], $this->children[ (int) $item->id ] ?? [] );
 	}
 
 	/** Copy and send, the state of both links, and whether the parent has a password. Regenerate and Revoke are under "More...". */
