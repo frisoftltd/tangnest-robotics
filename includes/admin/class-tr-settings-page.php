@@ -17,6 +17,20 @@ class TR_Settings_Page {
 	const CONTACT_NONCE    = 'tr_save_contact';
 	const ADDRESS_NONCE    = 'tr_irembopay_confirm_address';
 
+	/** v0.20.2: the tabs. Each box has its own form, key and button, as before; saving comes back to its tab. */
+	const TABS = [ 'general', 'registration', 'irembopay', 'messaging', 'camp', 'access' ];
+
+	/** The tab of this address; the first one when there is none. */
+	public static function current_tab(): string {
+		$tab = isset( $_GET['tab'] ) && is_string( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
+
+		return in_array( $tab, self::TABS, true ) ? $tab : self::TABS[0];
+	}
+
+	public static function tab_url( string $tab, array $more = [] ): string {
+		return add_query_arg( [ 'page' => self::PAGE ] + ( self::TABS[0] !== $tab ? [ 'tab' => $tab ] : [] ) + $more, admin_url( 'admin.php' ) );
+	}
+
 	public static function maybe_handle_submit(): void {
 		if ( isset( $_POST['tr_settings_nonce'] ) ) {
 			self::handle_settings_save();
@@ -87,7 +101,7 @@ class TR_Settings_Page {
 		], false );
 
 		$bad = implode( ',', array_keys( array_filter( $ok, static fn( $good ) => ! $good ) ) );
-		wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE ] + ( '' === $bad ? [ 'contact_updated' => 1 ] : [ 'contact_bad' => $bad ] ), admin_url( 'admin.php' ) ) );
+		wp_safe_redirect( self::tab_url( 'messaging', '' === $bad ? [ 'contact_updated' => 1 ] : [ 'contact_bad' => $bad ] ) );
 		exit;
 	}
 
@@ -126,7 +140,7 @@ class TR_Settings_Page {
 			'by'            => wp_get_current_user()->user_login,
 		] );
 
-		wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE, 'online_updated' => 1 ], admin_url( 'admin.php' ) ) );
+		wp_safe_redirect( self::tab_url( 'registration', [ 'online_updated' => 1 ] ) );
 		exit;
 	}
 
@@ -163,7 +177,7 @@ class TR_Settings_Page {
 			'by'            => wp_get_current_user()->user_login,
 		] );
 
-		wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE, 'camp_updated' => 1 ], admin_url( 'admin.php' ) ) );
+		wp_safe_redirect( self::tab_url( 'camp', [ 'camp_updated' => 1 ] ) );
 		exit;
 	}
 
@@ -178,7 +192,7 @@ class TR_Settings_Page {
 		update_option( TR_Parent_Dashboard::OPTION_PAGE_ID, $page_id );
 		update_option( TR_Logger::DEBUG_OPTION, ! empty( $_POST['debug_logging'] ) );
 
-		wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE, 'updated' => 1 ], admin_url( 'admin.php' ) ) );
+		wp_safe_redirect( self::tab_url( 'general', [ 'updated' => 1 ] ) );
 		exit;
 	}
 
@@ -191,7 +205,7 @@ class TR_Settings_Page {
 
 		TR_Invoice_Generator::run();
 
-		wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE, 'generated' => 1 ], admin_url( 'admin.php' ) ) );
+		wp_safe_redirect( self::tab_url( 'general', [ 'generated' => 1 ] ) );
 		exit;
 	}
 
@@ -211,7 +225,7 @@ class TR_Settings_Page {
 
 		update_option( TR_Reminder_Scheduler::OPTION_ENABLED_STAGES, $stages );
 
-		wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE, 'reminders_updated' => 1 ], admin_url( 'admin.php' ) ) );
+		wp_safe_redirect( self::tab_url( 'messaging', [ 'reminders_updated' => 1 ] ) );
 		exit;
 	}
 
@@ -226,14 +240,14 @@ class TR_Settings_Page {
 		TR_IremboPay_Settings::confirm_address();
 		TR_Logger::warning( 'Live IremboPay payments confirmed for this address', [ 'confirmed_by' => wp_get_current_user()->user_login ] );
 
-		wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE, 'irembopay_updated' => 1 ], admin_url( 'admin.php' ) ) );
+		wp_safe_redirect( self::tab_url( 'irembopay', [ 'irembopay_updated' => 1 ] ) );
 		exit;
 	}
 
 	/** Nothing is saved when anything is wrong, so a form is never half stored. */
 	private static function irembopay_fail( array $errors ): void {
 		set_transient( self::error_key(), $errors, MINUTE_IN_SECONDS );
-		wp_safe_redirect( admin_url( 'admin.php?page=' . self::PAGE ) );
+		wp_safe_redirect( self::tab_url( 'irembopay' ) );
 		exit;
 	}
 
@@ -315,7 +329,7 @@ class TR_Settings_Page {
 			TR_Logger::warning( $test_mode ? 'IremboPay test mode switched ON' : 'IremboPay test mode switched OFF', [ 'by' => wp_get_current_user()->user_login ] );
 		}
 
-		wp_safe_redirect( add_query_arg( [ 'page' => self::PAGE, 'irembopay_updated' => 1 ], admin_url( 'admin.php' ) ) );
+		wp_safe_redirect( self::tab_url( 'irembopay', [ 'irembopay_updated' => 1 ] ) );
 		exit;
 	}
 
@@ -328,17 +342,34 @@ class TR_Settings_Page {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'tangnest-robotics' ) );
 		}
 
-		$current_page_id = (int) get_option( TR_Parent_Dashboard::OPTION_PAGE_ID, 0 );
-		$enabled_stages   = TR_Reminder_Scheduler::enabled_stages();
 		$irembopay        = TR_IremboPay_Settings::get();
-
 		$irembopay_errors = get_transient( self::error_key() );
 		if ( $irembopay_errors ) {
 			delete_transient( self::error_key() );
 		}
+
+		$tab   = self::current_tab();
+		$names = [
+			'general'      => __( 'General', 'tangnest-robotics' ),
+			'registration' => __( 'Registration Forms', 'tangnest-robotics' ),
+			'irembopay'    => __( 'IremboPay', 'tangnest-robotics' ),
+			'messaging'    => __( 'Reminders & Messaging', 'tangnest-robotics' ),
+			'camp'         => __( 'Camp', 'tangnest-robotics' ),
+			'access'       => __( 'Access & Links', 'tangnest-robotics' ),
+		];
 		?>
-		<?php TR_Admin_Shell::open( [ 'page' => TR_Admin_Menu::PAGE_SETTINGS, 'title' => __( 'Robotics Settings', 'tangnest-robotics' ) ] ); ?>
-			<?php TR_Child_Passwords::render_settings_notice(); ?>
+		<?php
+		TR_Admin_Shell::open( [
+			'page'     => TR_Admin_Menu::PAGE_SETTINGS,
+			'title'    => __( 'Robotics & Billing Settings', 'tangnest-robotics' ),
+			'subtitle' => __( 'Configure the registration forms, IremboPay, reminders, camps and access links. Each box has its own Save button.', 'tangnest-robotics' ),
+		] );
+		?>
+			<ul class="subsubsub">
+				<?php foreach ( $names as $key => $name ) : ?>
+					<li><a href="<?php echo esc_url( self::tab_url( $key ) ); ?>"<?php echo $key === $tab ? ' class="current" aria-current="page"' : ''; ?>><?php echo esc_html( $name ); ?></a></li>
+				<?php endforeach; ?>
+			</ul>
 
 			<?php if ( isset( $_GET['updated'] ) ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Settings saved.', 'tangnest-robotics' ); ?></p></div>
@@ -372,10 +403,45 @@ class TR_Settings_Page {
 
 			<?php if ( ! empty( $irembopay['enabled'] ) && '' === $irembopay['default_product_code'] && TR_Programs::has_active_without_product_code() ) : ?>
 				<div class="notice notice-warning">
-					<p><?php esc_html_e( 'Online payments are enabled, there is no default product code set, and at least one active program has no product code of its own. Parents on those programs will see "Could not start the payment" when they try to pay. Set a default below, or a code on each program.', 'tangnest-robotics' ); ?></p>
+					<p><?php esc_html_e( 'Online payments are enabled, there is no default product code set, and at least one active program has no product code of its own. Parents on those programs will see "Could not start the payment" when they try to pay. Set a default on the IremboPay tab, or a code on each program.', 'tangnest-robotics' ); ?></p>
 				</div>
 			<?php endif; ?>
 
+			<div class="tr-settings tr-settings--<?php echo esc_attr( $tab ); ?>">
+				<?php
+				switch ( $tab ) {
+					case 'registration':
+						self::render_registration();
+						break;
+					case 'irembopay':
+						self::render_irembopay( $irembopay );
+						break;
+					case 'messaging':
+						self::render_messaging();
+						break;
+					case 'camp':
+						self::render_camp();
+						break;
+					case 'access':
+						self::render_access();
+						break;
+					default:
+						self::render_general();
+				}
+				?>
+			</div>
+		<?php TR_Admin_Shell::close(); ?>
+		<?php
+	}
+
+	private static function render_general(): void {
+		$current_page_id = (int) get_option( TR_Parent_Dashboard::OPTION_PAGE_ID, 0 );
+		?>
+		<?php if ( ! TR_Child_Passwords::is_ready() ) : ?>
+			<div class="notice notice-warning"><p><?php esc_html_e( 'Parents cannot see their children\'s passwords yet.', 'tangnest-robotics' ); ?> <a href="<?php echo esc_url( self::tab_url( 'access' ) ); ?>"><?php esc_html_e( 'See Access & Links', 'tangnest-robotics' ); ?></a></p></div>
+		<?php endif; ?>
+		<section class="tr-box">
+			<h2><?php esc_html_e( 'Parent dashboard and log', 'tangnest-robotics' ); ?></h2>
 			<form method="post">
 				<?php wp_nonce_field( self::NONCE, 'tr_settings_nonce' ); ?>
 				<table class="form-table" role="presentation">
@@ -408,8 +474,46 @@ class TR_Settings_Page {
 				</table>
 				<?php submit_button( __( 'Save Settings', 'tangnest-robotics' ) ); ?>
 			</form>
+		</section>
 
-			<?php $contact = TR_App_Data::contact(); ?>
+		<section class="tr-box">
+			<h2><?php esc_html_e( 'Invoices', 'tangnest-robotics' ); ?></h2>
+			<form method="post">
+				<?php wp_nonce_field( self::GENERATE_NONCE, 'tr_generate_invoices_nonce' ); ?>
+				<p><?php esc_html_e( 'Runs the same daily job that checks every active family\'s billing day and creates any invoices that are due today. Safe to run more than once — an invoice already created for the current period is never duplicated.', 'tangnest-robotics' ); ?></p>
+				<?php submit_button( __( 'Generate Invoices Now', 'tangnest-robotics' ), 'secondary' ); ?>
+			</form>
+		</section>
+		<?php
+	}
+
+	private static function render_messaging(): void {
+		$enabled_stages = TR_Reminder_Scheduler::enabled_stages();
+		$contact        = TR_App_Data::contact();
+		?>
+		<section class="tr-box">
+			<h2><?php esc_html_e( 'Payment Reminders', 'tangnest-robotics' ); ?></h2>
+			<form method="post">
+				<?php wp_nonce_field( self::REMINDERS_NONCE, 'tr_reminders_nonce' ); ?>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th><?php esc_html_e( 'Automatic reminders', 'tangnest-robotics' ); ?></th>
+						<td>
+							<?php foreach ( TR_Reminder_Scheduler::STAGE_LABELS as $stage_key => $label ) : ?>
+								<label class="tr-tick">
+									<input type="checkbox" name="reminder_stages[]" value="<?php echo esc_attr( $stage_key ); ?>" <?php checked( ! empty( $enabled_stages[ $stage_key ] ) ); ?>>
+									<?php echo esc_html( $label ); ?>
+								</label>
+							<?php endforeach; ?>
+							<p class="description"><?php esc_html_e( 'Each stage fires at most once per invoice, whether or not it is checked here at the time the invoice was created. Turning a stage off stops it going forward — it does not un-send anything already sent.', 'tangnest-robotics' ); ?></p>
+						</td>
+					</tr>
+				</table>
+				<?php submit_button( __( 'Save Reminder Settings', 'tangnest-robotics' ) ); ?>
+			</form>
+		</section>
+
+		<section class="tr-box">
 			<h2><?php esc_html_e( 'Help for parents', 'tangnest-robotics' ); ?></h2>
 			<p><?php esc_html_e( 'Parents see these on the Help screen of their dashboard. Leave a field empty to show nothing.', 'tangnest-robotics' ); ?></p>
 			<form method="post">
@@ -430,31 +534,13 @@ class TR_Settings_Page {
 				</table>
 				<?php submit_button( __( 'Save Help details', 'tangnest-robotics' ) ); ?>
 			</form>
+		</section>
+		<?php
+	}
 
-			<hr>
-
-			<h2><?php esc_html_e( 'Payment Reminders', 'tangnest-robotics' ); ?></h2>
-			<form method="post">
-				<?php wp_nonce_field( self::REMINDERS_NONCE, 'tr_reminders_nonce' ); ?>
-				<table class="form-table" role="presentation">
-					<tr>
-						<th><?php esc_html_e( 'Automatic reminders', 'tangnest-robotics' ); ?></th>
-						<td>
-							<?php foreach ( TR_Reminder_Scheduler::STAGE_LABELS as $stage_key => $label ) : ?>
-								<label style="display:block;margin-bottom:6px;">
-									<input type="checkbox" name="reminder_stages[]" value="<?php echo esc_attr( $stage_key ); ?>" <?php checked( ! empty( $enabled_stages[ $stage_key ] ) ); ?>>
-									<?php echo esc_html( $label ); ?>
-								</label>
-							<?php endforeach; ?>
-							<p class="description"><?php esc_html_e( 'Each stage fires at most once per invoice, whether or not it is checked here at the time the invoice was created. Turning a stage off stops it going forward — it does not un-send anything already sent.', 'tangnest-robotics' ); ?></p>
-						</td>
-					</tr>
-				</table>
-				<?php submit_button( __( 'Save Reminder Settings', 'tangnest-robotics' ) ); ?>
-			</form>
-
-			<hr>
-
+	private static function render_irembopay( array $irembopay ): void {
+		?>
+		<section class="tr-box">
 			<h2 id="tr-irembopay"><?php esc_html_e( 'IremboPay', 'tangnest-robotics' ); ?></h2>
 
 			<?php if ( TR_IremboPay_Settings::is_live_paused() ) : ?>
@@ -527,10 +613,11 @@ class TR_Settings_Page {
 						<th><label for="tr-irembopay-expiry"><?php esc_html_e( 'Invoice expiry (hours)', 'tangnest-robotics' ); ?></label></th>
 						<td><input type="number" id="tr-irembopay-expiry" name="irembopay_expiry_hours" min="1" value="<?php echo esc_attr( $irembopay['expiry_hours'] ); ?>"></td>
 					</tr>
-					<tr>
+					<tr class="tr-wide">
 						<th><label for="tr-irembopay-webhook-url"><?php esc_html_e( 'Notice address (webhook)', 'tangnest-robotics' ); ?></label></th>
 						<td>
 							<input type="text" id="tr-irembopay-webhook-url" class="regular-text" readonly value="<?php echo esc_attr( TR_IremboPay_Settings::webhook_url() ); ?>" onclick="this.select();">
+							<button type="button" class="button" onclick="var f=document.getElementById('tr-irembopay-webhook-url'); f.select(); f.setSelectionRange(0,99999); document.execCommand('copy');"><?php esc_html_e( 'Copy', 'tangnest-robotics' ); ?></button>
 							<p class="description"><?php esc_html_e( 'Set this address in your IremboPay portal. Until you do, notices still arrive at the old address:', 'tangnest-robotics' ); ?><br><code><?php echo esc_html( TR_IremboPay_Settings::old_webhook_url() ); ?></code></p>
 							<p class="description"><?php esc_html_e( 'Both addresses work for Tangnest Robotics payments, and the log says which one a notice used. Change it only when nothing is sold through WooCommerce any more: notices about WooCommerce orders are not handled at the new address.', 'tangnest-robotics' ); ?></p>
 						</td>
@@ -596,15 +683,19 @@ class TR_Settings_Page {
 				</table>
 				<?php submit_button( __( 'Save IremboPay Settings', 'tangnest-robotics' ) ); ?>
 			</form>
+		</section>
+		<?php
+	}
 
-			<hr>
-
-			<?php $camp_settings = TR_Camp_Registration::settings(); ?>
+	private static function render_camp(): void {
+		$camp_settings = TR_Camp_Registration::settings();
+		?>
+		<section class="tr-box">
 			<h2><?php esc_html_e( 'Camp registration', 'tangnest-robotics' ); ?></h2>
 			<form method="post">
 				<?php wp_nonce_field( self::CAMP_NONCE, 'tr_camp_settings_nonce' ); ?>
 				<table class="form-table" role="presentation">
-					<tr>
+					<tr class="tr-wide">
 						<th><?php esc_html_e( 'Enable camp registration', 'tangnest-robotics' ); ?></th>
 						<td>
 							<label>
@@ -642,10 +733,14 @@ class TR_Settings_Page {
 				</table>
 				<?php submit_button( __( 'Save Camp Settings', 'tangnest-robotics' ) ); ?>
 			</form>
+		</section>
+		<?php
+	}
 
-			<hr>
-
-			<?php $online_settings = TR_Online::settings(); ?>
+	private static function render_registration(): void {
+		$online_settings = TR_Online::settings();
+		?>
+		<section class="tr-box">
 			<h2><?php esc_html_e( 'Online course registration', 'tangnest-robotics' ); ?></h2>
 			<?php if ( isset( $_GET['online_updated'] ) ) : ?>
 				<div class="notice notice-success inline"><p><?php echo esc_html( $online_settings['enabled'] ? __( 'Online registration settings saved — registration is ON.', 'tangnest-robotics' ) : __( 'Online registration settings saved — registration is OFF.', 'tangnest-robotics' ) ); ?></p></div>
@@ -653,7 +748,7 @@ class TR_Settings_Page {
 			<form method="post">
 				<?php wp_nonce_field( self::ONLINE_NONCE, 'tr_online_settings_nonce' ); ?>
 				<table class="form-table" role="presentation">
-					<tr>
+					<tr class="tr-wide">
 						<th><?php esc_html_e( 'Enable online registration', 'tangnest-robotics' ); ?></th>
 						<td>
 							<label>
@@ -687,14 +782,14 @@ class TR_Settings_Page {
 							<p class="description"><?php esc_html_e( 'Who is emailed about each new registration. Leave blank to use the site admin email.', 'tangnest-robotics' ); ?></p>
 						</td>
 					</tr>
-					<tr>
+					<tr class="tr-wide">
 						<th><label for="tr-online-consent"><?php esc_html_e( 'Parental consent wording', 'tangnest-robotics' ); ?></label></th>
 						<td>
 							<textarea id="tr-online-consent" name="online_consent_text" rows="4" class="large-text"><?php echo esc_textarea( $online_settings['consent_text'] ); ?></textarea>
 							<p class="description"><?php esc_html_e( 'Shown beside the consent tickbox on the form. Have the final wording confirmed by whoever advises Tangnest on data protection (children\'s data). Clear the box to go back to the default text.', 'tangnest-robotics' ); ?></p>
 						</td>
 					</tr>
-					<tr>
+					<tr class="tr-wide">
 						<th><label for="tr-online-grace"><?php esc_html_e( 'Free trials', 'tangnest-robotics' ); ?></label></th>
 						<td>
 							<p><label for="tr-online-grace"><?php esc_html_e( 'Grace days after the trial ends', 'tangnest-robotics' ); ?></label>
@@ -706,7 +801,7 @@ class TR_Settings_Page {
 							<p class="description"><?php esc_html_e( 'The trial length itself is set per package. Every child gets one free trial, when they are enrolled for the first time; you can extend it, switch it off or give one on the family screen. The limit counts families: a new family that registers when it is reached is pay-first. There is no email or SMS check on this form, so the limit is what stops fake registrations filling the course.', 'tangnest-robotics' ); ?></p>
 						</td>
 					</tr>
-					<tr>
+					<tr class="tr-wide">
 						<th><label for="tr-online-trial-terms"><?php esc_html_e( 'Trial terms wording', 'tangnest-robotics' ); ?></label></th>
 						<td>
 							<textarea id="tr-online-trial-terms" name="online_trial_terms_text" rows="3" class="large-text"><?php echo esc_textarea( $online_settings['trial_terms_text'] ); ?></textarea>
@@ -716,16 +811,33 @@ class TR_Settings_Page {
 				</table>
 				<?php submit_button( __( 'Save Online Settings', 'tangnest-robotics' ) ); ?>
 			</form>
+		</section>
+		<?php
+	}
 
-			<hr>
+	/** Two things that are not settings of this screen: they are shown here so that staff can see how they stand. */
+	private static function render_access(): void {
+		$base = home_url( '/' . TR_Parent_Dashboard::short_link_base() . '/' );
+		?>
+		<section class="tr-box">
+			<h2><?php esc_html_e( 'Short access links', 'tangnest-robotics' ); ?></h2>
+			<p><?php esc_html_e( 'The access links that parents get begin with this address:', 'tangnest-robotics' ); ?> <code><?php echo esc_html( $base ); ?></code></p>
+			<p class="description"><?php echo esc_html( 'go' === TR_Parent_Dashboard::short_link_base()
+				? __( 'The plugin uses "/go/" because another rule on this site already has "/p/". Nothing to do.', 'tangnest-robotics' )
+				: __( 'The plugin chose it by itself. Nothing to do.', 'tangnest-robotics' ) ); ?></p>
+			<?php if ( '' === TR_Parent_Dashboard::get_url() ) : ?>
+				<p><strong><?php esc_html_e( 'The links do not work yet: no parent dashboard page is chosen.', 'tangnest-robotics' ); ?></strong> <a href="<?php echo esc_url( self::tab_url( 'general' ) ); ?>"><?php esc_html_e( 'Choose it on the General tab', 'tangnest-robotics' ); ?></a></p>
+			<?php endif; ?>
+		</section>
 
-			<h2><?php esc_html_e( 'Invoices', 'tangnest-robotics' ); ?></h2>
-			<form method="post">
-				<?php wp_nonce_field( self::GENERATE_NONCE, 'tr_generate_invoices_nonce' ); ?>
-				<p><?php esc_html_e( 'Runs the same daily job that checks every active family\'s billing day and creates any invoices that are due today. Safe to run more than once — an invoice already created for the current period is never duplicated.', 'tangnest-robotics' ); ?></p>
-				<?php submit_button( __( 'Generate Invoices Now', 'tangnest-robotics' ), 'secondary' ); ?>
-			</form>
-		<?php TR_Admin_Shell::close(); ?>
+		<section class="tr-box">
+			<h2><?php esc_html_e( 'Children\'s passwords', 'tangnest-robotics' ); ?></h2>
+			<?php if ( TR_Child_Passwords::is_ready() ) : ?>
+				<p><?php esc_html_e( 'The key in wp-config.php is in order: parents can see their children\'s passwords on their dashboard. The key itself is never shown here.', 'tangnest-robotics' ); ?></p>
+			<?php else : ?>
+				<?php TR_Child_Passwords::render_settings_notice(); ?>
+			<?php endif; ?>
+		</section>
 		<?php
 	}
 }

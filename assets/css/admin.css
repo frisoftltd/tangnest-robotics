@@ -21,86 +21,9 @@
 	min-width: 260px;
 }
 
-.tr-invoice-summary {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 12px;
-	margin: 16px 0;
-}
-
-.tr-invoice-summary__item {
-	background: #fff;
-	border: 1px solid #dcdcde;
-	border-radius: 6px;
-	padding: 12px 20px;
-	min-width: 160px;
-}
-
-.tr-invoice-summary__label {
-	display: block;
-	font-size: 12px;
-	text-transform: uppercase;
-	letter-spacing: 0.04em;
-	color: #646970;
-	margin-bottom: 4px;
-}
-
-.tr-invoice-summary__value {
-	display: block;
-	font-size: 20px;
-	font-weight: 600;
-	color: #1a2535;
-}
-
-.tr-invoice-summary__value--good {
-	color: #0d9494;
-}
-
-.tr-invoice-summary__value--bad {
-	color: #b3261e;
-}
-
 .tr-invoice-meta {
 	font-size: 11px;
 	color: #8a8f98;
-}
-
-.tr-monthly-summary {
-	margin: 0 0 16px;
-}
-
-.tr-monthly-summary__heading {
-	margin: 0 0 8px;
-}
-
-.tr-monthly-summary__toggle {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	text-decoration: none;
-	font-size: 14px;
-}
-
-.tr-monthly-summary__arrow {
-	font-size: 11px;
-}
-
-.tr-monthly-summary__table {
-	max-width: 760px;
-}
-
-.tr-monthly-summary__table th.tr-num,
-.tr-monthly-summary__table td.tr-num {
-	text-align: right;
-}
-
-.tr-monthly-summary__row--current {
-	background: #e6fbfb;
-}
-
-.tr-monthly-summary__total td {
-	font-weight: 600;
-	border-top: 2px solid #dcdcde;
 }
 
 .tr-warning-flag {
@@ -434,14 +357,127 @@
 .tr-admin .tr-admin__main .button:not(.button-primary) { border-radius: 7px; }
 .tr-admin .tr-family-history { margin: 0; padding: 12px 20px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .tr-admin .tr-family-history li { margin: 0; padding: 5px 0; }
-.tr-admin .tr-invoice-summary__item, .tr-admin .widefat { border-color: var(--line); border-radius: 10px; }
+.tr-admin .widefat { border-color: var(--line); border-radius: 10px; }
 /* Tables that still have all their old columns: they scroll in their own box, never the page. */
 .tr-admin .widefat:not(.tr-table) { display: block; overflow-x: auto; }
 .tr-admin .widefat:not(.tr-table) th, .tr-admin .widefat:not(.tr-table) td { min-width: 84px; overflow-wrap: break-word; }
 .tr-admin .widefat:not(.tr-table) .check-column { min-width: 0; }
 .tr-admin .widefat:not(.tr-table) th { white-space: nowrap; }
 
+/* ------------------------------------- Packages, Invoices, Settings (v0.20.2) */
+.tr-admin .tr-admin__tile strong.is-words { display: -webkit-box; overflow: hidden; font-size: 17px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.tr-admin .tr-box { margin: 0 0 20px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 10px; background: #fff; box-shadow: 0 1px 3px rgba(17, 28, 48, .06); }
+.tr-admin .tr-admin__main .tr-box > h2 { margin: 0 0 12px; font-size: 16.5px; }
+.tr-admin .tr-box > :last-child, .tr-admin .tr-box > form > :last-child { margin-bottom: 0; }
+.tr-admin .tr-box--fold { padding: 0; }
+.tr-admin .tr-box--fold > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 20px; border-radius: 10px; }
+.tr-admin .tr-box--fold > summary::after { flex: none; width: 8px; height: 8px; margin: 0 4px 4px auto; border: solid var(--muted); border-width: 0 1.8px 1.8px 0; transform: rotate(45deg); content: ""; }
+.tr-admin .tr-box--fold[open] > summary { border-bottom: 1px solid var(--line); border-radius: 10px 10px 0 0; background: #fbfcfe; }
+.tr-admin .tr-box--fold[open] > summary::after { margin-bottom: -4px; transform: rotate(-135deg); }
+.tr-admin .tr-admin__main .tr-box--fold h2 { min-width: 0; margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+
+.tr-admin .tr-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 20px; padding: 18px 20px; }
+.tr-admin .tr-fields p { margin: 0; }
+.tr-admin .tr-fields__all { grid-column: 1 / -1; }
+.tr-admin .tr-fields__two, .tr-admin .tr-fields__four { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; }
+.tr-admin .tr-fields__four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tr-admin .tr-fields fieldset { min-width: 0; margin: 0; padding: 12px 16px 14px; border: 1px solid var(--line); border-radius: 9px; background: #fbfcfe; }
+.tr-admin .tr-fields legend { padding: 0 6px; margin-left: -6px; font-weight: 600; }
+.tr-admin .tr-fields label:not(.tr-tick) { display: block; margin: 0 0 5px; font-size: 13.5px; font-weight: 500; }
+.tr-admin .tr-fields input:not([type=checkbox]):not([type=submit]), .tr-admin .tr-fields select, .tr-admin .tr-fields textarea { width: 100%; }
+.tr-admin .tr-fields .description { display: block; max-width: none; margin: 5px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.tr-admin .tr-fields__two > p + .description, .tr-admin .tr-fields .tr-tick + .tr-fields__two { margin-top: 10px; }
+.tr-admin .tr-fields__end { display: flex; align-items: center; gap: 14px; }
+.tr-admin .tr-tick { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; }
+.tr-admin .tr-tick input { flex: none; margin: 1px 0 0; }
+
+.tr-admin .tr-form-state { display: flex; align-items: flex-start; gap: 6px; font-size: 13px; }
+.tr-admin .tr-form-state + .tr-form-state { margin-top: 4px; }
+.tr-admin .tr-form-state .tr-admin__icon { width: 16px; height: 16px; margin-top: 1px; }
+.tr-admin .tr-form-state--yes .tr-admin__icon { color: #14804a; }
+.tr-admin .tr-form-state--no { color: var(--muted); }
+.tr-admin .tr-form-state--held .tr-admin__icon { color: #8a6d00; }
+.tr-admin .tr-table--packages .column-name { width: 18%; }
+.tr-admin .tr-table--packages .column-course { width: 11%; }
+.tr-admin .tr-table--packages .column-code { width: 11%; font-family: inherit; }
+.tr-admin .tr-table--packages .column-price { width: 13%; }
+.tr-admin .tr-table--packages .column-form { width: 13%; }
+.tr-admin .tr-table--packages .column-families { width: 7.5%; }
+.tr-admin .tr-table--packages .column-status { width: 7%; }
+.tr-admin .tr-table--packages .column-actions { width: 19.5%; }
+.tr-admin .tr-list:has(.tr-table--packages) .tablenav.top { display: none; }
+
+.tr-admin .tr-admin__tiles--aside .tr-mini { grid-column: 1 / -1; }
+.tr-admin .tr-admin__tiles--aside .tr-admin__tile-name { font-size: 13px; letter-spacing: -.01em; }
+.tr-admin .tr-admin__main .tr-mini h2 { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 10px; margin: 0 0 6px; font-size: 14.5px; }
+.tr-admin .tr-mini h2 small { color: #6b7690; font-size: 11px; font-weight: 400; }
+.tr-admin .tr-mini table { width: 100%; margin: 0 0 8px; border-spacing: 0; }
+.tr-admin .tr-mini th, .tr-admin .tr-mini td { padding: 5px 0 5px 6px; border-bottom: 1px solid #edf0f5; font-size: 12px; text-align: right; white-space: nowrap; }
+.tr-admin .tr-mini th { color: var(--muted); font-size: 11px; font-weight: 500; }
+.tr-admin .tr-mini th:first-child, .tr-admin .tr-mini td:first-child { padding-left: 0; text-align: left; }
+.tr-admin .tr-mini a { text-decoration: none; }
+.tr-admin .tr-mini a[aria-current] { font-weight: 700; }
+.tr-admin .tr-mini .tr-link { margin-top: auto; font-size: 12.5px; }
+.tr-admin .tr-monthly-summary { overflow-x: auto; }
+.tr-admin .tr-monthly-summary__table { width: 100%; border-spacing: 0; }
+.tr-admin .tr-monthly-summary__table th, .tr-admin .tr-monthly-summary__table td { padding: 8px 10px; border-bottom: 1px solid #edf0f5; text-align: left; white-space: nowrap; }
+.tr-admin .tr-monthly-summary__table .tr-num { text-align: right; }
+.tr-admin .tr-monthly-summary__row--current > * { background: #e8f8fa; }
+.tr-admin .tr-monthly-summary__total td { border-top: 2px solid var(--line); border-bottom: 0; font-weight: 600; }
+
+.tr-admin .tr-table .check-column { width: 36px; padding: 0 0 0 14px; text-align: left; vertical-align: middle; }
+.tr-admin .tr-table .check-column input { margin: 0; }
+.tr-admin .tr-table--invoices .column-id { width: 4%; padding-left: 4px; }
+.tr-admin .tr-table--invoices .column-family { width: 12.5%; }
+.tr-admin .tr-table--invoices .column-period { width: 10%; }
+.tr-admin .tr-table--invoices .column-amount { width: 8.5%; }
+.tr-admin .tr-table--invoices .column-status { width: 8.5%; }
+.tr-admin .tr-table--invoices .column-due_date { width: 8%; }
+.tr-admin .tr-table--invoices .column-paid_at { width: 8%; }
+.tr-admin .tr-table--invoices .column-payment_method { width: 8.5%; }
+.tr-admin .tr-table--invoices .column-reminder { width: 13.5%; }
+.tr-admin .tr-table--invoices .column-actions { width: 17%; }
+.tr-admin .tr-table--invoices .column-reminder .tr-row-actions { gap: 5px; }
+.tr-admin .tr-table.tr-table--invoices .column-reminder .tr-row-action a { padding-right: 7px; padding-left: 7px; }
+.tr-admin .tr-table--invoices .column-reminder .tr-admin__icon { display: none; }
+.tr-admin .tr-table--invoices th.sortable a, .tr-admin .tr-table--invoices th.sorted a { display: flex; align-items: center; gap: 2px; }
+.tr-admin .tr-table--invoices .sorting-indicators { flex: none; margin: 0; }
+
+.tr-admin .tr-settings .form-table, .tr-admin .tr-settings .form-table > tbody, .tr-admin .tr-settings .form-table > tbody > tr, .tr-admin .tr-settings .form-table > tbody > tr > * { display: block; width: auto; }
+.tr-admin .tr-admin__main .tr-settings form > .form-table { margin: 0 0 16px; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.tr-admin .tr-settings .form-table > tbody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 28px; }
+.tr-admin .tr-settings .form-table > tbody > tr.tr-wide, .tr-admin .tr-settings .form-table > tbody > tr:only-child { grid-column: 1 / -1; }
+.tr-admin .tr-settings form > .form-table > tbody > tr > * { padding: 0; border: 0; }
+.tr-admin .tr-settings form > .form-table > tbody > tr > th { margin: 0 0 6px; font-weight: 600; }
+.tr-admin .tr-settings .description { max-width: 720px; }
+.tr-admin .tr-settings p.submit { margin: 0; padding: 0; }
+.tr-admin .tr-settings form input.regular-text, .tr-admin .tr-settings form textarea { width: 100%; max-width: 560px; }
+.tr-admin .tr-admin__main .tr-settings #tr-irembopay-webhook-url { width: calc(100% - 84px); margin: 0 4px 0 0; }
+.tr-admin .tr-settings input[type=checkbox] { vertical-align: middle; }
+
+@media (min-width: 1500px) {
+	.tr-admin .tr-admin__tiles--aside { grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 392px); gap: 14px; }
+	.tr-admin .tr-admin__tiles--aside .tr-mini { grid-column: auto; }
+	.tr-admin .tr-admin__tiles--aside .tr-admin__tile:not(.tr-mini) { flex-direction: column; gap: 10px; padding: 14px; }
+	.tr-admin .tr-admin__tiles--aside .tr-admin__tile:not(.tr-mini) strong { font-size: 18px; white-space: nowrap; }
+}
 @media (max-width: 1499px) {
+	.tr-admin .tr-table--packages .column-name { width: 17%; }
+	.tr-admin .tr-table--packages .column-form { width: 14%; }
+	.tr-admin .tr-table--packages .column-families { width: 8.5%; }
+	.tr-admin .tr-table--packages .column-status { width: 10%; }
+	.tr-admin .tr-table--packages .column-actions { width: 16%; }
+	/* Invoices: the paid date and the method stand under the status. */
+	.tr-admin .tr-table--invoices .column-paid_at, .tr-admin .tr-table--invoices .column-payment_method { display: none; }
+	.tr-admin .tr-table--invoices .tr-narrow { display: block; }
+	.tr-admin .tr-table--invoices .column-id { width: 6%; }
+	.tr-admin .tr-table--invoices .column-family { width: 16%; }
+	.tr-admin .tr-table--invoices .column-period { width: 12%; }
+	.tr-admin .tr-table--invoices .column-amount { width: 12%; }
+	.tr-admin .tr-table--invoices .column-status { width: 13%; }
+	.tr-admin .tr-table--invoices .column-due_date { width: 10%; }
+	.tr-admin .tr-table--invoices .column-reminder { width: 12%; }
+	.tr-admin .tr-table--invoices .column-actions { width: 15%; }
 	/* The children stand under the parent already. */
 	.tr-admin .tr-table--families .column-active_students { display: none; }
 	.tr-admin .tr-table--families .column-parent_name { width: 22%; }
@@ -498,6 +534,8 @@
 	.tr-admin .tr-admin__staff > span { display: none; }
 }
 @media (max-width: 1100px) {
+	.tr-admin .tr-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.tr-admin .tr-fields__four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.tr-admin .tr-admin__tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -514,6 +552,18 @@
 	.tr-admin .tr-table--families.tr-table.tr-table tr:not(.inline-edit-row):not(.no-items) td.column-active_students:not(#x), .tr-admin .tr-table--online.tr-table.tr-table tr:not(.inline-edit-row):not(.no-items) td.column-amount:not(#x) { display: none; }
 	.tr-admin .tr-table .tr-row-action a, .tr-admin .tr-more summary { min-height: 40px; padding: 6px 12px; font-size: 13.5px; }
 	.tr-admin .tr-roomy, .tr-admin .tr-table--online .column-link_status .tr-roomy { display: inline; }
+	.tr-admin .tr-table--invoices.tr-table.tr-table tr:not(.inline-edit-row):not(.no-items) td.column-paid_at:not(#x), .tr-admin .tr-table--invoices.tr-table.tr-table tr:not(.inline-edit-row):not(.no-items) td.column-payment_method:not(#x) { display: none; }
+	/* The tick box stands at the top right of its card; the one for all of them above the list. */
+	.tr-admin .tr-table--invoices tbody tr:not(.no-items) { position: relative; }
+	.tr-admin .tr-table.tr-table--invoices tbody tr:not(.no-items) > .check-column.check-column:not(#x) { position: absolute; z-index: 1; top: 10px; right: 12px; display: block; width: auto; padding: 0; border: 0; background: none; }
+	.tr-admin .tr-table.tr-table--invoices tbody tr:not(.no-items) > .check-column.check-column:not(#x)::before { display: none; }
+	.tr-admin .tr-table.tr-table--invoices tbody tr > .column-family { display: block; width: auto; padding: 4px 16px 10px; }
+	.tr-admin .tr-table.tr-table--invoices thead { display: block; }
+	.tr-admin .tr-table.tr-table--invoices thead tr { display: block; margin: 0 0 8px; }
+	.tr-admin .tr-table.tr-table--invoices thead tr > :not(.check-column) { display: none; }
+	.tr-admin .tr-table.tr-table--invoices.tr-table--invoices thead tr > .check-column.check-column:not(#x) { display: flex; align-items: center; gap: 8px; width: auto; padding: 0 2px; border: 0; }
+	.tr-admin .tr-table.tr-table--invoices thead .check-column label { position: static; width: auto; min-width: 0; height: auto; margin: 0; padding: 0; }
+	.tr-admin .tr-table--invoices thead .check-column .screen-reader-text { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; font-size: 13.5px; font-weight: 500; }
 	.tr-admin .tr-table--online .tr-person > .tr-face { display: inline-flex; }
 	.tr-admin .tr-table.tr-table--online .tr-row-action--record_payment a { padding-top: 10px; padding-bottom: 10px; }
 	.tr-admin .tr-table .tr-more .tr-row-action a { min-height: 44px; }
@@ -554,6 +604,12 @@
 	.tr-admin .subsubsub a { padding: 11px 9px; }
 	.tr-admin .tr-table__pages .page-numbers { min-width: 40px; height: 40px; }
 	.tr-admin form > .form-table > tbody > tr > * { padding: 10px 14px; border-bottom: 0; }
+	.tr-admin .tr-box { padding: 14px; }
+	.tr-admin .tr-box--fold { padding: 0; }
+	.tr-admin .tr-box--fold > summary { padding: 6px 14px; }
+	.tr-admin .tr-fields { padding: 14px; }
+	.tr-admin .tr-fields, .tr-admin .tr-fields > .tr-fields__two, .tr-admin .tr-settings .form-table > tbody { grid-template-columns: minmax(0, 1fr); }
+	.tr-admin .tr-fields input:not([type=checkbox]):not([type=submit]), .tr-admin .tr-fields select { min-height: 44px; }
 }
 @media (max-width: 480px) {
 	.tr-admin .tr-admin__crumbs { visibility: hidden; }

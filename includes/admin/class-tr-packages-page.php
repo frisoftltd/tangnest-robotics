@@ -229,7 +229,7 @@ class TR_Packages_Page {
 		exit;
 	}
 
-	private static function edit_url( int $id ): string {
+	public static function edit_url( int $id ): string {
 		$args = [ 'page' => self::PAGE ];
 		if ( $id > 0 ) {
 			$args['edit'] = $id;
@@ -237,7 +237,7 @@ class TR_Packages_Page {
 		return add_query_arg( $args, admin_url( 'admin.php' ) );
 	}
 
-	private static function row_action_url( int $id, string $action ): string {
+	public static function row_action_url( int $id, string $action ): string {
 		return wp_nonce_url(
 			add_query_arg( [ 'page' => self::PAGE, 'tr_row_action' => $action, 'id' => $id ], admin_url( 'admin.php' ) ),
 			'tr_package_row_action_' . $id
@@ -261,7 +261,25 @@ class TR_Packages_Page {
 			delete_transient( self::error_key() );
 		}
 		?>
-		<?php TR_Admin_Shell::open( [ 'page' => TR_Admin_Menu::PAGE_PACKAGES, 'title' => __( 'Packages', 'tangnest-robotics' ) ] ); ?>
+		<?php
+		$now = TR_Admin_Stats::packages();
+		$top = $now['top'];
+		TR_Admin_Shell::open( [
+			'page'     => TR_Admin_Menu::PAGE_PACKAGES,
+			'title'    => __( 'Course Packages', 'tangnest-robotics' ),
+			'subtitle' => __( 'Configure learning packages, prices, public registration options, and IremboPay codes.', 'tangnest-robotics' ),
+			'buttons'  => [ [ __( 'Create New Package', 'tangnest-robotics' ), add_query_arg( [ 'page' => self::PAGE, 'add' => 1 ], admin_url( 'admin.php' ) ) . '#tr-package', true ] ],
+			'tiles'    => [
+				/* translators: 1: packages on the online form, 2: packages on the camp form */
+				[ 'blue', 'packages', __( 'Active Packages', 'tangnest-robotics' ), number_format_i18n( $now['active'] ), sprintf( __( 'Online form: %1$d | camp form: %2$d', 'tangnest-robotics' ), $now['online'], $now['camp'] ), $now['at'] ],
+				/* translators: %d: number of families */
+				[ 'turquoise', 'families', __( 'Total Enrolled Families', 'tangnest-robotics' ), number_format_i18n( $now['families'] ), sprintf( __( 'On active packages, %d active', 'tangnest-robotics' ), $now['families_active'] ), $now['at'] ],
+				/* translators: %d: number of families */
+				[ 'purple', 'top', __( 'Top Package', 'tangnest-robotics' ), $top['name'] ?? '—', null === $top ? __( 'No family has a package yet', 'tangnest-robotics' ) : sprintf( _n( '%d family', '%d families', $top['families'], 'tangnest-robotics' ), $top['families'] ), $now['at'], null !== $top ],
+				[ 'green', 'money', __( 'Standard Price', 'tangnest-robotics' ), isset( $top['price'] ) ? number_format( $top['price'] ) . ' RWF' : '—', __( '1 child, per month', 'tangnest-robotics' ), $now['at'] ],
+			],
+		] );
+		?>
 
 			<?php self::render_notices(); ?>
 
@@ -275,141 +293,146 @@ class TR_Packages_Page {
 				</div>
 			<?php endif; ?>
 
-			<h2><?php echo $program ? esc_html__( 'Edit Package', 'tangnest-robotics' ) : esc_html__( 'Add Package', 'tangnest-robotics' ); ?></h2>
-			<form method="post">
-				<?php wp_nonce_field( self::NONCE, 'tr_program_nonce' ); ?>
-				<input type="hidden" name="program_id" value="<?php echo esc_attr( $program->id ?? 0 ); ?>">
-				<table class="form-table" role="presentation">
-					<tr>
-						<th><label for="tr-name"><?php esc_html_e( 'Name', 'tangnest-robotics' ); ?></label></th>
-						<td><input type="text" id="tr-name" name="name" class="regular-text" required value="<?php echo esc_attr( $program->name ?? '' ); ?>"></td>
-					</tr>
-					<tr>
-						<th><?php esc_html_e( 'Public registration', 'tangnest-robotics' ); ?></th>
-						<td>
-							<label>
-								<input type="checkbox" name="show_on_registration" value="1" <?php checked( ! empty( $program->show_on_registration ) ); ?>>
-								<?php esc_html_e( 'Show on registration form', 'tangnest-robotics' ); ?>
-							</label>
-							<p class="description"><?php esc_html_e( 'Lets parents register themselves for this package from the public form. It appears there only when it is active, priced for 1–3 children and has a product code — the Packages list tells you if a ticked package is held back and why.', 'tangnest-robotics' ); ?></p>
-						</td>
-					</tr>
-					<tr>
-						<th><?php esc_html_e( 'Online course form', 'tangnest-robotics' ); ?></th>
-						<td>
-							<label>
-								<input type="checkbox" name="show_on_online_form" value="1" <?php checked( ! empty( $program->show_on_online_form ) ); ?>>
-								<?php esc_html_e( 'Show on the online course registration form', 'tangnest-robotics' ); ?>
-							</label>
-							<p style="margin-top:8px;">
-								<label for="tr-tutor-course"><?php esc_html_e( 'Tutor course ID', 'tangnest-robotics' ); ?></label><br>
-								<input type="number" id="tr-tutor-course" name="tutor_course_id" min="0" step="1" class="small-text" value="<?php echo esc_attr( ! empty( $program->tutor_course_id ) ? $program->tutor_course_id : '' ); ?>">
-							</p>
-							<p style="margin-top:8px;">
-								<label for="tr-trial-days"><?php esc_html_e( 'Free trial (days)', 'tangnest-robotics' ); ?></label><br>
-								<input type="number" id="tr-trial-days" name="trial_days" min="0" max="<?php echo esc_attr( TR_Online_Trials::MAX_TRIAL_DAYS ); ?>" step="1" class="small-text" value="<?php echo esc_attr( ! empty( $program->trial_days ) ? $program->trial_days : '' ); ?>">
-								<span class="description"><?php echo esc_html( sprintf( /* translators: %d: maximum */ __( 'Blank or 0 = no trial (children are enrolled only after payment). Otherwise children are enrolled at once and the invoice is due on the last trial day. Maximum %d. Changing it never changes a trial that is already running.', 'tangnest-robotics' ), TR_Online_Trials::MAX_TRIAL_DAYS ) ); ?></span>
-							</p>
-							<p class="description"><?php esc_html_e( 'Children are enrolled in this Tutor course once the invoice is paid (immediately, if a free trial is set). It appears on the online form only when it is active, priced for 1–4 children (including the additional-child price), has a product code and a Tutor course. Separate from the camp form tickbox above.', 'tangnest-robotics' ); ?></p>
-						</td>
-					</tr>
-					<tr>
-						<th><label for="tr-course"><?php esc_html_e( 'Course', 'tangnest-robotics' ); ?></label></th>
-						<td>
-							<input type="text" id="tr-course" name="course" class="regular-text" value="<?php echo esc_attr( $program->course ?? '' ); ?>">
-							<p class="description"><?php esc_html_e( 'A label only — grouping for your own reference. No longer used to match a family to a package automatically.', 'tangnest-robotics' ); ?></p>
-						</td>
-					</tr>
-					<tr>
-						<th><label for="tr-child-count"><?php esc_html_e( 'Typical number of children', 'tangnest-robotics' ); ?></label></th>
-						<td>
-							<select id="tr-child-count" name="child_count">
-								<option value=""><?php esc_html_e( '— Select —', 'tangnest-robotics' ); ?></option>
-								<?php foreach ( [ 1, 2, 3 ] as $n ) : ?>
-									<option value="<?php echo esc_attr( $n ); ?>" <?php selected( (int) ( $program->child_count ?? 0 ), $n ); ?>><?php echo esc_html( $n ); ?></option>
-								<?php endforeach; ?>
-							</select>
-							<p class="description"><?php esc_html_e( 'A label only — this package now carries a full price table below and covers any number of children.', 'tangnest-robotics' ); ?></p>
-						</td>
-					</tr>
-					<tr>
-						<th><label for="tr-product-code"><?php esc_html_e( 'IremboPay product code', 'tangnest-robotics' ); ?></label></th>
-						<td>
-							<input type="text" id="tr-product-code" name="irembopay_product_code" class="regular-text" placeholder="PC-XXXXXXXX" required value="<?php echo esc_attr( $program->irembopay_product_code ?? '' ); ?>">
-							<p class="description"><?php esc_html_e( 'From the IremboPay merchant dashboard. Required for an active package — IremboPay accepts any amount against a valid code (confirmed v0.9.4), but still needs the code itself.', 'tangnest-robotics' ); ?></p>
-						</td>
-					</tr>
-					<tr>
-						<th><?php esc_html_e( 'Monthly price by number of children', 'tangnest-robotics' ); ?></th>
-						<td>
-							<table class="form-table" role="presentation" style="margin:0;">
-								<tr>
-									<th style="padding-left:0;"><label for="tr-price-1"><?php esc_html_e( '1 child (RWF)', 'tangnest-robotics' ); ?></label></th>
-									<td><input type="number" id="tr-price-1" name="price_1_child" step="0.01" min="0" value="<?php echo esc_attr( $program->price_1_child ?? '' ); ?>"></td>
-								</tr>
-								<tr>
-									<th style="padding-left:0;"><label for="tr-price-2"><?php esc_html_e( '2 children (RWF)', 'tangnest-robotics' ); ?></label></th>
-									<td><input type="number" id="tr-price-2" name="price_2_children" step="0.01" min="0" value="<?php echo esc_attr( $program->price_2_children ?? '' ); ?>"></td>
-								</tr>
-								<tr>
-									<th style="padding-left:0;"><label for="tr-price-3"><?php esc_html_e( '3 children (RWF)', 'tangnest-robotics' ); ?></label></th>
-									<td><input type="number" id="tr-price-3" name="price_3_children" step="0.01" min="0" value="<?php echo esc_attr( $program->price_3_children ?? '' ); ?>"></td>
-								</tr>
-								<tr>
-									<th style="padding-left:0;"><label for="tr-price-4"><?php esc_html_e( 'Each additional child (RWF)', 'tangnest-robotics' ); ?></label></th>
-									<td><input type="number" id="tr-price-4" name="price_additional_child" step="0.01" min="0" value="<?php echo esc_attr( $program->price_additional_child ?? '' ); ?>"></td>
-								</tr>
-							</table>
-							<p class="description"><?php esc_html_e( 'Leave any of these blank if that count doesn\'t apply yet — a family needing an unset count cannot be saved until it\'s filled in here. "Each additional child" is added per child beyond 3, not a flat cap.', 'tangnest-robotics' ); ?></p>
-						</td>
-					</tr>
-					<tr>
-						<th><label for="tr-fee"><?php esc_html_e( 'Legacy monthly amount (RWF)', 'tangnest-robotics' ); ?></label></th>
-						<td>
-							<input type="number" id="tr-fee" name="default_monthly_fee" step="0.01" min="0" value="<?php echo esc_attr( $program->default_monthly_fee ?? '0.00' ); ?>">
-							<p class="description"><?php esc_html_e( 'No longer read for billing (v0.10.0) — kept only so old data isn\'t lost. Use the price table above.', 'tangnest-robotics' ); ?></p>
-						</td>
-					</tr>
-					<tr>
-						<th><label for="tr-duration"><?php esc_html_e( 'Default duration (months)', 'tangnest-robotics' ); ?></label></th>
-						<td>
-							<input type="number" id="tr-duration" name="duration_months" min="0" max="36" value="<?php echo esc_attr( $duration_display ); ?>">
-							<p class="description"><?php esc_html_e( 'Optional (v0.10.0) — only used to default a new family\'s end date when they start. A family\'s own programme dates are authoritative and can run for a different length. Leave blank if this course has no fixed length.', 'tangnest-robotics' ); ?></p>
-						</td>
-					</tr>
-					<tr>
-						<th><label for="tr-notes"><?php esc_html_e( 'Notes', 'tangnest-robotics' ); ?></label></th>
-						<td>
-							<textarea id="tr-notes" name="notes" rows="3" class="large-text"><?php echo esc_textarea( $program->notes ?? '' ); ?></textarea>
-							<p class="description"><?php esc_html_e( 'For your own reference only — never shown to parents. E.g. what distinguishes this tier from another at the same price.', 'tangnest-robotics' ); ?></p>
-						</td>
-					</tr>
-					<tr>
-						<th><label for="tr-start-date"><?php esc_html_e( 'Start date', 'tangnest-robotics' ); ?></label></th>
-						<td><input type="date" id="tr-start-date" name="start_date" value="<?php echo esc_attr( $program->start_date ?? '' ); ?>"></td>
-					</tr>
-					<tr>
-						<th><label for="tr-status"><?php esc_html_e( 'Status', 'tangnest-robotics' ); ?></label></th>
-						<td>
-							<select id="tr-status" name="status">
-								<?php foreach ( TR_Programs::STATUSES as $status ) : ?>
-									<option value="<?php echo esc_attr( $status ); ?>" <?php selected( $program->status ?? 'active', $status ); ?>><?php echo esc_html( ucfirst( $status ) ); ?></option>
-								<?php endforeach; ?>
-							</select>
-						</td>
-					</tr>
-				</table>
-				<?php submit_button( $program ? __( 'Update Package', 'tangnest-robotics' ) : __( 'Add Package', 'tangnest-robotics' ) ); ?>
+			<?php /* Closed until it is needed; it opens without JavaScript. */ ?>
+			<details class="tr-box tr-box--fold" id="tr-package"<?php echo $program || ! empty( $errors ) || isset( $_GET['add'] ) ? ' open' : ''; ?>>
+				<summary><?php echo TR_Admin_Shell::icon( 'packages' ); // Escaped where it is built. ?><h2><?php echo $program ? esc_html( sprintf( /* translators: %s: package name */ __( 'Edit Package: %s', 'tangnest-robotics' ), $program->name ) ) : esc_html__( 'Add Package', 'tangnest-robotics' ); ?></h2></summary>
+				<?php self::render_form( $program, $duration_display ); ?>
+			</details>
+
+			<?php
+			$table = new TR_Packages_Table();
+			$table->prepare_items();
+			?>
+			<div class="tr-list">
+				<?php
+				$table->views();
+				$table->display();
+				?>
+			</div>
+		<?php TR_Admin_Shell::close(); ?>
+		<?php
+	}
+
+	/** @param int|string $duration_display */
+	private static function render_form( ?object $program, $duration_display ): void {
+		?>
+		<form method="post" class="tr-fields">
+			<?php wp_nonce_field( self::NONCE, 'tr_program_nonce' ); ?>
+			<input type="hidden" name="program_id" value="<?php echo esc_attr( $program->id ?? 0 ); ?>">
+
+			<p>
+				<label for="tr-name"><?php esc_html_e( 'Name', 'tangnest-robotics' ); ?></label>
+				<input type="text" id="tr-name" name="name" class="regular-text" required value="<?php echo esc_attr( $program->name ?? '' ); ?>">
+			</p>
+			<p>
+				<label for="tr-course"><?php esc_html_e( 'Course', 'tangnest-robotics' ); ?></label>
+				<input type="text" id="tr-course" name="course" class="regular-text" value="<?php echo esc_attr( $program->course ?? '' ); ?>">
+				<span class="description"><?php esc_html_e( 'A label only — grouping for your own reference. No longer used to match a family to a package automatically.', 'tangnest-robotics' ); ?></span>
+			</p>
+			<p>
+				<label for="tr-product-code"><?php esc_html_e( 'IremboPay product code', 'tangnest-robotics' ); ?></label>
+				<input type="text" id="tr-product-code" name="irembopay_product_code" class="regular-text" placeholder="PC-XXXXXXXX" required value="<?php echo esc_attr( $program->irembopay_product_code ?? '' ); ?>">
+				<span class="description"><?php esc_html_e( 'From the IremboPay merchant dashboard. Required for an active package — IremboPay accepts any amount against a valid code (confirmed v0.9.4), but still needs the code itself.', 'tangnest-robotics' ); ?></span>
+			</p>
+
+			<fieldset id="tr-prices" class="tr-fields__all">
+				<legend><?php esc_html_e( 'Monthly price by number of children', 'tangnest-robotics' ); ?></legend>
+				<div class="tr-fields__four">
+					<p>
+						<label for="tr-price-1"><?php esc_html_e( '1 child (RWF)', 'tangnest-robotics' ); ?></label>
+						<input type="number" id="tr-price-1" name="price_1_child" step="0.01" min="0" value="<?php echo esc_attr( $program->price_1_child ?? '' ); ?>">
+					</p>
+					<p>
+						<label for="tr-price-2"><?php esc_html_e( '2 children (RWF)', 'tangnest-robotics' ); ?></label>
+						<input type="number" id="tr-price-2" name="price_2_children" step="0.01" min="0" value="<?php echo esc_attr( $program->price_2_children ?? '' ); ?>">
+					</p>
+					<p>
+						<label for="tr-price-3"><?php esc_html_e( '3 children (RWF)', 'tangnest-robotics' ); ?></label>
+						<input type="number" id="tr-price-3" name="price_3_children" step="0.01" min="0" value="<?php echo esc_attr( $program->price_3_children ?? '' ); ?>">
+					</p>
+					<p>
+						<label for="tr-price-4"><?php esc_html_e( 'Each additional child (RWF)', 'tangnest-robotics' ); ?></label>
+						<input type="number" id="tr-price-4" name="price_additional_child" step="0.01" min="0" value="<?php echo esc_attr( $program->price_additional_child ?? '' ); ?>">
+					</p>
+				</div>
+				<p class="description"><?php esc_html_e( 'Leave any of these blank if that count doesn\'t apply yet — a family needing an unset count cannot be saved until it\'s filled in here. "Each additional child" is added per child beyond 3, not a flat cap.', 'tangnest-robotics' ); ?></p>
+			</fieldset>
+
+			<div class="tr-fields__all tr-fields__two">
+				<fieldset>
+					<legend><?php esc_html_e( 'Online course form', 'tangnest-robotics' ); ?></legend>
+					<label class="tr-tick">
+						<input type="checkbox" name="show_on_online_form" value="1" <?php checked( ! empty( $program->show_on_online_form ) ); ?>>
+						<?php esc_html_e( 'Show on the online course registration form', 'tangnest-robotics' ); ?>
+					</label>
+					<div class="tr-fields__two">
+						<p>
+							<label for="tr-tutor-course"><?php esc_html_e( 'Tutor course ID', 'tangnest-robotics' ); ?></label>
+							<input type="number" id="tr-tutor-course" name="tutor_course_id" min="0" step="1" value="<?php echo esc_attr( ! empty( $program->tutor_course_id ) ? $program->tutor_course_id : '' ); ?>">
+						</p>
+						<p>
+							<label for="tr-trial-days"><?php esc_html_e( 'Free trial (days)', 'tangnest-robotics' ); ?></label>
+							<input type="number" id="tr-trial-days" name="trial_days" min="0" max="<?php echo esc_attr( TR_Online_Trials::MAX_TRIAL_DAYS ); ?>" step="1" value="<?php echo esc_attr( ! empty( $program->trial_days ) ? $program->trial_days : '' ); ?>">
+						</p>
+					</div>
+					<p class="description"><?php echo esc_html( sprintf( /* translators: %d: maximum */ __( 'Blank or 0 = no trial (children are enrolled only after payment). Otherwise children are enrolled at once and the invoice is due on the last trial day. Maximum %d. Changing it never changes a trial that is already running.', 'tangnest-robotics' ), TR_Online_Trials::MAX_TRIAL_DAYS ) ); ?></p>
+					<p class="description"><?php esc_html_e( 'Children are enrolled in this Tutor course once the invoice is paid (immediately, if a free trial is set). It appears on the online form only when it is active, priced for 1–4 children (including the additional-child price), has a product code and a Tutor course. Separate from the camp form tickbox.', 'tangnest-robotics' ); ?></p>
+				</fieldset>
+				<fieldset>
+					<legend><?php esc_html_e( 'Public registration (camp form)', 'tangnest-robotics' ); ?></legend>
+					<label class="tr-tick">
+						<input type="checkbox" name="show_on_registration" value="1" <?php checked( ! empty( $program->show_on_registration ) ); ?>>
+						<?php esc_html_e( 'Show on registration form', 'tangnest-robotics' ); ?>
+					</label>
+					<p class="description"><?php esc_html_e( 'Lets parents register themselves for this package from the public form. It appears there only when it is active, priced for 1–3 children and has a product code — the Packages list tells you if a ticked package is held back and why.', 'tangnest-robotics' ); ?></p>
+				</fieldset>
+			</div>
+
+			<p>
+				<label for="tr-status"><?php esc_html_e( 'Status', 'tangnest-robotics' ); ?></label>
+				<select id="tr-status" name="status">
+					<?php foreach ( TR_Programs::STATUSES as $status ) : ?>
+						<option value="<?php echo esc_attr( $status ); ?>" <?php selected( $program->status ?? 'active', $status ); ?>><?php echo esc_html( ucfirst( $status ) ); ?></option>
+					<?php endforeach; ?>
+				</select>
+			</p>
+			<p>
+				<label for="tr-duration"><?php esc_html_e( 'Default duration (months)', 'tangnest-robotics' ); ?></label>
+				<input type="number" id="tr-duration" name="duration_months" min="0" max="36" value="<?php echo esc_attr( $duration_display ); ?>">
+				<span class="description"><?php esc_html_e( 'Optional (v0.10.0) — only used to default a new family\'s end date when they start. A family\'s own programme dates are authoritative and can run for a different length. Leave blank if this course has no fixed length.', 'tangnest-robotics' ); ?></span>
+			</p>
+			<p>
+				<label for="tr-start-date"><?php esc_html_e( 'Start date', 'tangnest-robotics' ); ?></label>
+				<input type="date" id="tr-start-date" name="start_date" value="<?php echo esc_attr( $program->start_date ?? '' ); ?>">
+			</p>
+			<p>
+				<label for="tr-child-count"><?php esc_html_e( 'Typical number of children', 'tangnest-robotics' ); ?></label>
+				<select id="tr-child-count" name="child_count">
+					<option value=""><?php esc_html_e( '— Select —', 'tangnest-robotics' ); ?></option>
+					<?php foreach ( [ 1, 2, 3 ] as $n ) : ?>
+						<option value="<?php echo esc_attr( $n ); ?>" <?php selected( (int) ( $program->child_count ?? 0 ), $n ); ?>><?php echo esc_html( $n ); ?></option>
+					<?php endforeach; ?>
+				</select>
+				<span class="description"><?php esc_html_e( 'A label only — this package now carries a full price table and covers any number of children.', 'tangnest-robotics' ); ?></span>
+			</p>
+			<p>
+				<label for="tr-fee"><?php esc_html_e( 'Legacy monthly amount (RWF)', 'tangnest-robotics' ); ?></label>
+				<input type="number" id="tr-fee" name="default_monthly_fee" step="0.01" min="0" value="<?php echo esc_attr( $program->default_monthly_fee ?? '0.00' ); ?>">
+				<span class="description"><?php esc_html_e( 'No longer read for billing (v0.10.0) — kept only so old data isn\'t lost. Use the price table.', 'tangnest-robotics' ); ?></span>
+			</p>
+			<p>
+				<label for="tr-notes"><?php esc_html_e( 'Notes', 'tangnest-robotics' ); ?></label>
+				<textarea id="tr-notes" name="notes" rows="3"><?php echo esc_textarea( $program->notes ?? '' ); ?></textarea>
+				<span class="description"><?php esc_html_e( 'For your own reference only — never shown to parents. E.g. what distinguishes this tier from another at the same price.', 'tangnest-robotics' ); ?></span>
+			</p>
+
+			<div class="tr-fields__all tr-fields__end">
+				<?php submit_button( $program ? __( 'Update Package', 'tangnest-robotics' ) : __( 'Add Package', 'tangnest-robotics' ), 'primary', 'submit', false ); ?>
 				<?php if ( $program ) : ?>
 					<a href="<?php echo esc_url( add_query_arg( [ 'page' => self::PAGE ], admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Cancel', 'tangnest-robotics' ); ?></a>
 				<?php endif; ?>
-			</form>
-
-			<hr>
-
-			<h2><?php esc_html_e( 'All Packages', 'tangnest-robotics' ); ?></h2>
-			<?php self::render_table(); ?>
-		<?php TR_Admin_Shell::close(); ?>
+			</div>
+		</form>
 		<?php
 	}
 
@@ -454,107 +477,5 @@ class TR_Packages_Page {
 
 		[ $type, $text ] = $messages[ $notice ];
 		printf( '<div class="notice notice-%s is-dismissible"><p>%s</p></div>', esc_attr( $type ), esc_html( $text ) );
-	}
-
-	private static function render_table(): void {
-		$programs = TR_Programs::get_list( [
-			'orderby'  => 'name',
-			'order'    => 'ASC',
-			'per_page' => 200,
-		] );
-		?>
-		<table class="wp-list-table widefat fixed striped">
-			<thead>
-				<tr>
-					<th><?php esc_html_e( 'Name', 'tangnest-robotics' ); ?></th>
-					<th><?php esc_html_e( 'On registration form', 'tangnest-robotics' ); ?></th>
-					<th><?php esc_html_e( 'On online form', 'tangnest-robotics' ); ?></th>
-					<th><?php esc_html_e( 'Course', 'tangnest-robotics' ); ?></th>
-					<th><?php esc_html_e( 'Product Code', 'tangnest-robotics' ); ?></th>
-					<th><?php esc_html_e( 'Price (1 / 2 / 3 / +each)', 'tangnest-robotics' ); ?></th>
-					<th><?php esc_html_e( 'Default Duration', 'tangnest-robotics' ); ?></th>
-					<th><?php esc_html_e( 'Notes', 'tangnest-robotics' ); ?></th>
-					<th><?php esc_html_e( 'Families', 'tangnest-robotics' ); ?></th>
-					<th><?php esc_html_e( 'Status', 'tangnest-robotics' ); ?></th>
-					<th></th>
-				</tr>
-			</thead>
-			<tbody>
-				<?php if ( empty( $programs ) ) : ?>
-					<tr><td colspan="11"><?php esc_html_e( 'No packages yet.', 'tangnest-robotics' ); ?></td></tr>
-				<?php else : ?>
-					<?php foreach ( $programs as $program ) : ?>
-						<?php
-						$family_count  = TR_Programs::family_count( (int) $program->id );
-						$missing_code  = 'active' === $program->status && empty( $program->irembopay_product_code );
-						$missing_prices = 'active' === $program->status ? TR_Programs::missing_price_labels( $program ) : [];
-						?>
-						<tr>
-							<td><?php echo esc_html( $program->name ); ?></td>
-							<td>
-								<?php if ( empty( $program->show_on_registration ) ) : ?>
-									—
-								<?php elseif ( TR_Programs::qualifies_for_registration( $program ) ) : ?>
-									<strong><?php esc_html_e( 'Yes — on the form', 'tangnest-robotics' ); ?></strong>
-								<?php else : ?>
-									<?php esc_html_e( 'Ticked, but not showing', 'tangnest-robotics' ); ?>
-									<br><span class="tr-warning-flag"><?php echo esc_html( ucfirst( implode( '; ', TR_Programs::registration_blockers( $program ) ) ) ); ?></span>
-								<?php endif; ?>
-							</td>
-							<td>
-								<?php if ( empty( $program->show_on_online_form ) ) : ?>
-									—
-								<?php elseif ( TR_Programs::qualifies_for_online( $program ) ) : ?>
-									<strong><?php esc_html_e( 'Yes — on the form', 'tangnest-robotics' ); ?></strong>
-								<?php else : ?>
-									<?php esc_html_e( 'Ticked, but not showing', 'tangnest-robotics' ); ?>
-									<br><span class="tr-warning-flag"><?php echo esc_html( ucfirst( implode( '; ', TR_Programs::online_blockers( $program ) ) ) ); ?></span>
-								<?php endif; ?>
-							</td>
-							<td><?php echo esc_html( $program->course ?? '' ); ?></td>
-							<td>
-								<?php echo esc_html( $program->irembopay_product_code ?? '' ); ?>
-								<?php if ( $missing_code ) : ?>
-									<br><span class="tr-warning-flag"><?php esc_html_e( '⚠ No product code — online payment will not work.', 'tangnest-robotics' ); ?></span>
-								<?php endif; ?>
-							</td>
-							<td>
-								<?php echo esc_html( TR_Programs::price_table_summary( $program ) ); ?>
-								<?php if ( ! empty( $missing_prices ) ) : ?>
-									<br><span class="tr-warning-flag">
-										<?php
-										printf(
-											/* translators: %s: comma-separated list of missing counts */
-											esc_html__( '⚠ Incomplete pricing — missing %s.', 'tangnest-robotics' ),
-											esc_html( implode( ', ', $missing_prices ) )
-										);
-										?>
-									</span>
-								<?php endif; ?>
-							</td>
-							<td>
-								<?php echo esc_html( TR_Programs::has_duration( $program ) ? (string) (int) $program->duration_months : '—' ); ?>
-							</td>
-							<td><?php echo esc_html( wp_trim_words( (string) ( $program->notes ?? '' ), 8 ) ); ?></td>
-							<td><?php echo esc_html( (string) $family_count ); ?></td>
-							<td><?php echo esc_html( ucfirst( $program->status ) ); ?></td>
-							<td>
-								<a href="<?php echo esc_url( self::edit_url( (int) $program->id ) ); ?>"><?php esc_html_e( 'Edit', 'tangnest-robotics' ); ?></a>
-								<?php if ( 'active' === $program->status ) : ?>
-									| <a href="<?php echo esc_url( self::row_action_url( (int) $program->id, 'archive' ) ); ?>"><?php esc_html_e( 'Archive', 'tangnest-robotics' ); ?></a>
-								<?php endif; ?>
-								|
-								<a href="<?php echo esc_url( self::row_action_url( (int) $program->id, 'delete' ) ); ?>" onclick="return confirm('<?php echo esc_js( sprintf(
-									/* translators: %s: package name */
-									__( 'Permanently delete package "%s"? This cannot be undone.', 'tangnest-robotics' ),
-									$program->name
-								) ); ?>');"><?php esc_html_e( 'Delete', 'tangnest-robotics' ); ?></a>
-							</td>
-						</tr>
-					<?php endforeach; ?>
-				<?php endif; ?>
-			</tbody>
-		</table>
-		<?php
 	}
 }

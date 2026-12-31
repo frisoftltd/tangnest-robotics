@@ -372,13 +372,21 @@ class TR_Admin_Menu {
 		$user      = null !== $family ? get_userdata( (int) $family->parent_user_id ) : null;
 		$of_family = $user ? $user->display_name : ( TR_Invoices_Table::family_filter() > 0 ? __( '(no user)', 'tangnest-robotics' ) : '' );
 		?>
-		<?php TR_Admin_Shell::open( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'title' => $heading, 'search' => __( 'Search by parent name', 'tangnest-robotics' ) ] ); ?>
+		<?php
+		TR_Admin_Shell::open( [
+			'page'     => self::PAGE_INVOICES,
+			'title'    => $heading,
+			'subtitle' => __( 'Track IremboPay billing, monthly summaries, payment reminders, and collection progress.', 'tangnest-robotics' ),
+			'search'   => __( 'Search by parent name', 'tangnest-robotics' ),
+			'tiles'    => $table->tiles(),
+			'aside'    => [ $table, 'render_mini_summary' ],
+		] );
+		?>
 
 			<?php if ( '' !== $of_family ) : ?>
 				<p class="tr-admin__only"><?php /* translators: %s: parent name */ echo esc_html( sprintf( __( 'Only the invoices of %s, all periods.', 'tangnest-robotics' ), $of_family ) ); ?> <a href="<?php echo esc_url( admin_url( 'admin.php?page=' . self::PAGE_INVOICES ) ); ?>"><?php esc_html_e( 'Show all families', 'tangnest-robotics' ); ?></a></p>
 			<?php endif; ?>
 
-			<?php $table->render_summary_bar(); ?>
 			<?php $table->render_monthly_breakdown(); ?>
 
 			<form method="get" id="<?php echo esc_attr( TR_Admin_Shell::FORM ); ?>" class="tr-list">
@@ -388,6 +396,7 @@ class TR_Admin_Menu {
 				if ( TR_Invoices_Table::family_filter() > 0 ) {
 					echo '<input type="hidden" name="family_id" value="' . esc_attr( (string) TR_Invoices_Table::family_filter() ) . '">';
 				}
+				$table->keep_view();
 				$table->views();
 				$table->display();
 				?>
@@ -670,7 +679,7 @@ class TR_Admin_Menu {
 	 * of the live site.
 	 *
 	 * v0.20.1: where the top bar has the "Sandbox Test Mode" pill, the test mode
-	 * bar would say it twice. It stays on Settings, where test mode is switched.
+	 * bar would say it twice. It stays on Settings > IremboPay, where test mode is switched.
 	 * On the live site there is no pill, so there the bar stays everywhere.
 	 */
 	public function render_payment_mode_notice(): void {
@@ -684,7 +693,7 @@ class TR_Admin_Menu {
 		}
 
 		if ( TR_IremboPay_Settings::is_test_mode() ) {
-			if ( TR_IremboPay_Settings::show_test_label() && TR_Admin_Shell::has_screen( $screen->id ) && false === strpos( $screen->id, self::PAGE_SETTINGS ) ) {
+			if ( TR_IremboPay_Settings::show_test_label() && TR_Admin_Shell::has_screen( $screen->id ) && ! ( false !== strpos( $screen->id, self::PAGE_SETTINGS ) && 'irembopay' === TR_Settings_Page::current_tab() ) ) {
 				return;
 			}
 			$title = __( 'TEST MODE is on.', 'tangnest-robotics' );
@@ -700,7 +709,7 @@ class TR_Admin_Menu {
 			'<div class="notice notice-error"><p><strong>%s</strong> %s <a href="%s">%s</a></p></div>',
 			esc_html( $title ),
 			esc_html( $text ),
-			esc_url( admin_url( 'admin.php?page=' . self::PAGE_SETTINGS ) . '#tr-irembopay' ),
+			esc_url( TR_Settings_Page::tab_url( 'irembopay' ) . '#tr-irembopay' ),
 			esc_html__( 'Settings > IremboPay', 'tangnest-robotics' )
 		);
 	}

@@ -108,7 +108,7 @@ class TR_Parent_Dashboard {
 }
 class TR_IremboPay_Settings { public static function is_enabled() { return true; } public static function parents_can_pay() { return true; } public static function test_label_html() { return $GLOBALS['TEST_LABEL'] ?? ''; } public static function show_test_label() { return '' !== ( $GLOBALS['TEST_LABEL'] ?? '' ); } public static function is_test_mode() { return false; } public static function is_live_paused() { return false; } }
 class TR_Payment { public static function hold_messages(): array { return $GLOBALS['HELD'] ?? []; }
-	public static function can_check( $i ) { return false; } public static function is_payable( $i ) { return in_array( $i->status, [ 'pending', 'overdue' ], true ); } public static function parents_can_pay( $i ) { return self::is_payable( $i ); }
+	public static function can_check( $i ) { return $GLOBALS["CAN_CHECK"] ?? false; } public static function is_payable( $i ) { return in_array( $i->status, [ 'pending', 'overdue' ], true ); } public static function parents_can_pay( $i ) { return self::is_payable( $i ); }
 	public static function payment_page_url( int $id ) { return 'http://example.test/dashboard/?tr_pay=' . $id; } public static function clear_hold( $i ) {}
 }
 

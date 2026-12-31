@@ -36,6 +36,10 @@ class TR_Admin_Shell {
 		'copy'     => 'M9 9h11v11H9zM5 15H4V4h11v1',
 		'chat'     => 'M4 20l1.200-4A8 8 0 1 1 8.300 19ZM9 10.500h6M9 13.500h4',
 		'mail'     => 'M3 6h18v12H3zM3.500 6.500 12 13l8.500-6.500',
+		'calendar' => 'M4 6h16v15H4zM4 10.500h16M8 3v4.500M16 3v4.500',
+		'top'      => 'M8 4h8v6a4 4 0 0 1-8 0ZM8 5.500H4.500c0 3 1.500 4.500 3.700 4.700M16 5.500h3.500c0 3-1.500 4.500-3.700 4.700M12 14v4M8.500 20.500h7',
+		'money'    => 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 6.500v11M14.800 9.300c-.5-.9-1.500-1.300-2.800-1.300-1.600 0-2.800.7-2.800 1.900 0 2.700 5.800 1.300 5.800 4.100 0 1.200-1.200 2-3 2-1.500 0-2.500-.5-3-1.500',
+		'hidden'   => 'M4 4l16 16M9.900 5.900A9.800 9.800 0 0 1 12 5.700c5 0 8.300 4 9.300 6.300a13 13 0 0 1-2.700 3.700M6.500 7.700A13.500 13.500 0 0 0 2.700 12c1 2.300 4.300 6.300 9.300 6.300 1.700 0 3.200-.5 4.500-1.200M10 10a3 3 0 0 0 4 4',
 		'edit'     => 'M4 20l1-4L16 5l3 3L8 19ZM14 7l3 3',
 	];
 
@@ -136,10 +140,10 @@ class TR_Admin_Shell {
 
 	/**
 	 * @param array $args page: the menu entry (TR_Admin_Menu::PAGE_...). title. subtitle. here: the last crumb of a form.
-	 *                    buttons: list of [ words, address, main? ]. tiles: see tile(). search: words in the search box, '' for none.
+	 *                    buttons: list of [ words, address, main? ]. tiles: see tile(). aside: draws a box next to the tiles. search: words in the search box, '' for none.
 	 */
 	public static function open( array $args ): void {
-		$args += [ 'subtitle' => '', 'here' => '', 'buttons' => [], 'tiles' => [], 'search' => '' ];
+		$args += [ 'subtitle' => '', 'here' => '', 'buttons' => [], 'tiles' => [], 'aside' => null, 'search' => '' ];
 		$user    = wp_get_current_user();
 		$role    = self::role_name( $user );
 		$name    = self::names()[ $args['page'] ];
@@ -205,7 +209,7 @@ class TR_Admin_Shell {
 					</div>
 					<hr class="wp-header-end">
 					<?php if ( ! empty( $args['tiles'] ) ) : ?>
-						<div class="tr-admin__tiles"><?php foreach ( $args['tiles'] as $tile ) { self::tile( $tile ); } ?></div>
+						<div class="tr-admin__tiles<?php echo null !== $args['aside'] ? ' tr-admin__tiles--aside' : ''; ?>"><?php foreach ( $args['tiles'] as $tile ) { self::tile( $tile ); } if ( null !== $args['aside'] ) { ( $args['aside'] )(); } ?></div>
 					<?php endif; ?>
 		<?php
 	}
@@ -223,14 +227,14 @@ class TR_Admin_Shell {
 		}
 	}
 
-	/** One number. $tile: [ colour, icon, name, value, small line, when it was counted (a timestamp) ]. */
+	/** One number. $tile: [ colour, icon, name, value, small line, when it was counted (a timestamp), is the value words and not a number? ]. */
 	private static function tile( array $tile ): void {
 		?>
 		<div class="tr-admin__tile">
 			<span class="tr-admin__square tr-admin__square--<?php echo esc_attr( $tile[0] ); ?>"><?php echo self::icon( $tile[1] ); // Escaped where it is built. ?></span>
 			<div>
 				<span class="tr-admin__tile-name" title="<?php echo esc_attr( $tile[2] ); ?>"><?php echo esc_html( $tile[2] ); ?></span>
-				<strong><?php echo esc_html( $tile[3] ); ?></strong>
+				<strong<?php echo ! empty( $tile[6] ) ? ' class="is-words" title="' . esc_attr( $tile[3] ) . '"' : ''; ?>><?php echo esc_html( $tile[3] ); ?></strong>
 				<span class="tr-admin__tile-line"><span><?php echo esc_html( $tile[4] ); ?></span> <small><?php /* translators: %s: time, e.g. 14:05 */ echo esc_html( sprintf( __( 'updated %s', 'tangnest-robotics' ), wp_date( 'H:i', (int) $tile[5] ) ) ); ?></small></span>
 			</div>
 		</div>

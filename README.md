@@ -293,7 +293,7 @@ Camps are a separate product: paid once, no billing day, never touched by the mo
 2. Robotics → Packages → edit any package and tick **Show on registration form**. It appears on the form when it is active, priced for 1–3 children and has an IremboPay product code. The Packages list has an "On registration form" column; a ticked package that is held back shows why.
 3. A self-registered family starts today and runs for the package's duration (one month if the package has none), with one invoice for the package price, due today.
 4. Create a page containing `[tangnest_camp_registration]`.
-5. Robotics → Settings → Camp registration: choose that page, set the notify email, and turn **Enable camp registration** on (default off). The page never renders blank: it shows "Registration is not open at the moment." when off or when no package qualifies, and a logged-in admin also sees the reason.
+5. Robotics → Settings → Camp: choose that page, set the notify email, and turn **Enable camp registration** on (default off). The page never renders blank: it shows "Registration is not open at the moment." when off or when no package qualifies, and a logged-in admin also sees the reason.
 
 **Abuse protection** (no third-party dependency): an off-screen honeypot and a signed 3-second time check (both discard silently and show the normal success page), a WordPress nonce, and a limit of 5 per IP per hour (bot discards and successful registrations count; a parent's validation mistakes do not). Every submission is logged with a truncated IP and its outcome. If this proves insufficient, the next step is the `captcha-code-authentication` plugin; it is deliberately not wired in yet.
 
@@ -305,7 +305,7 @@ A parent fills one public form and, in one submission, gets a parent account (si
 
 - **Family type `online`:** `family_type = 'online'`, `billing_day` NULL. It is absent from the invoice generator (the generator lists `billing_type()` families only) and reported separately from programme and camp money: Robotics → **Online**, and an Online block in `wp tangnest status`.
 - **Package setup:** Robotics → Packages → edit → **Show on the online course registration form** and the **Tutor course ID** (the number in the course's edit-page address). This is its own flag — `show_on_registration` belongs to the camp form. A package appears on the form only when it is active, priced for 1–3 children **and** the additional-child price (4 children = 3-child price + additional), has a product code and a Tutor course. The Packages list says why a ticked package is held back.
-- **Page and settings:** a page containing `[tangnest_course_registration]`; Robotics → Settings → Online course registration (off by default; page; notify email; editable parental-consent wording). The form has an honeypot, a signed time check, a nonce and 5 submissions per IP per hour, and validates everything again server-side (1–4 children, names, package, consent). The price is computed on the server — there is no amount field.
+- **Page and settings:** a page containing `[tangnest_course_registration]`; Robotics → Settings → Registration Forms (off by default; page; notify email; editable parental-consent wording). The form has an honeypot, a signed time check, a nonce and 5 submissions per IP per hour, and validates everything again server-side (1–4 children, names, package, consent). The price is computed on the server — there is no amount field.
 - **Returning parents (v0.15.0):** a known email gets "This email already has an account. Please sign in to add a child." with a sign-in link, and nothing is created. Such tries count towards the hourly limit. A signed-in parent with a family sees links to "Add a child" and "My dashboard" instead of the form.
 - **Child accounts:** role `subscriber`, marked with user meta linking the family and child. Username = first name + number; password = one short word and two digits (v0.15.1, for example `lion42`) from a secure random source; it is never logged, never stored in plain text and never shown in admin. The credentials are emailed **once, to the parent**; the parent sees them on the dashboard (see "Children's passwords") and can get a new password for any child there (nothing emailed). A child email is optional; without one the account gets `child-<id>@students.tangnest.invalid` (the reserved `.invalid` TLD cannot be delivered anywhere). A child login has no family record, so it cannot reach the parent dashboard.
 - **No mail to placeholders, two layers:** WordPress's new-user / password-change / email-change notifications are switched off for child accounts, and a `pre_wp_mail` filter drops any message to a `.invalid` address (this also catches Tutor Pro's enrollment email); a mixed recipient list is re-sent to the real recipients only. Each drop logs one line. Note: Tutor Pro also emails the course instructor for each child enrolled.
@@ -325,7 +325,7 @@ Set **Free trial (days)** on a package (Robotics → Packages → edit; blank or
 - **Staff**, on the family screen, column "Free trial": **Extend** (days; re-arms both reminders; a paused trial starts again from today), **Switch off** (no grace), and **Give a free trial** to a child who never had one and has an unpaid invoice. Each is written in the family history with the name of who did it. The Online screen shows the trial of every child. **`wp tangnest status`** has an "Online trials" line (children).
 - **Two children on one invoice** can have different last days; the invoice is due on the later one.
 - **The update from 0.14.0 to 0.16.0** copies a family's running, paused or finished trial to its children once. Nobody gets a trial by the update: an unpaid child without one stays unpaid.
-- Settings (Robotics → Settings → Online course registration): grace days, reminder days, trial limit and the wording of the separate trial tickbox (`{days}` and `{date}` are filled in). Have the wording confirmed by your adviser.
+- Settings (Robotics → Settings → Registration Forms): grace days, reminder days, trial limit and the wording of the separate trial tickbox (`{days}` and `{date}` are filled in). Have the wording confirmed by your adviser.
 
 ### Add a child (v0.15.0)
 
@@ -348,7 +348,7 @@ The parent dashboard page is a full screen of its own, for online, programme and
 - **Overview:** children enrolled, what is still to pay, active courses, one card per child, login details, parent account. A number that is not known is left out or said in words, never shown as 0.
 - **Lessons:** read from Tutor, never written. Only published lessons of the course count. Without Tutor the progress is left out.
 - **Set a password:** the parent gets the normal WordPress password email, at most once in 5 minutes.
-- **Help:** phone, WhatsApp number and email come from Robotics → Settings → Help for parents. An empty field shows no line.
+- **Help:** phone, WhatsApp number and email come from Robotics → Settings → Reminders & Messaging. An empty field shows no line.
 - **Log out** links go to the home page (v0.18.1) and carry the class `tn-parent-logout`.
 - **Ways out:** the brand in the menu (on phones: under the name) goes to the website. The sign-in card has "Lost your password?", "Enroll your child" and "Back to the website". After a parent asked for the password email, the card says that it was sent. "Enroll your child" opens the registration page from the settings while online registration is on, else the address given by the filter `tangnest_theme_enroll_url`, else the line is hidden.
 - **Child pictures:** a coloured circle with the first letter, or the picture that was chosen (see below); the filter `tr_child_avatar_url` can give another one.
@@ -400,7 +400,7 @@ One line at the top says what to do ("You have 2 children. 47,500 RWF is still t
 
 The parent dashboard always shows each child's username and password, with copy buttons. For that the plugin keeps an **encrypted** copy in the child's user meta (sodium secretbox, or AES-256-GCM when sodium is missing).
 
-- **The key** is `TR_CHILD_PASSWORD_KEY` in `wp-config.php`: 32 random bytes, base64. Robotics → Settings shows the line to add and makes a key in the browser. The plugin never writes `wp-config.php`. Use another key on staging than on the live site, and keep it: with another key the saved copies cannot be read.
+- **The key** is `TR_CHILD_PASSWORD_KEY` in `wp-config.php`: 32 random bytes, base64. Robotics → Settings → Access & Links shows the line to add and makes a key in the browser. The plugin never writes `wp-config.php`. Use another key on staging than on the live site, and keep it: with another key the saved copies cannot be read.
 - **Without the key** nothing is stored and a new password is shown once, as before 0.15.1.
 - Only accounts this plugin made for a child get a copy, and only the child's signed-in parent sees it: never staff screens, logs or later emails.
 - A password changed elsewhere (Tutor profile, WordPress reset) replaces the copy. A copy that no longer opens the account is deleted, never shown.
@@ -423,22 +423,35 @@ The welcome email and access-link actions of Families, through the same code (`T
 
 ## Staff screens (v0.20.0)
 
-All Robotics screens stand in one frame: our menu, a bar with the search box, the title with its buttons, and on Families, Students, Online and Camps four tiles with numbers. Our menu has our own seven screens only; Dashboard, Tutor LMS, Thinking Quest and Users are in the WordPress menu next to it. WordPress's own menu and bar stay. The "?" in the bar opens this section.
+All Robotics screens stand in one frame: our menu, a bar with the search box, the title with its buttons, and on every screen but Settings four tiles with numbers. Our menu has our own seven screens only; Dashboard, Tutor LMS, Thinking Quest and Users are in the WordPress menu next to it. WordPress's own menu and bar stay. The "?" in the bar opens this section.
 
 - **Tiles on Families** count programme families only; camps and online families have their own screens. The money is that of the invoices whose period is this month, with the rule of the Invoices screen: waived and cancelled invoices do not count.
 - **Tiles on Students** count all children. "Avg. Course Progress" is the average part of the lessons done in Tutor, over the active children who have their course now.
 - **Tiles on Online** count all online invoices, whatever their month; **tiles on Camps** follow the chosen tab and camp, on all its pages. Waived and cancelled invoices do not count.
 - **Online and Camps** show 20 families a page. The search finds parents, emails, children and courses (camps). The tabs on Online: Enrolled = at least one child has the course; Waiting Payment = an unpaid invoice; Active Trials = a child with a running trial; Overdue = an unpaid invoice after its due date. A family can be in several tabs.
-- **Test mode**: the "Sandbox Test Mode" pill in the bar says the whole sentence when you point at it. The red bar stays on Settings and on screens without the pill. On the live site there is no pill: there the red bar is on every Robotics screen while test mode is on.
+- **Packages**: the tiles count active packages and the families on them; "Standard Price" is the price for 1 child of the package with the most families. The form to add a package is closed until you press "Create New Package"; "Pricing" opens a package at its prices. "Public Forms" says for the online form and the camp form: Visible, Hidden, or "Ticked, but not showing" with the reason.
+- **Invoices**: programme families only. The first three tiles follow what is chosen below them (month, package, tab, search); "This Month" does not. The numbers on the tabs follow the month and the package. The Monthly Summary shows the three newest months; "Show more months, with totals" opens the table with twelve, for you only, until you close it. Email and WhatsApp send the reminder; Record Payment and Edit (the amount) stand in the row; Check with IremboPay, Waive, Cancel and Delete are under "More…".
+- **Settings** has six tabs: General (dashboard page, debug logging, "Generate invoices now"), Registration Forms (online registration, trials, consent), IremboPay, Reminders & Messaging (reminder stages, Help for parents), Camp, Access & Links (short link address, the key for children's passwords; nothing to fill in). Each box has its own Save button and saves only itself.
+- **Test mode**: the "Sandbox Test Mode" pill in the bar says the whole sentence when you point at it. The red bar stays on the IremboPay tab of Settings and on screens without the pill. On the live site there is no pill: there the red bar is on every Robotics screen while test mode is on.
 - **How fresh**: every tile says "updated HH:MM". The numbers are kept for 5 minutes (progress: 15) and counted again at the next look after any change of a family, a child, an invoice or a package, also when a payment notice, the daily job or WP-CLI made it. A lesson done in Tutor shows after 15 minutes at the latest.
 - **Rows**: the buttons of every day stand in the row, the others under "More…", which opens without JavaScript and with the keyboard. "Invoices" on a family shows that family's invoices of all periods.
 - **The bell** counts payments that need a decision and active families without a package. No bell means nothing waits.
 - **"Collapse Menu"** is remembered for each staff member (user meta `tr_admin_menu_collapsed`).
 - On a phone every row is a card with the same buttons; the menu opens from the button at the top left.
 
-For developers: `TR_Admin_Shell::open()` and `close()` draw the frame, `TR_Admin_Stats` holds the numbers, `TR_Admin_Table` is the base of the lists in the new look. Packages, Invoices and Settings have the frame but still their old tables and forms.
+For developers: `TR_Admin_Shell::open()` and `close()` draw the frame, `TR_Admin_Stats` holds the numbers, `TR_Admin_Table` is the base of the lists in the new look.
 
 ## Changelog
+
+### v0.20.2
+
+- Changed: Packages, Invoices and Settings have the new look too. Every action is still there, with the same confirmation.
+- Changed: Settings has six tabs. The fields are the same; saving a box comes back to its tab. The address for IremboPay notices has a Copy button.
+- New: tiles on Packages and Invoices, tabs on Packages, a Cancelled tab on Invoices, the children under the parent, and a short Monthly Summary next to the tiles. The table with twelve months is closed until you open it.
+- Changed: the numbers on the tabs of Invoices count the rows of the chosen month and package; before, they counted all months.
+- Changed: the red "TEST MODE is on" bar stands on the IremboPay tab only, not on the other tabs of Settings.
+- Fixed: adding a package wrote a PHP warning in the log and stored an empty package type; it is now stored as "programme". Nothing reads the type for billing or for the forms.
+- No database change.
 
 ### v0.20.1
 

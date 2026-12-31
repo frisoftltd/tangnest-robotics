@@ -28,10 +28,11 @@ function remove_query_arg( $k, $u = '' ) { return 'admin.php?page=x&status=activ
 function esc_url_raw( $u ) { return $u; }
 function paginate_links( $a ) { $GLOBALS['LINKS'] = $a; return '[pages]'; }
 function update_meta_cache( $t, $ids ) { return []; }
+function wp_trim_words( $t, $n ) { return implode( ' ', array_slice( explode( ' ', $t ), 0, $n ) ); }
 function submit_button( ...$a ) { echo '<input type="submit">'; }
 function tiles( string $method ): array { return array_diff_key( TR_Admin_Stats::$method(), [ 'at' => 1 ] ); }
 
-foreach ( [ 'admin-stats', 'admin-shell', 'admin-table', 'families-table', 'students-table', 'admin-menu', 'invoice-actions', 'invoices-table', 'online-page', 'online-table', 'camps-page', 'camps-table' ] as $f ) { require_once ROOT . "includes/admin/class-tr-$f.php"; }
+foreach ( [ 'admin-stats', 'admin-shell', 'admin-table', 'families-table', 'students-table', 'admin-menu', 'invoice-actions', 'invoices-table', 'online-page', 'online-table', 'camps-page', 'camps-table', 'packages-table', 'packages-page', 'settings-page' ] as $f ) { require_once ROOT . "includes/admin/class-tr-$f.php"; }
 $GLOBALS['CAPS'] = [ 'manage_options', 'list_users' ];
 
 /** Answers the statements of the tiles; counts them. */
@@ -188,6 +189,50 @@ check( [] === array_diff( [ 'edit', 'record_payment', 'send_reminder_email', 'se
 check( false !== strpos( $l['delete'][2], 'onclick="return confirm(' ) && false !== strpos( $l['delete'][1], '_wpnonce=' ) && false !== strpos( $l['copy_link'][1], '_wpnonce=' ) && false !== strpos( $l['record_payment'][1], 'tr_return=camps' ), 'Delete asks first and has its key' );
 check( false === strpos( implode( $r ), '<i>' ) && false !== strpos( $r['parent_name'], '+250788000001' ) && false !== strpos( $r['camp'], '2 children' ), 'the camp with its children, the phone number; escaped' );
 check( [ 'copy_link', 'edit', 'move', 'delete' ] === array_keys( links( implode( camp_row( $paid ) ) ) ) && '—' === camp_row( null )['invoice'], 'Camps, paid: no reminder, no payment to record' );
+
+// ----------------------------------------------------- the rows of Packages
+function package_row( array $over = [], array $families = [] ): array {
+	$t = new TR_Packages_Table(); $p = new ReflectionProperty( $t, 'families' ); $p->setAccessible( true ); $p->setValue( $t, $families );
+	return cells( $t, (object) ( $over + [ 'id' => 4, 'name' => 'Pack <b>', 'course' => 'Course <i>', 'status' => 'active', 'irembopay_product_code' => 'PC-1', 'price_1_child' => '47500.00', 'price_2_children' => '95000.00', 'price_3_children' => '142500.00', 'price_additional_child' => '47500.00', 'show_on_online_form' => 0, 'show_on_registration' => 0, 'tutor_course_id' => null, 'trial_days' => 0, 'duration_months' => 8, 'start_date' => null, 'notes' => 'Note <u>', 'package_type' => 'programme' ] ) );
+}
+$r = package_row( [], [ 4 => [ 'all' => 3, 'active' => 2 ] ] ); $l = links( implode( $r ) );
+check( [ 'edit', 'pricing', 'archive', 'delete' ] === array_keys( $l ) && [ 'archive', 'delete' ] === array_keys( links( substr( $r['actions'], strpos( $r['actions'], '<details' ) ) ) ), 'Packages: Edit and Pricing in the row; Archive and Delete under "More..."' );
+check( false !== strpos( $l['delete'][2], 'onclick="return confirm(' ) && false !== strpos( $l['delete'][1], '_wpnonce=' ) && false !== strpos( $l['archive'][1], '_wpnonce=' ) && '#tr-prices' === strrchr( $l['pricing'][1], '#' ), 'Delete asks first; both have their key; Pricing opens at the prices' );
+check( 1 !== preg_match( "/<[biu]>/", $r["name"] . $r["course"] ) && '3 families' === $r['families'], 'Packages: escaped; the families' );
+check( 2 === substr_count( $r['form'], 'tr-form-state--no' ) && false !== strpos( $r['form'], 'Online: Hidden' ), 'on no form' );
+$r = package_row( [ 'show_on_registration' => 1, 'irembopay_product_code' => '' ] ); check( false !== strpos( $r['form'], 'Camp: Ticked, but not showing' ) && false !== strpos( $r['form'], 'tr-warning-flag' ) && false !== strpos( $r['code'], 'No product code' ), 'ticked but held back: it says why' );
+$r = package_row( [ 'show_on_registration' => 1 ] ); check( false !== strpos( $r['form'], 'Camp: Visible' ), 'on the camp form' );
+$r = package_row( [ 'price_2_children' => null ] ); check( false !== strpos( $r['price'], 'Incomplete pricing' ), 'a missing price is said' );
+$r = package_row( [ 'status' => 'inactive' ] ); check( [ 'edit', 'pricing', 'delete' ] === array_keys( links( $r['actions'] ) ) && false !== strpos( $r['status'], 'tr-pill--off">Inactive' ) && '0 families' === $r['families'], 'inactive: no Archive, as before' );
+
+// v0.20.2: a package saved without a type is a programme, without a PHP warning (it was stored empty).
+db()->t['wp_tr_programs'] = $keep = db()->t['wp_tr_programs'] ?? []; $n = count( $GLOBALS['PHP_NOTICES'] ?? [] );
+$id = TR_Programs::insert( [ 'name' => 'New', 'status' => 'active' ] ); check( $id > 0 && 'programme' === db()->t['wp_tr_programs'][ $id ]->package_type && $n === count( $GLOBALS['PHP_NOTICES'] ?? [] ), 'a new package without a type: programme, no warning' );
+$id = TR_Programs::insert( [ 'name' => 'New', 'status' => 'active', 'package_type' => 'camp' ] ); check( 'camp' === db()->t['wp_tr_programs'][ $id ]->package_type, 'a given type is kept' ); db()->t['wp_tr_programs'] = $keep;
+
+// ----------------------------------------------------- the rows of Invoices
+function invoice_row( array $over = [] ): array {
+	$row = (object) ( $over + [ 'id' => 9, 'family_id' => 1, 'period' => '2026-12', 'period_start' => '2026-12-01', 'period_end' => '2026-12-31', 'amount' => '47500.00', 'original_amount' => null, 'amount_edit_reason' => null, 'currency' => 'RWF', 'status' => 'pending', 'due_date' => '2099-01-01', 'paid_at' => null, 'payment_method' => null, 'payment_reference' => null, 'irembopay_invoice_number' => null, 'reminder_count' => 0, 'last_reminder_sent' => null, 'parent_user_id' => 0, 'display_name' => "O'Parent <b>" ] );
+	$t = new TR_Invoices_Table(); $p = new ReflectionProperty( $t, 'children' ); $p->setAccessible( true ); $p->setValue( $t, [ 1 => [ (object) [ 'id' => 1, 'first_name' => 'Ana' ], (object) [ 'id' => 2, 'first_name' => 'Ben' ] ] ] );
+	$o = []; foreach ( array_keys( $t->get_columns() ) as $c ) { $m = "column_$c"; $o[ $c ] = method_exists( $t, $m ) ? $t->$m( $row ) : $t->column_default( $row, $c ); } return $o;
+}
+$r = invoice_row(); $l = links( implode( $r ) ); $m = array_keys( links( substr( $r['actions'], strpos( $r['actions'], '<details' ) ) ) );
+check( [ 'send_reminder_email', 'send_reminder_whatsapp', 'record_payment', 'edit_amount', 'waive', 'cancel', 'view_family' ] === array_keys( $l ) && [ 'waive', 'cancel', 'view_family' ] === $m, 'Invoices, unpaid: every action of the old list; Record Payment and Edit in the row' );
+check( false !== strpos( $l['cancel'][2], 'onclick="return confirm(' ) && [] === array_filter( [ 'cancel', 'send_reminder_email', 'send_reminder_whatsapp' ], static fn( $k ) => false === strpos( $l[ $k ][1], '_wpnonce=' ) ), 'Cancel asks first; the actions have their key' );
+check( false !== strpos( $r['family'], 'Ana &amp; Ben' ) && false === strpos( implode( $r ), '<b>' ) && false !== strpos( $r['amount'], '47,500 RWF' ) && false !== strpos( $r['cb'], 'name="invoice_ids[]"' ), 'the children under the parent, escaped; the amount; the tick box' );
+$GLOBALS['CAN_CHECK'] = true; $l = links( implode( invoice_row( [ 'irembopay_invoice_number' => '880000001' ] ) ) ); check( isset( $l['check_irembopay'] ), 'started at IremboPay: Check with IremboPay' ); $GLOBALS['CAN_CHECK'] = false;
+$r = invoice_row( [ 'due_date' => '2020-01-01' ] ); check( false !== strpos( $r['status'], 'tr-pill--bad">Overdue' ), 'pending and past its date: Overdue' );
+$r = invoice_row( [ 'status' => 'paid', 'paid_at' => '2026-12-03 10:00:00', 'payment_method' => 'irembopay', 'payment_reference' => 'REF1' ] ); check( [ 'view_family' ] === array_keys( links( implode( $r ) ) ) && false === strpos( $r['actions'], '<details' ) && '2026-12-03' === $r['paid_at'] && false !== strpos( $r['payment_method'], 'IremboPay' ) && false !== strpos( $r['status'], 'Paid 2026-12-03' ), 'paid: View family only, as before; date and method, also for a narrow screen' );
+$l = links( implode( invoice_row( [ 'status' => 'cancelled' ] ) ) ); check( [ 'view_family', 'delete' ] === array_keys( $l ) && false !== strpos( $l['delete'][2], 'onclick="return confirm(' ), 'cancelled: Delete, that asks first' );
+$r = invoice_row( [ 'original_amount' => '65000.00', 'amount' => '40000.50', 'amount_edit_reason' => 'why "x"' ] ); check( false !== strpos( $r['amount'], '<del><span class="tr-nowrap">65,000 RWF</span></del>' ) && false !== strpos( $r['amount'], '40,000.50 RWF' ) && false !== strpos( $r['amount'], 'why &quot;x&quot;' ), 'an edited amount: the old one struck through, with the reason' );
+
+// ------------------------------------------------------------------ Settings
+$tabs = []; foreach ( TR_Settings_Page::TABS as $k ) { $_GET['tab'] = $k; $tabs[] = TR_Settings_Page::current_tab(); }
+$_GET['tab'] = 'x"y'; $x = TR_Settings_Page::current_tab(); $_GET['tab'] = [ 'camp' ]; $y = TR_Settings_Page::current_tab(); unset( $_GET['tab'] );
+check( TR_Settings_Page::TABS === $tabs && [ 'general', 'general', 'general' ] === [ $x, $y, TR_Settings_Page::current_tab() ], 'Settings: six tabs; anything else opens General' );
+$src = file_get_contents( ROOT . 'includes/admin/class-tr-settings-page.php' ); $on = [];
+foreach ( [ 'general', 'registration', 'irembopay', 'messaging', 'camp', 'access' ] as $k ) { $a = strpos( $src, "function render_$k(" ); $b = strpos( $src, "\n\tprivate static function", $a ); $part = substr( $src, $a, ( $b ?: strlen( $src ) ) - $a ); preg_match_all( "/(?:name=\"([\w\[\]]+)\"|'name' +=> '(\w+)')/", $part, $m ); foreach ( array_unique( array_filter( array_merge( $m[1], $m[2] ) ) ) as $f ) { $on[ $f ][] = $k; } }
+check( [] === array_filter( $on, static fn( $x ) => count( $x ) > 1 ) && 25 <= count( $on ), 'Settings: every field is on one tab only (' . count( $on ) . ' fields)' );
 
 // ----------------------------------------------------------- page numbers
 $t = new TR_Families_Table(); $p = new ReflectionMethod( $t, 'pagination' ); $p->setAccessible( true );

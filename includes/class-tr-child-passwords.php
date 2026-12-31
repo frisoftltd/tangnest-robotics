@@ -199,7 +199,7 @@ class TR_Child_Passwords {
 			return;
 		}
 		?>
-		<div class="notice notice-warning" id="tr-child-key">
+		<div class="notice notice-warning inline" id="tr-child-key">
 			<?php if ( 'no_encryption' === $state ) : ?>
 				<p><strong><?php esc_html_e( 'Children\'s passwords cannot be kept: this server has neither sodium nor OpenSSL (AES-256-GCM). Ask the hosting company to switch one on.', 'tangnest-robotics' ); ?></strong></p>
 			<?php else : ?>

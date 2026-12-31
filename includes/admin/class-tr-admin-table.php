@@ -80,7 +80,20 @@ abstract class TR_Admin_Table extends WP_List_Table {
 	 * the children with theirs. $address: of the form behind the name.
 	 */
 	protected static function parent_cell( object $item, string $address, array $lines, array $children ): string {
-		$name  = self::parent_name( $item );
+		$name = self::parent_name( $item );
+
+		return '<div class="tr-person">' . self::parent_face( (int) $item->parent_user_id, $name )
+			. '<div><a class="tr-strong" href="' . esc_url( $address ) . '">' . esc_html( $name ) . '</a>'
+			. implode( '', array_map( [ self::class, 'line' ], array_filter( array_map( 'strval', $lines ), 'strlen' ) ) )
+			. self::kids( $children )
+			. '</div></div>';
+	}
+
+	/** One line with the children: three pictures at most, all first names. */
+	protected static function kids( array $children ): string {
+		if ( ! $children ) {
+			return '';
+		}
 		$faces = '';
 		foreach ( array_slice( $children, 0, 3 ) as $child ) {
 			$faces .= self::child_face( (int) $child->id, $child->first_name, 'tr-face--small' );
@@ -88,11 +101,7 @@ abstract class TR_Admin_Table extends WP_List_Table {
 		$names = array_map( static fn( $child ) => $child->first_name, $children );
 		$last  = array_pop( $names );
 
-		return '<div class="tr-person">' . self::parent_face( (int) $item->parent_user_id, $name )
-			. '<div><a class="tr-strong" href="' . esc_url( $address ) . '">' . esc_html( $name ) . '</a>'
-			. implode( '', array_map( [ self::class, 'line' ], array_filter( array_map( 'strval', $lines ), 'strlen' ) ) )
-			. ( $children ? '<span class="tr-kids">' . $faces . '<span>' . esc_html( $names ? implode( ', ', $names ) . ' & ' . $last : $last ) . '</span></span>' : '' )
-			. '</div></div>';
+		return '<span class="tr-kids">' . $faces . '<span>' . esc_html( $names ? implode( ', ', $names ) . ' & ' . $last : $last ) . '</span></span>';
 	}
 
 	protected static function parent_name( object $item ): string {

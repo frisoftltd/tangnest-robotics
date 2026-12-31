@@ -100,7 +100,8 @@ class TR_Programs {
 		$args[] = ( $data['notes'] ?? '' ) !== '' ? sanitize_textarea_field( $data['notes'] ) : null;
 		$args[] = in_array( $data['status'] ?? 'active', self::STATUSES, true ) ? $data['status'] : 'active';
 
-		$package_type = in_array( $data['package_type'] ?? self::TYPE_PROGRAMME, self::TYPES, true ) ? $data['package_type'] : self::TYPE_PROGRAMME;
+		$package_type = $data['package_type'] ?? self::TYPE_PROGRAMME;
+		$package_type = in_array( $package_type, self::TYPES, true ) ? $package_type : self::TYPE_PROGRAMME;
 		$args[]       = $package_type;
 		$args[]       = ! empty( $data['show_on_registration'] ) ? 1 : 0;
 
@@ -460,6 +461,24 @@ class TR_Programs {
 	 */
 	public static function family_count( int $id ): int {
 		return TR_Families::count( [ 'package_id' => $id, 'family_type' => TR_Families::TYPE_ANY ] );
+	}
+
+	/**
+	 * family_count() of all packages in one statement, and how many of those
+	 * families are active. @return array<int, array{all:int, active:int}> by package id.
+	 */
+	public static function family_counts(): array {
+		global $wpdb;
+
+		$out = [];
+		foreach ( (array) $wpdb->get_results( 'SELECT package_id, status, COUNT(*) AS n FROM ' . TR_DB::table_families() . ' WHERE package_id IS NOT NULL GROUP BY package_id, status' ) as $row ) {
+			$id                    = (int) $row->package_id;
+			$out[ $id ]            = $out[ $id ] ?? [ 'all' => 0, 'active' => 0 ];
+			$out[ $id ]['all']    += (int) $row->n;
+			$out[ $id ]['active'] += 'active' === $row->status ? (int) $row->n : 0;
+		}
+
+		return $out;
 	}
 
 	public static function get( int $id ): ?object {

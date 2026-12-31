@@ -40,7 +40,7 @@ class TR_Admin_Stats {
 	}
 
 	public static function forget(): void {
-		foreach ( [ 'families', 'students', 'progress', 'online', 'camps' ] as $name ) {
+		foreach ( [ 'families', 'students', 'progress', 'online', 'camps', 'packages', 'months' ] as $name ) {
 			delete_transient( self::PREFIX . $name );
 		}
 		self::$changed = false;
@@ -120,6 +120,35 @@ class TR_Admin_Stats {
 		}
 
 		return $out + TR_Invoices::totals_from_status_map( $totals );
+	}
+
+	/**
+	 * The packages that are active: how many stand on each public form now, the
+	 * families on them, and the one with the most families ('top', NULL without any).
+	 */
+	public static function packages(): array {
+		return self::kept( 'packages', self::TTL, static function (): array {
+			$families = TR_Programs::family_counts();
+			$out      = [ 'active' => 0, 'online' => 0, 'camp' => 0, 'families' => 0, 'families_active' => 0, 'top' => null ];
+			foreach ( TR_Programs::get_list( [ 'status' => 'active', 'orderby' => 'id', 'per_page' => 1000 ] ) as $package ) {
+				$n = $families[ (int) $package->id ] ?? [ 'all' => 0, 'active' => 0 ];
+				$out['active']++;
+				$out['online']          += TR_Programs::qualifies_for_online( $package ) ? 1 : 0;
+				$out['camp']            += TR_Programs::qualifies_for_registration( $package ) ? 1 : 0;
+				$out['families']        += $n['all'];
+				$out['families_active'] += $n['active'];
+				if ( $n['all'] > ( $out['top']['families'] ?? 0 ) ) {
+					$out['top'] = [ 'name' => (string) $package->name, 'families' => $n['all'], 'price' => TR_Programs::price_for_count( $package, 1 ) ];
+				}
+			}
+
+			return $out;
+		} );
+	}
+
+	/** The monthly summary of the Invoices screen, newest month first: programme families only. */
+	public static function months(): array {
+		return self::kept( 'months', self::TTL, static fn(): array => [ 'rows' => TR_Invoices_Table::monthly_breakdown() ] );
 	}
 
 	/** All children, and the two packages with the most active children. */

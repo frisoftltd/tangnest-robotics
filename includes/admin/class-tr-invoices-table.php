@@ -1,21 +1,23 @@
 <?php
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-if ( ! class_exists( 'WP_List_Table' ) ) {
-	require_once ABSPATH . 'wp-admin/includes/class-wp-list-table.php';
-}
-
 /**
  * Invoices list. Joins wp_users/wp_tr_families directly (with prepare())
  * for the same reason the Families/Students tables do — TR_Invoices stays
  * a thin wrapper over its own table only.
+ *
+ * v0.20.2: in the look of the design. Every action is still there: the
+ * reminders in their own column, the less used ones under "More...".
  */
-class TR_Invoices_Table extends WP_List_Table {
+class TR_Invoices_Table extends TR_Admin_Table {
 
 	const PERIOD_FILTER_META_KEY     = 'tr_invoices_period_filter';
 	const MONTHLY_COLLAPSED_META_KEY = 'tr_invoices_monthly_collapsed';
 
 	private array $summary = [];
+
+	/** The active children of the families on this page, by family id. */
+	private array $children = [];
 	private ?string $resolved_period = null;
 
 	public function __construct() {
@@ -125,14 +127,15 @@ class TR_Invoices_Table extends WP_List_Table {
 		return [
 			'cb'             => '<input type="checkbox" />',
 			'id'             => __( 'ID', 'tangnest-robotics' ),
-			'family'         => __( 'Family', 'tangnest-robotics' ),
-			'period'         => __( 'Period', 'tangnest-robotics' ),
+			'family'         => __( 'Parent / Family', 'tangnest-robotics' ),
+			'period'         => __( 'Billing Period', 'tangnest-robotics' ),
 			'amount'         => __( 'Amount', 'tangnest-robotics' ),
-			'status'         => __( 'Status', 'tangnest-robotics' ),
+			'status'         => __( 'Payment Status', 'tangnest-robotics' ),
 			'due_date'       => __( 'Due Date', 'tangnest-robotics' ),
 			'paid_at'        => __( 'Paid Date', 'tangnest-robotics' ),
-			'payment_method' => __( 'Method', 'tangnest-robotics' ),
+			'payment_method' => __( 'Payment Method', 'tangnest-robotics' ),
 			'reminder'       => __( 'Reminders', 'tangnest-robotics' ),
+			'actions'        => __( 'Actions', 'tangnest-robotics' ),
 		];
 	}
 
@@ -162,41 +165,124 @@ class TR_Invoices_Table extends WP_List_Table {
 		return sprintf( '<input type="checkbox" name="invoice_ids[]" value="%d" />', (int) $item->id );
 	}
 
-	protected function get_views(): array {
-		$current  = isset( $_REQUEST['status'] ) ? sanitize_key( wp_unslash( $_REQUEST['status'] ) ) : '';
-		$base_url = admin_url( 'admin.php?page=' . TR_Admin_Menu::PAGE_INVOICES );
-		$family   = self::family_filter();
-		if ( $family > 0 ) {
-			$base_url = add_query_arg( 'family_id', $family, $base_url );
+	/** What the list, its tabs and the numbers above it are limited to. $all: also the tab and the search. @return array{0:string, 1:array} SQL and its values. */
+	private function where( bool $all ): array {
+		global $wpdb;
+
+		// v0.12.0: this screen is programme-only — camp invoices are
+		// reported separately under Robotics → Camps and must never sit in
+		// a monthly collection figure. The numbers above the list reuse this
+		// exact where clause, so they are scoped by the same rule.
+		$where   = [ TR_Families::type_clause( null, 'f.family_type' ) ];
+		$params  = [];
+		$period  = $this->resolve_period_filter();
+		$package = self::package_id();
+
+		if ( '' !== $period ) {
+			$where[]  = 'i.period = %s';
+			$params[] = $period;
 		}
 
-		$labels = [
-			''        => __( 'All', 'tangnest-robotics' ),
-			'pending' => __( 'Pending', 'tangnest-robotics' ),
-			'overdue' => __( 'Overdue', 'tangnest-robotics' ),
-			'paid'    => __( 'Paid', 'tangnest-robotics' ),
-			'waived'  => __( 'Waived', 'tangnest-robotics' ),
-		];
+		if ( $package > 0 ) {
+			$families_table = TR_DB::table_families();
+			$where[]        = "i.family_id IN ( SELECT id FROM {$families_table} WHERE package_id = %d )";
+			$params[]       = $package;
+		}
 
-		// v0.11.1: pending/overdue counted via TR_Invoices::
-		// effective_status(), not the stored column — this is the tab
-		// count half of the admin/CLI disagreement that helper exists to
-		// close. Paid/waived are never reclassified, so they still use
-		// the plain count.
-		$pending_and_overdue = TR_Invoices::count_pending_and_overdue();
+		if ( self::family_filter() > 0 ) {
+			$where[]  = 'i.family_id = %d';
+			$params[] = self::family_filter();
+		}
+
+		if ( ! $all ) {
+			return [ implode( ' AND ', $where ), $params ];
+		}
+
+		// v0.11.1: the Pending/Overdue tabs must filter on
+		// TR_Invoices::effective_status(), not the stored column, or the
+		// list would show different rows than its own tab counts
+		// just reported — SQL can't call that PHP method, so this must
+		// stay the exact same rule ('pending' AND due_date in the past).
+		$status = self::status();
+		if ( 'overdue' === $status ) {
+			$where[]  = '( i.status = %s OR ( i.status = %s AND i.due_date < %s ) )';
+			$params[] = 'overdue';
+			$params[] = 'pending';
+			$params[] = current_time( 'Y-m-d' );
+		} elseif ( 'pending' === $status ) {
+			$where[]  = '( i.status = %s AND i.due_date >= %s )';
+			$params[] = 'pending';
+			$params[] = current_time( 'Y-m-d' );
+		} elseif ( in_array( $status, TR_Invoices::STATUSES, true ) ) {
+			$where[]  = 'i.status = %s';
+			$params[] = $status;
+		}
+
+		$search = self::asked( 's' );
+		if ( '' !== $search ) {
+			$where[]  = 'u.display_name LIKE %s';
+			$params[] = '%' . $wpdb->esc_like( $search ) . '%';
+		}
+
+		return [ implode( ' AND ', $where ), $params ];
+	}
+
+	private static function status(): string {
+		return sanitize_key( self::asked( 'status' ) );
+	}
+
+	private static function package_id(): int {
+		return absint( self::asked( 'program_id' ) );
+	}
+
+	/** The filter and the search stay in the tab. */
+	public function keep_view(): void {
+		if ( in_array( self::status(), TR_Invoices::STATUSES, true ) ) {
+			echo '<input type="hidden" name="status" value="' . esc_attr( self::status() ) . '">';
+		}
+	}
+
+	/**
+	 * v0.20.2: the number of a tab is the number of rows it shows, for the
+	 * chosen month, package and family (before: of all months). A pending
+	 * invoice after its due date counts as overdue, by the rule of
+	 * TR_Invoices::effective_status().
+	 */
+	protected function get_views(): array {
+		global $wpdb;
+
+		[ $where_sql, $params ] = $this->where( false );
+
+		$count = [];
+		$total = 0;
+		foreach ( (array) $wpdb->get_results( $wpdb->prepare(
+			"SELECT IF( i.status = 'pending' AND i.due_date < %s, 'overdue', i.status ) AS state, COUNT(*) AS n " . self::from_sql() . " WHERE {$where_sql} GROUP BY state",
+			array_merge( [ current_time( 'Y-m-d' ) ], $params )
+		) ) as $row ) {
+			$count[ $row->state ] = (int) $row->n;
+			$total               += (int) $row->n;
+		}
+
+		$base = [ 'page' => TR_Admin_Menu::PAGE_INVOICES ]
+			+ ( self::family_filter() > 0 ? [ 'family_id' => self::family_filter() ] + ( '' !== $this->resolve_period_filter() ? [ 'period' => $this->resolve_period_filter() ] : [] ) : [] )
+			+ ( self::package_id() > 0 ? [ 'program_id' => self::package_id() ] : [] );
 
 		$out = [];
-		foreach ( $labels as $status_value => $label ) {
-			if ( 'pending' === $status_value || 'overdue' === $status_value ) {
-				$count = $pending_and_overdue[ $status_value ];
-			} else {
-				$count = TR_Invoices::count( '' === $status_value ? [] : [ 'status' => $status_value ] );
-			}
-			$url   = '' === $status_value ? $base_url : add_query_arg( 'status', $status_value, $base_url );
-			$class = $current === $status_value ? ' class="current"' : '';
-			$key   = '' === $status_value ? 'all' : $status_value;
-
-			$out[ $key ] = sprintf( '<a href="%s"%s>%s <span class="count">(%d)</span></a>', esc_url( $url ), $class, esc_html( $label ), $count );
+		foreach ( [
+			''          => __( 'All Invoices', 'tangnest-robotics' ),
+			'pending'   => __( 'Pending', 'tangnest-robotics' ),
+			'overdue'   => __( 'Overdue', 'tangnest-robotics' ),
+			'paid'      => __( 'Paid', 'tangnest-robotics' ),
+			'waived'    => __( 'Waived', 'tangnest-robotics' ),
+			'cancelled' => __( 'Cancelled', 'tangnest-robotics' ),
+		] as $status => $label ) {
+			$out[ $status ?: 'all' ] = sprintf(
+				'<a href="%s"%s>%s <span class="count">(%d)</span></a>',
+				esc_url( add_query_arg( $base + ( '' !== $status ? [ 'status' => $status ] : [] ), admin_url( 'admin.php' ) ) ),
+				self::status() === $status ? ' class="current" aria-current="page"' : '',
+				esc_html( $label ),
+				'' === $status ? $total : ( $count[ $status ] ?? 0 )
+			);
 		}
 
 		return $out;
@@ -217,7 +303,7 @@ class TR_Invoices_Table extends WP_List_Table {
 		// actually being filtered on, including on a fresh visit with no
 		// ?period= in the URL at all.
 		$selected_period  = $this->resolve_period_filter();
-		$selected_package = isset( $_REQUEST['program_id'] ) ? absint( $_REQUEST['program_id'] ) : 0;
+		$selected_package = self::package_id();
 		?>
 		<div class="alignleft actions">
 			<label class="screen-reader-text" for="tr-filter-period"><?php esc_html_e( 'Filter by period', 'tangnest-robotics' ); ?></label>
@@ -246,11 +332,6 @@ class TR_Invoices_Table extends WP_List_Table {
 		$per_page     = 20;
 		$current_page = $this->get_pagenum();
 
-		$status  = isset( $_REQUEST['status'] ) ? sanitize_key( wp_unslash( $_REQUEST['status'] ) ) : '';
-		$period  = $this->resolve_period_filter();
-		$package = isset( $_REQUEST['program_id'] ) ? absint( $_REQUEST['program_id'] ) : 0;
-		$search  = isset( $_REQUEST['s'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['s'] ) ) : '';
-
 		$orderby_map = [
 			'id'       => 'i.id',
 			'period'   => 'i.period',
@@ -262,55 +343,8 @@ class TR_Invoices_Table extends WP_List_Table {
 		$orderby     = $orderby_map[ $orderby_key ] ?? 'i.due_date';
 		$order       = isset( $_REQUEST['order'] ) && 'asc' === strtolower( wp_unslash( $_REQUEST['order'] ) ) ? 'ASC' : 'DESC';
 
-		// v0.12.0: this screen is programme-only — camp invoices are
-		// reported separately under Robotics → Camps and must never sit in
-		// a monthly collection figure. The summary cards below reuse this
-		// exact where clause, so they are scoped by the same rule.
-		$where  = [ TR_Families::type_clause( null, 'f.family_type' ) ];
-		$params = [];
-
-		// v0.11.1: the Pending/Overdue tabs must filter on
-		// TR_Invoices::effective_status(), not the stored column, or the
-		// list would show different rows than its own tab counts above
-		// just reported — SQL can't call that PHP method, so this must
-		// stay the exact same rule ('pending' AND due_date in the past).
-		if ( 'overdue' === $status ) {
-			$where[]  = '( i.status = %s OR ( i.status = %s AND i.due_date < %s ) )';
-			$params[] = 'overdue';
-			$params[] = 'pending';
-			$params[] = current_time( 'Y-m-d' );
-		} elseif ( 'pending' === $status ) {
-			$where[]  = '( i.status = %s AND i.due_date >= %s )';
-			$params[] = 'pending';
-			$params[] = current_time( 'Y-m-d' );
-		} elseif ( in_array( $status, TR_Invoices::STATUSES, true ) ) {
-			$where[]  = 'i.status = %s';
-			$params[] = $status;
-		}
-
-		if ( '' !== $period ) {
-			$where[]  = 'i.period = %s';
-			$params[] = $period;
-		}
-
-		if ( $package > 0 ) {
-			$families_table = TR_DB::table_families();
-			$where[]        = "i.family_id IN ( SELECT id FROM {$families_table} WHERE package_id = %d )";
-			$params[]       = $package;
-		}
-
-		if ( self::family_filter() > 0 ) {
-			$where[]  = 'i.family_id = %d';
-			$params[] = self::family_filter();
-		}
-
-		if ( '' !== $search ) {
-			$where[]  = 'u.display_name LIKE %s';
-			$params[] = '%' . $wpdb->esc_like( $search ) . '%';
-		}
-
-		$where_sql = implode( ' AND ', $where );
-		$from_sql  = self::from_sql();
+		[ $where_sql, $params ] = $this->where( true );
+		$from_sql = self::from_sql();
 
 		$total = (int) $wpdb->get_var( empty( $params ) ? "SELECT COUNT(*) {$from_sql} WHERE {$where_sql}" : $wpdb->prepare( "SELECT COUNT(*) {$from_sql} WHERE {$where_sql}", $params ) );
 
@@ -319,13 +353,18 @@ class TR_Invoices_Table extends WP_List_Table {
 		$select_params[] = $per_page;
 		$select_params[] = $offset;
 
-		$sql = "SELECT i.*, u.display_name AS parent_name
+		$sql = "SELECT i.*, f.parent_user_id, u.display_name
 				{$from_sql}
 				WHERE {$where_sql}
 				ORDER BY {$orderby} {$order}
 				LIMIT %d OFFSET %d";
 
-		$this->items = $wpdb->get_results( $wpdb->prepare( $sql, $select_params ) );
+		$this->items    = $wpdb->get_results( $wpdb->prepare( $sql, $select_params ) );
+		$this->children = [];
+		$in             = implode( ', ', array_unique( array_map( static fn( $item ) => (int) $item->family_id, (array) $this->items ) ) ); // Whole numbers.
+		foreach ( '' === $in ? [] : (array) $wpdb->get_results( 'SELECT * FROM ' . TR_DB::table_students() . " WHERE status = 'active' AND family_id IN ({$in}) ORDER BY id ASC" ) as $child ) {
+			$this->children[ (int) $child->family_id ][] = $child;
+		}
 
 		$this->_column_headers = [ $this->get_columns(), [], $this->get_sortable_columns() ];
 		$this->set_pagination_args( [
@@ -368,15 +407,19 @@ class TR_Invoices_Table extends WP_List_Table {
 		// against this three-table join is an ambiguous column reference
 		// that MySQL rejects outright. The query then silently returns no
 		// rows, which is why every summary figure was showing zero.
-		$sql  = 'SELECT i.status, COALESCE(SUM(i.amount), 0) AS total ' . self::from_sql() . " WHERE {$where_sql} GROUP BY i.status";
+		$sql  = 'SELECT i.status, COUNT(*) AS n, COALESCE(SUM(i.amount), 0) AS total ' . self::from_sql() . " WHERE {$where_sql} GROUP BY i.status";
 		$rows = $wpdb->get_results( empty( $params ) ? $sql : $wpdb->prepare( $sql, $params ) );
 
 		$totals_by_status = [];
+		$n                = [];
 		foreach ( $rows as $row ) {
 			$totals_by_status[ $row->status ] = (float) $row->total;
+			$n[ $row->status ]                = (int) $row->n;
 		}
 
-		return self::totals_from_status_map( $totals_by_status );
+		$unpaid = ( $n['pending'] ?? 0 ) + ( $n['overdue'] ?? 0 );
+
+		return self::totals_from_status_map( $totals_by_status ) + [ 'count' => $unpaid + ( $n['paid'] ?? 0 ), 'unpaid' => $unpaid ];
 	}
 
 	/**
@@ -398,28 +441,73 @@ class TR_Invoices_Table extends WP_List_Table {
 		return TR_Invoices::totals_from_status_map( $totals_by_status );
 	}
 
-	public function render_summary_bar(): void {
-		$summary = $this->summary ?? self::totals_from_status_map( [] );
+	/**
+	 * The first three follow the list below (month, package, tab, search), as
+	 * the bar above it always did; the last is this month's, whatever is chosen.
+	 */
+	public function tiles(): array {
+		$now   = $this->summary + [ 'count' => 0, 'unpaid' => 0 ] + self::totals_from_status_map( [] );
+		$kept  = TR_Admin_Stats::months();
+		$month = [ 'invoiced' => 0.0, 'invoice_count' => 0 ];
+		foreach ( $kept['rows'] as $row ) {
+			$month = current_time( 'Y-m' ) === $row['period'] ? $row : $month;
+		}
+
+		return [
+			/* translators: %d: number of invoices */
+			[ 'blue', 'invoices', __( 'Total Invoiced', 'tangnest-robotics' ), number_format( $now['invoiced'] ) . ' RWF', sprintf( _n( '%d invoice', '%d invoices', $now['count'], 'tangnest-robotics' ), $now['count'] ), time() ],
+			/* translators: %s: percentage */
+			[ 'turquoise', 'paid', __( 'Collected', 'tangnest-robotics' ), number_format( $now['collected'] ) . ' RWF', sprintf( __( '%s%% collection rate', 'tangnest-robotics' ), number_format( $now['collection_rate'], 1 ) ), time() ],
+			/* translators: %d: number of invoices */
+			[ 'orange', 'clock', __( 'Outstanding', 'tangnest-robotics' ), number_format( $now['outstanding'] ) . ' RWF', sprintf( _n( '%d unpaid invoice', '%d unpaid invoices', $now['unpaid'], 'tangnest-robotics' ), $now['unpaid'] ), time() ],
+			/* translators: %s: month and year, e.g. Dec 2026 */
+			[ 'purple', 'calendar', sprintf( __( 'This Month (%s)', 'tangnest-robotics' ), date_i18n( 'M Y', current_time( 'timestamp' ) ) ), number_format( $month['invoiced'] ) . ' RWF', sprintf( _n( '%d invoice issued', '%d invoices issued', $month['invoice_count'], 'tangnest-robotics' ), $month['invoice_count'] ), $kept['at'] ],
+		];
+	}
+
+	/** The box next to the tiles: the three newest months. The table with twelve opens below it. */
+	public function render_mini_summary(): void {
+		$kept = TR_Admin_Stats::months();
 		?>
-		<div class="tr-invoice-summary">
-			<div class="tr-invoice-summary__item">
-				<span class="tr-invoice-summary__label"><?php esc_html_e( 'Invoiced', 'tangnest-robotics' ); ?></span>
-				<span class="tr-invoice-summary__value"><?php echo esc_html( number_format( $summary['invoiced'], 2 ) ); ?> RWF</span>
+		<section class="tr-admin__tile tr-mini">
+			<div>
+				<h2><?php esc_html_e( 'Monthly Summary', 'tangnest-robotics' ); ?> <small><?php /* translators: %s: time, e.g. 14:05 */ echo esc_html( sprintf( __( 'RWF, updated %s', 'tangnest-robotics' ), wp_date( 'H:i', (int) $kept['at'] ) ) ); ?></small></h2>
+				<?php if ( empty( $kept['rows'] ) ) : ?>
+					<p><?php esc_html_e( 'No invoices yet.', 'tangnest-robotics' ); ?></p>
+				<?php else : ?>
+					<table>
+						<thead><tr><th><?php esc_html_e( 'Period', 'tangnest-robotics' ); ?></th><th><?php esc_html_e( 'Invoices', 'tangnest-robotics' ); ?></th><th><?php esc_html_e( 'Invoiced', 'tangnest-robotics' ); ?></th><th><?php esc_html_e( 'Collected', 'tangnest-robotics' ); ?></th><th><?php esc_html_e( 'Outstanding', 'tangnest-robotics' ); ?></th><th><?php esc_html_e( 'Rate', 'tangnest-robotics' ); ?></th></tr></thead>
+						<tbody>
+							<?php foreach ( array_slice( $kept['rows'], 0, 3 ) as $row ) : ?>
+								<tr>
+									<td><?php echo $this->month_link( $row['period'] ); // Escaped where it is built. ?></td>
+									<td><?php echo esc_html( number_format( $row['invoice_count'] ) ); ?></td>
+									<td><?php echo esc_html( number_format( $row['invoiced'] ) ); ?></td>
+									<td><?php echo esc_html( number_format( $row['collected'] ) ); ?></td>
+									<td><?php echo esc_html( number_format( $row['outstanding'] ) ); ?></td>
+									<td><?php echo esc_html( number_format( $row['collection_rate'], 1 ) ); ?>%</td>
+								</tr>
+							<?php endforeach; ?>
+						</tbody>
+					</table>
+					<a class="tr-link" href="<?php echo esc_url( self::toggle_url() ); ?>"><?php echo esc_html( self::monthly_summary_collapsed() ? __( 'Show more months, with totals', 'tangnest-robotics' ) : __( 'Hide the longer list', 'tangnest-robotics' ) ); ?></a>
+				<?php endif; ?>
 			</div>
-			<div class="tr-invoice-summary__item">
-				<span class="tr-invoice-summary__label"><?php esc_html_e( 'Collected', 'tangnest-robotics' ); ?></span>
-				<span class="tr-invoice-summary__value tr-invoice-summary__value--good"><?php echo esc_html( number_format( $summary['collected'], 2 ) ); ?> RWF</span>
-			</div>
-			<div class="tr-invoice-summary__item">
-				<span class="tr-invoice-summary__label"><?php esc_html_e( 'Outstanding', 'tangnest-robotics' ); ?></span>
-				<span class="tr-invoice-summary__value tr-invoice-summary__value--bad"><?php echo esc_html( number_format( $summary['outstanding'], 2 ) ); ?> RWF</span>
-			</div>
-			<div class="tr-invoice-summary__item">
-				<span class="tr-invoice-summary__label"><?php esc_html_e( 'Collection Rate', 'tangnest-robotics' ); ?></span>
-				<span class="tr-invoice-summary__value"><?php echo esc_html( number_format( $summary['collection_rate'], 1 ) ); ?>%</span>
-			</div>
-		</div>
+		</section>
 		<?php
+	}
+
+	/** This address without what belongs to one look only: a page number, an old message. */
+	private static function here(): string {
+		return remove_query_arg( [ 'paged', 'tr_notice', 'deleted', 'skipped' ], $_SERVER['REQUEST_URI'] ?? '' );
+	}
+
+	private function month_link( string $period ): string {
+		return '<a href="' . esc_url( add_query_arg( 'period', $period, self::here() ) ) . '"' . ( $period === $this->resolve_period_filter() ? ' aria-current="true"' : '' ) . '>' . esc_html( $period ) . '</a>';
+	}
+
+	private static function toggle_url(): string {
+		return wp_nonce_url( add_query_arg( 'tr_toggle_monthly', '1', self::here() ), 'tr_toggle_monthly_summary' );
 	}
 
 	/**
@@ -505,23 +593,19 @@ class TR_Invoices_Table extends WP_List_Table {
 	}
 
 	/**
-	 * Whether the current admin has collapsed the monthly summary — user
-	 * meta, not a site option, so one admin working through a month's
-	 * chasing can hide it without affecting anyone else's screen. Unset
-	 * (never toggled) reads as expanded: this is new, so it should be
-	 * seen at least once before anyone decides to hide it.
+	 * Whether the table with all twelve months is closed — user meta, not a
+	 * site option, so one admin can open it without affecting anyone else's
+	 * screen. v0.20.2: closed until somebody opens it ('0'), because the
+	 * newest three months always stand next to the tiles.
 	 */
 	public static function monthly_summary_collapsed(): bool {
-		return (bool) get_user_meta( get_current_user_id(), self::MONTHLY_COLLAPSED_META_KEY, true );
+		return '0' !== (string) get_user_meta( get_current_user_id(), self::MONTHLY_COLLAPSED_META_KEY, true );
 	}
 
 	/**
 	 * The toggle link is a plain nonced GET round-trip, like every other
 	 * interactive control on this screen (row actions, bulk actions,
-	 * filters) — this plugin's admin has no enqueued JS to do this any
-	 * other way, and a full page reload is also the simplest possible
-	 * proof that the collapsed state actually persisted, not just a CSS
-	 * class that would reset on the next real page load.
+	 * filters): it works without JavaScript, and the choice is kept.
 	 */
 	public static function maybe_handle_monthly_toggle(): void {
 		if ( ! isset( $_GET['tr_toggle_monthly'] ) || TR_Admin_Menu::PAGE_INVOICES !== ( $_GET['page'] ?? '' ) ) {
@@ -536,82 +620,67 @@ class TR_Invoices_Table extends WP_List_Table {
 
 		$user_id   = get_current_user_id();
 		$collapsed = self::monthly_summary_collapsed();
-		update_user_meta( $user_id, self::MONTHLY_COLLAPSED_META_KEY, $collapsed ? '' : '1' );
+		update_user_meta( $user_id, self::MONTHLY_COLLAPSED_META_KEY, $collapsed ? '0' : '1' );
 
 		wp_safe_redirect( remove_query_arg( [ 'tr_toggle_monthly', '_wpnonce' ], $_SERVER['REQUEST_URI'] ?? '' ) );
 		exit;
 	}
 
 	public function render_monthly_breakdown(): void {
-		$breakdown       = self::monthly_breakdown();
-		$collapsed       = self::monthly_summary_collapsed();
-		$selected_period = $this->resolve_period_filter();
-		$current_url     = $_SERVER['REQUEST_URI'] ?? '';
+		$breakdown = TR_Admin_Stats::months()['rows'];
+		if ( self::monthly_summary_collapsed() || empty( $breakdown ) ) {
+			return;
+		}
 
-		$toggle_url = wp_nonce_url( add_query_arg( 'tr_toggle_monthly', '1', $current_url ), 'tr_toggle_monthly_summary' );
+		$selected_period = $this->resolve_period_filter();
+		$total           = self::monthly_breakdown_total( $breakdown );
 		?>
-		<div class="tr-monthly-summary">
-			<h2 class="tr-monthly-summary__heading">
-				<a href="<?php echo esc_url( $toggle_url ); ?>" class="tr-monthly-summary__toggle">
-					<span class="tr-monthly-summary__arrow"><?php echo $collapsed ? '&#9656;' : '&#9662;'; ?></span>
-					<?php esc_html_e( 'Monthly summary', 'tangnest-robotics' ); ?>
-				</a>
-			</h2>
-			<?php if ( ! $collapsed ) : ?>
-				<?php if ( empty( $breakdown ) ) : ?>
-					<p><?php esc_html_e( 'No invoices yet.', 'tangnest-robotics' ); ?></p>
-				<?php else : ?>
-					<?php $total = self::monthly_breakdown_total( $breakdown ); ?>
-					<table class="widefat tr-monthly-summary__table">
-						<thead>
-							<tr>
-								<th><?php esc_html_e( 'Period', 'tangnest-robotics' ); ?></th>
-								<th class="tr-num"><?php esc_html_e( 'Invoices', 'tangnest-robotics' ); ?></th>
-								<th class="tr-num"><?php esc_html_e( 'Invoiced', 'tangnest-robotics' ); ?></th>
-								<th class="tr-num"><?php esc_html_e( 'Collected', 'tangnest-robotics' ); ?></th>
-								<th class="tr-num"><?php esc_html_e( 'Outstanding', 'tangnest-robotics' ); ?></th>
-								<th class="tr-num"><?php esc_html_e( 'Rate', 'tangnest-robotics' ); ?></th>
-							</tr>
-						</thead>
-						<tbody>
-							<?php foreach ( $breakdown as $row ) : ?>
-								<?php
-								$row_url    = add_query_arg( 'period', $row['period'], remove_query_arg( 'paged', $current_url ) );
-								$is_current = $row['period'] === $selected_period;
-								?>
-								<tr<?php echo $is_current ? ' class="tr-monthly-summary__row--current"' : ''; ?>>
-									<td><a href="<?php echo esc_url( $row_url ); ?>"><?php echo esc_html( $row['period'] ); ?></a></td>
-									<td class="tr-num"><?php echo esc_html( number_format( $row['invoice_count'] ) ); ?></td>
-									<td class="tr-num"><?php echo esc_html( number_format( $row['invoiced'], 0 ) ); ?></td>
-									<td class="tr-num"><?php echo esc_html( number_format( $row['collected'], 0 ) ); ?></td>
-									<td class="tr-num"><?php echo esc_html( number_format( $row['outstanding'], 0 ) ); ?></td>
-									<td class="tr-num"><?php echo esc_html( number_format( $row['collection_rate'], 1 ) ); ?>%</td>
-								</tr>
-							<?php endforeach; ?>
-						</tbody>
-						<tfoot>
-							<tr class="tr-monthly-summary__total">
-								<td><?php esc_html_e( 'Total', 'tangnest-robotics' ); ?></td>
-								<td class="tr-num"><?php echo esc_html( number_format( $total['invoice_count'] ) ); ?></td>
-								<td class="tr-num"><?php echo esc_html( number_format( $total['invoiced'], 0 ) ); ?></td>
-								<td class="tr-num"><?php echo esc_html( number_format( $total['collected'], 0 ) ); ?></td>
-								<td class="tr-num"><?php echo esc_html( number_format( $total['outstanding'], 0 ) ); ?></td>
-								<td class="tr-num"><?php echo esc_html( number_format( $total['collection_rate'], 1 ) ); ?>%</td>
-							</tr>
-						</tfoot>
-					</table>
-					<p class="description tr-monthly-summary__note">
-						<?php
-						printf(
-							/* translators: %s: link to the Camps screen */
-							esc_html__( 'Camp revenue is shown separately under %s.', 'tangnest-robotics' ),
-							'<a href="' . esc_url( admin_url( 'admin.php?page=' . TR_Admin_Menu::PAGE_CAMPS ) ) . '">' . esc_html__( 'Robotics → Camps', 'tangnest-robotics' ) . '</a>'
-						);
-						?>
-					</p>
-				<?php endif; ?>
-			<?php endif; ?>
-		</div>
+		<section class="tr-box tr-monthly-summary">
+			<h2><?php esc_html_e( 'Monthly summary (RWF)', 'tangnest-robotics' ); ?></h2>
+			<table class="tr-monthly-summary__table">
+				<thead>
+					<tr>
+						<th><?php esc_html_e( 'Period', 'tangnest-robotics' ); ?></th>
+						<th class="tr-num"><?php esc_html_e( 'Invoices', 'tangnest-robotics' ); ?></th>
+						<th class="tr-num"><?php esc_html_e( 'Invoiced', 'tangnest-robotics' ); ?></th>
+						<th class="tr-num"><?php esc_html_e( 'Collected', 'tangnest-robotics' ); ?></th>
+						<th class="tr-num"><?php esc_html_e( 'Outstanding', 'tangnest-robotics' ); ?></th>
+						<th class="tr-num"><?php esc_html_e( 'Rate', 'tangnest-robotics' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+					<?php foreach ( $breakdown as $row ) : ?>
+						<tr<?php echo $row['period'] === $selected_period ? ' class="tr-monthly-summary__row--current"' : ''; ?>>
+							<td><?php echo $this->month_link( $row['period'] ); // Escaped where it is built. ?></td>
+							<td class="tr-num"><?php echo esc_html( number_format( $row['invoice_count'] ) ); ?></td>
+							<td class="tr-num"><?php echo esc_html( number_format( $row['invoiced'], 0 ) ); ?></td>
+							<td class="tr-num"><?php echo esc_html( number_format( $row['collected'], 0 ) ); ?></td>
+							<td class="tr-num"><?php echo esc_html( number_format( $row['outstanding'], 0 ) ); ?></td>
+							<td class="tr-num"><?php echo esc_html( number_format( $row['collection_rate'], 1 ) ); ?>%</td>
+						</tr>
+					<?php endforeach; ?>
+				</tbody>
+				<tfoot>
+					<tr class="tr-monthly-summary__total">
+						<td><?php esc_html_e( 'Total', 'tangnest-robotics' ); ?></td>
+						<td class="tr-num"><?php echo esc_html( number_format( $total['invoice_count'] ) ); ?></td>
+						<td class="tr-num"><?php echo esc_html( number_format( $total['invoiced'], 0 ) ); ?></td>
+						<td class="tr-num"><?php echo esc_html( number_format( $total['collected'], 0 ) ); ?></td>
+						<td class="tr-num"><?php echo esc_html( number_format( $total['outstanding'], 0 ) ); ?></td>
+						<td class="tr-num"><?php echo esc_html( number_format( $total['collection_rate'], 1 ) ); ?>%</td>
+					</tr>
+				</tfoot>
+			</table>
+			<p class="description tr-monthly-summary__note">
+				<?php
+				printf(
+					/* translators: %s: link to the Camps screen */
+					esc_html__( 'Camp revenue is shown separately under %s.', 'tangnest-robotics' ),
+					'<a href="' . esc_url( admin_url( 'admin.php?page=' . TR_Admin_Menu::PAGE_CAMPS ) ) . '">' . esc_html__( 'Robotics → Camps', 'tangnest-robotics' ) . '</a>'
+				);
+				?>
+			</p>
+		</section>
 		<?php
 	}
 
@@ -621,13 +690,13 @@ class TR_Invoices_Table extends WP_List_Table {
 				return '#' . esc_html( $item->id );
 			case 'period':
 				$range = TR_Invoices::period_range_short( $item );
-				return esc_html( $item->period ) . ( '' !== $range ? '<br><span class="tr-invoice-meta">' . esc_html( $range ) . '</span>' : '' );
+				return esc_html( $item->period ) . ( '' !== $range ? self::line( $range ) : '' );
 			case 'amount':
 				return $this->format_amount( $item );
 			case 'due_date':
 				return esc_html( $item->due_date );
 			case 'paid_at':
-				return $item->paid_at ? esc_html( substr( $item->paid_at, 0, 10 ) ) : '&#8212;';
+				return $item->paid_at ? esc_html( substr( $item->paid_at, 0, 10 ) ) : '—';
 			case 'payment_method':
 				return $this->format_payment_method( $item );
 			default:
@@ -642,13 +711,13 @@ class TR_Invoices_Table extends WP_List_Table {
 	 * explains itself without the admin having to go looking for why.
 	 */
 	private function format_amount( object $item ): string {
-		$current = esc_html( number_format( (float) $item->amount, 2 ) . ' ' . $item->currency );
+		$current = self::sum( $item, 'amount' );
 
 		if ( empty( $item->original_amount ) ) {
 			return $current;
 		}
 
-		$original = esc_html( number_format( (float) $item->original_amount, 2 ) . ' ' . $item->currency );
+		$original = self::sum( $item, 'original_amount' );
 		$reason   = esc_attr( $item->amount_edit_reason ?? '' );
 
 		return sprintf(
@@ -657,6 +726,13 @@ class TR_Invoices_Table extends WP_List_Table {
 			$original,
 			$current
 		);
+	}
+
+	/** Escaped. Whole amounts without decimals. */
+	private static function sum( object $item, string $column ): string {
+		$amount = (float) $item->$column;
+
+		return '<span class="tr-nowrap">' . esc_html( number_format( $amount, floor( $amount ) === $amount ? 0 : 2 ) . ' ' . $item->currency ) . '</span>';
 	}
 
 	/**
@@ -669,81 +745,91 @@ class TR_Invoices_Table extends WP_List_Table {
 		if ( 'irembopay' === $item->payment_method ) {
 			$label = esc_html__( 'IremboPay', 'tangnest-robotics' );
 			if ( ! empty( $item->payment_reference ) ) {
-				$label .= '<br><span class="tr-invoice-meta">' . esc_html( $item->payment_reference ) . '</span>';
+				$label .= self::line( $item->payment_reference );
 			}
 			return $label;
 		}
 
 		if ( ! empty( $item->irembopay_invoice_number ) ) {
-			return '&#8212;<br><span class="tr-invoice-meta">' . esc_html( $item->irembopay_invoice_number ) . '</span>';
+			return '—' . self::line( $item->irembopay_invoice_number );
 		}
 
-		return $item->payment_method ? esc_html( ucfirst( str_replace( '_', ' ', $item->payment_method ) ) ) : '&#8212;';
+		return $item->payment_method ? esc_html( ucfirst( str_replace( '_', ' ', $item->payment_method ) ) ) : '—';
 	}
 
+	/** The pill, by TR_Invoices::effective_status(). Where there is little room the paid date and the method stand under it. */
 	public function column_status( $item ): string {
-		// v0.11.1: the badge, like the tabs above and the list's own
-		// WHERE clause, reads TR_Invoices::effective_status() — never the
-		// stored column directly.
-		$status = TR_Invoices::effective_status( $item );
+		$paid = $item->paid_at ? substr( $item->paid_at, 0, 10 ) : '';
 
-		return sprintf(
-			'<span class="tr-badge tr-badge--%s">%s</span>',
-			esc_attr( $status ),
-			esc_html( ucfirst( $status ) )
-		);
+		return self::invoice_pill( $item ) . '<span class="tr-narrow">'
+			/* translators: %s: date */
+			. ( '' !== $paid ? self::line( sprintf( __( 'Paid %s', 'tangnest-robotics' ), $paid ) ) : '' )
+			. ( $item->payment_method || ! empty( $item->irembopay_invoice_number ) ? '<span class="tr-line">' . $this->format_payment_method( $item ) . '</span>' : '' ) . '</span>';
 	}
 
 	public function column_family( $item ): string {
-		$name = $item->parent_name ?? __( '(no user)', 'tangnest-robotics' );
-		$url  = add_query_arg(
+		$url = add_query_arg(
 			[ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'action' => 'edit', 'id' => $item->family_id ],
 			admin_url( 'admin.php' )
 		);
 
-		return sprintf( '<a href="%s">%s</a>%s', esc_url( $url ), esc_html( $name ), $this->render_actions_html( $this->row_actions_for( $item ) ) );
+		return '<a class="tr-strong" href="' . esc_url( $url ) . '">' . esc_html( self::parent_name( $item ) ) . '</a>' . self::kids( $this->children[ (int) $item->family_id ] ?? [] );
 	}
 
+	/** What was sent, and the two reminders for an invoice that is not paid. */
 	public function column_reminder( $item ): string {
+		$all = $this->row_actions_for( $item );
+		$out = '';
+		if ( isset( $all['send_reminder_email'] ) ) {
+			$out = '<div class="tr-row-actions">'
+				. self::action( 'send_reminder_email', $all['send_reminder_email'], 'mail', __( 'Email', 'tangnest-robotics' ) )
+				. self::action( 'send_reminder_whatsapp', $all['send_reminder_whatsapp'], 'chat', __( 'WhatsApp', 'tangnest-robotics' ) ) . '</div>';
+		}
+
+		return $out . self::line( self::reminders_sent( $item ) );
+	}
+
+	/** Two buttons in the row; the others, some of which cannot be undone, under "More...". */
+	public function column_actions( $item ): string {
+		$all = array_diff_key( $this->row_actions_for( $item ), [ 'send_reminder_email' => 1, 'send_reminder_whatsapp' => 1 ] );
+		$out = '';
+		if ( isset( $all['record_payment'] ) ) {
+			$out = self::action( 'record_payment', $all['record_payment'], '', __( 'Record |Payment', 'tangnest-robotics' ) )
+				. self::action( 'edit_amount', $all['edit_amount'], '', __( 'Edit', 'tangnest-robotics' ) );
+			unset( $all['record_payment'], $all['edit_amount'] );
+		} else {
+			$out = self::action( 'view_family', $all['view_family'] );
+			unset( $all['view_family'] );
+		}
+
+		/* translators: %d: invoice number */
+		return '<div class="tr-row-actions">' . $out . self::more( $all, sprintf( __( 'invoice #%d', 'tangnest-robotics' ), $item->id ) ) . '</div>';
+	}
+
+	private static function reminders_sent( object $item ): string {
 		if ( empty( $item->reminder_count ) ) {
-			return esc_html__( 'None sent', 'tangnest-robotics' );
+			return __( 'None sent', 'tangnest-robotics' );
 		}
 
 		$days_ago = $item->last_reminder_sent ? (int) floor( ( current_time( 'timestamp' ) - strtotime( $item->last_reminder_sent ) ) / DAY_IN_SECONDS ) : 0;
 
 		if ( $days_ago <= 0 ) {
-			return esc_html( sprintf(
+			return sprintf(
 				/* translators: %d: number of reminders sent */
 				__( '%d sent, last today', 'tangnest-robotics' ),
 				(int) $item->reminder_count
-			) );
+			);
 		}
 
-		return esc_html( sprintf(
+		return sprintf(
 			/* translators: 1: number of reminders sent, 2: days since the last one */
 			_n( '%1$d sent, last %2$d day ago', '%1$d sent, last %2$d days ago', $days_ago, 'tangnest-robotics' ),
 			(int) $item->reminder_count,
 			$days_ago
-		) );
+		);
 	}
 
-	/**
-	 * Builds the row-actions markup by hand instead of WP core's
-	 * row_actions() helper — that helper always joins actions with a
-	 * literal " | ", and there is no clean way to strip that via CSS alone
-	 * without also hiding the links. This gives every action its own
-	 * .tr-row-action--{key} class for the pill styling and per-action
-	 * (e.g. destructive) targeting in admin.css.
-	 */
-	private function render_actions_html( array $actions ): string {
-		$items = '';
-		foreach ( $actions as $key => $html ) {
-			$items .= '<span class="tr-row-action tr-row-action--' . esc_attr( $key ) . '">' . $html . '</span>';
-		}
-
-		return '<div class="row-actions tr-row-actions">' . $items . '</div>';
-	}
-
+	/** All actions of one invoice, whatever cell they stand in. @return array<string, string> action => finished link. */
 	private function row_actions_for( object $item ): array {
 		$actions      = [];
 		$nonce_action = 'tr_invoice_row_action_' . $item->id;
@@ -830,6 +916,8 @@ class TR_Invoices_Table extends WP_List_Table {
 	}
 
 	public function no_items(): void {
-		esc_html_e( 'No invoices yet.', 'tangnest-robotics' );
+		echo '' !== self::asked( 's' ) || '' !== self::status() || '' !== $this->resolve_period_filter() || self::package_id() > 0
+			? esc_html__( 'No invoice matches. Choose another tab, month or package.', 'tangnest-robotics' )
+			: esc_html__( 'No invoices yet.', 'tangnest-robotics' );
 	}
 }

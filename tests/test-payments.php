@@ -169,7 +169,7 @@ class TR_Online {
 	public static function invoices_for_family( int $id ) { return array_values( array_filter( [ TR_Invoices::get( 1 ) ] ) ); }
 	public static function has_enrolled_children( $i ) { return false; } public static function enrollment_state( $r, $i ) { return ''; } public static function failures() { return []; }
 }
-class TR_Child_Passwords { public static function render_settings_notice() {} }
+class TR_Child_Passwords { public static function render_settings_notice() {} public static function is_ready() { return true; } }
 class TR_Admin_Shell { public static function open( array $a ): void { echo '<h1>' . $a['title'] . '</h1>'; } public static function close(): void {} public static function icon( $n ) { return ''; } public static function has_screen( string $id ): bool { return 0 === strpos( $id, 'robotics_page_' ); } } // The real has_screen(): test-admin-screens.php.
 class TR_Access_Tokens { public static function is_link_session() { return false; } public static function status_label( $f ) { return ''; } } class TR_Child_Links { public static function render_notice() {} }
 class TR_Camp_Registration { const OPTION = 'y'; public static function settings() { return array_fill_keys( [ 'enabled', 'page_id', 'notify_email' ], '' ); } }
@@ -227,7 +227,7 @@ class Invoice_DB {
 }
 
 foreach ( [ 'app-data', 'irembopay-settings', 'irembopay-api', 'invoices', 'payment', 'webhook', 'online-trials', 'online-cards', 'profile' ] as $f ) { require_once ROOT . "includes/class-tr-$f.php"; }
-foreach ( [ 'admin-menu', 'settings-page', 'invoice-actions', 'online-page', 'invoices-table', 'admin-table', 'online-table' ] as $f ) { require_once ROOT . "includes/admin/class-tr-$f.php"; }
+foreach ( [ 'admin-menu', 'settings-page', 'invoice-actions', 'online-page', 'admin-table', 'invoices-table', 'online-table' ] as $f ) { require_once ROOT . "includes/admin/class-tr-$f.php"; }
 require_once ROOT . 'includes/cli/class-tr-cli-commands.php';
 
 $failures = 0; $passes = 0;
@@ -238,7 +238,7 @@ function db(): Invoice_DB { return $GLOBALS['wpdb']; }
 function site( string $env, array $settings = [], array $invoice = [] ): void {
 	$GLOBALS['ENV'] = $env; $GLOBALS['wpdb'] = new Invoice_DB(); $GLOBALS['PACKAGE_ID'] = 41; $GLOBALS['IS_ADMIN'] = true; $GLOBALS['SCREEN'] = 'robotics_page_tangnest-robotics-invoices';
 	foreach ( [ 'LOG', 'MAIL', 'RECEIPTS', 'EVENTS', 'ACTIONS', 'TRANSIENTS', 'CLI', 'POSTED' ] as $k ) { $GLOBALS[ $k ] = []; }
-	$GLOBALS['MONTHS'] = 0; $GLOBALS['CONFIRMED'] = false; $_POST = []; $_GET = []; $_REQUEST = [];
+	$GLOBALS['MONTHS'] = 0; $GLOBALS['CONFIRMED'] = false; $_POST = []; $_REQUEST = []; $_GET = [ 'tab' => 'irembopay' ]; // Settings has tabs (v0.20.2): what is tested here is on this one.
 	$GLOBALS['OPTIONS'] = [ 'home' => 'https://lms.example', TR_IremboPay_Settings::OPTION => array_merge( [
 		'enabled' => true, 'secret_key' => LIVE_SECRET, 'public_key' => LIVE_PUBLIC, 'default_product_code' => 'PC-LIVEDEFAULT',
 		'sandbox_secret_key' => BOX_SECRET, 'sandbox_public_key' => BOX_PUBLIC, 'sandbox_payment_account' => 'BOX_ACCOUNT', 'sandbox_product_code' => 'PI-BOX',
@@ -378,7 +378,8 @@ foreach ( [ 'families', 'camps', 'online', 'students', 'packages', 'invoices' ] 
 	$GLOBALS['SCREEN'] = 'robotics_page_tangnest-robotics-' . $screen;
 	check( TR_IremboPay_Settings::show_test_label() && '' === render( [ menu(), 'render_payment_mode_notice' ] ), "staging: the pill and no red bar on the $screen screen" );
 }
-foreach ( [ 'robotics_page_tangnest-robotics-settings' => 'on Settings, where test mode is switched', 'tools_page_tangnest-robotics-other' => 'on a screen without the pill' ] as $screen => $where ) {
+$_GET['tab'] = 'camp'; $GLOBALS['SCREEN'] = 'robotics_page_tangnest-robotics-settings'; check( '' === render( [ menu(), 'render_payment_mode_notice' ] ), 'staging: the pill and no red bar on the other tabs of Settings' ); $_GET['tab'] = 'irembopay';
+foreach ( [ 'robotics_page_tangnest-robotics-settings' => 'on the IremboPay tab of Settings, where test mode is switched', 'tools_page_tangnest-robotics-other' => 'on a screen without the pill' ] as $screen => $where ) {
 	$GLOBALS['SCREEN'] = $screen; $html = render( [ menu(), 'render_payment_mode_notice' ] );
 	check( false !== strpos( $html, '<strong>TEST MODE is on.</strong> This is not the live site' ), "staging: the red bar stays $where" );
 }
