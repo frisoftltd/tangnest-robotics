@@ -432,11 +432,12 @@
 .tr-admin .tr-table--invoices .column-period { width: 10%; }
 .tr-admin .tr-table--invoices .column-amount { width: 8.5%; }
 .tr-admin .tr-table--invoices .column-status { width: 8.5%; }
-.tr-admin .tr-table--invoices .column-due_date { width: 8%; }
+.tr-admin .tr-table--invoices .column-due_date { width: 8.5%; }
 .tr-admin .tr-table--invoices .column-paid_at { width: 8%; }
-.tr-admin .tr-table--invoices .column-payment_method { width: 8.5%; }
+.tr-admin .tr-table--invoices .column-payment_method { width: 8%; }
 .tr-admin .tr-table--invoices .column-reminder { width: 13.5%; }
 .tr-admin .tr-table--invoices .column-actions { width: 17%; }
+.tr-admin .tr-table--invoices td.column-due_date, .tr-admin .tr-table--invoices td.column-paid_at { white-space: nowrap; }
 .tr-admin .tr-table--invoices .column-reminder .tr-row-actions { gap: 5px; }
 .tr-admin .tr-table.tr-table--invoices .column-reminder .tr-row-action a { padding-right: 7px; padding-left: 7px; }
 .tr-admin .tr-table--invoices .column-reminder .tr-admin__icon { display: none; }
