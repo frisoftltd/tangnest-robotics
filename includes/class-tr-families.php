@@ -689,7 +689,14 @@ class TR_Families {
 		return false !== $wpdb->query( $wpdb->prepare( "DELETE FROM " . self::table() . " WHERE id = %d", [ $id ] ) );
 	}
 
+	/** id => row, only while a CSV file is made: see TR_Admin_Table::export(). */
+	public static ?array $at_hand = null;
+
 	public static function get( int $id ): ?object {
+		if ( isset( self::$at_hand[ $id ] ) ) {
+			return self::$at_hand[ $id ];
+		}
+
 		global $wpdb;
 		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM " . self::table() . " WHERE id = %d", [ $id ] ) );
 

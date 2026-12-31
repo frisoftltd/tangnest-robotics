@@ -22,11 +22,21 @@ abstract class TR_Admin_Table extends WP_List_Table {
 
 	/** What the list shows now, on all its pages. @return array{0:string[], 1:array[]} */
 	public function export(): array {
+		global $wpdb;
+
 		unset( $_REQUEST['paged'] );
 		$this->each = 1000000;
-		$this->prepare_items();
+		// The packages and the families in one statement each, not a few for every row.
+		TR_Programs::$at_hand = array_column( (array) $wpdb->get_results( 'SELECT * FROM ' . TR_DB::table_programs() ), null, 'id' );
+		try {
+			$this->prepare_items();
+			$ids = array_unique( array_filter( array_map( static fn( $item ) => (int) ( $item->family_id ?? $item->id ), (array) $this->items ) ) );
+			TR_Families::$at_hand = $ids ? array_column( (array) $wpdb->get_results( 'SELECT * FROM ' . TR_DB::table_families() . ' WHERE id IN (' . implode( ', ', $ids ) . ')' ), null, 'id' ) : [];
 
-		return [ $this->csv_header(), array_map( [ $this, 'csv_row' ], (array) $this->items ) ];
+			return [ $this->csv_header(), array_map( [ $this, 'csv_row' ], (array) $this->items ) ];
+		} finally {
+			TR_Programs::$at_hand = TR_Families::$at_hand = null;
+		}
 	}
 
 	protected function get_table_classes(): array {

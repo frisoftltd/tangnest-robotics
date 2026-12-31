@@ -454,6 +454,7 @@ For developers: `TR_Admin_Shell::open()` and `close()` draw the frame, `TR_Admin
 - New: Export CSV on Families, Students, Online, Camps and Analytics.
 - Changed: the CSV export of the Invoices screen can no longer carry a formula, and Excel reads its accents (the file now begins with a UTF-8 mark). Its columns are the same.
 - Fixed: an invoice saved without a start and end date would have been stored as 0000-00-00 and shown as "30 Nov – 30 Nov". No screen, form or daily job does that; now such an invoice covers its whole month, and an old row without dates shows only its month.
+- Fixed: on a phone a very long name without spaces no longer pushes a list off the side.
 - No database change.
 
 ### v0.20.2

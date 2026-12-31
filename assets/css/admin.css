@@ -252,6 +252,7 @@
 .tr-admin .tr-table tfoot, .tr-admin .tr-table .toggle-row { display: none; }
 .tr-admin .tr-table th, .tr-admin .tr-table td { padding: 13px 8px; border: 0; border-bottom: 1px solid var(--line); color: var(--text); font-size: 13.5px; line-height: 1.4; text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
 .tr-admin .tr-table th { padding-top: 11px; padding-bottom: 11px; font-weight: 600; vertical-align: middle; overflow-wrap: normal; }
+.tr-admin .tr-table tbody th { overflow-wrap: anywhere; }
 .tr-admin .tr-table th a { padding: 0; color: inherit; font-weight: 600; }
 .tr-admin .tr-table th:first-child, .tr-admin .tr-table td:first-child { padding-left: 16px; }
 .tr-admin .tr-table th:last-child, .tr-admin .tr-table td:last-child { padding-right: 16px; }
@@ -640,6 +641,7 @@
 	.tr-admin .tr-table, .tr-admin .tr-table tbody, .tr-admin .tr-table tr, .tr-admin .tr-table td { display: block; width: auto; }
 	.tr-admin .tr-table { border: 0; border-radius: 0; background: none; box-shadow: none; }
 	.tr-admin .tr-table thead { display: none; }
+	.tr-admin .tr-table tbody th.column-primary { display: block; width: auto; }
 	.tr-admin .tr-table tbody tr { margin: 0 0 12px; padding: 6px 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 	/* WordPress hides all but the first cell on phones, behind an arrow; a card shows them all. */
 	.tr-admin .tr-table.tr-table.tr-table tr:not(.inline-edit-row):not(.no-items) td:not(#x) { display: block; width: auto; padding: 8px 16px; border: 0; text-align: left; }

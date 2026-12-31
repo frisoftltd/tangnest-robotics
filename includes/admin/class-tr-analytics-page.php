@@ -267,7 +267,7 @@ class TR_Analytics_Page {
 	private static function chart( array $rows ): string {
 		$n    = count( $rows );
 		$base = self::ABOVE + self::PLOT;
-		$tall = $base + ( $n > 6 ? 40 : 26 ); // Many months: short names, with the year under them.
+		$tall = $base + ( $n > 4 ? 40 : 26 ); // More than four months: short names, with the year under them.
 		$most = (float) max( array_column( $rows, 'invoiced' ) );
 		if ( $most <= 0 ) {
 			return '<p class="tr-chart__none">' . esc_html__( 'No invoices in these months.', 'tangnest-robotics' ) . '</p>';
@@ -300,8 +300,8 @@ class TR_Analytics_Page {
 			}
 			$area  .= $x( $i ) . ',' . $y( $row['invoiced'] ) . ' ';
 			$skip   = 0 !== ( $n - 1 - $i ) % $each ? null : ( $n > 6 && 1 === intdiv( $n - 1 - $i, $each ) % 2 ? ' class="tr-chart__other"' : '' );
-			$words .= null === $skip ? '' : '<text' . $skip . ' x="' . $x( $i ) . '%" y="' . ( $base + 19 ) . '" text-anchor="middle">' . esc_html( self::name( $month, $n > 6 ? 'M' : 'M Y' ) ) . '</text>';
-			if ( $n > 6 && ( '01' === substr( $month, 5 ) || ( 0 === $i && '12' !== substr( $month, 5 ) ) ) ) {
+			$words .= null === $skip ? '' : '<text' . $skip . ' x="' . $x( $i ) . '%" y="' . ( $base + 19 ) . '" text-anchor="middle">' . esc_html( self::name( $month, $n > 4 ? 'M' : 'M Y' ) ) . '</text>';
+			if ( $n > 4 && ( '01' === substr( $month, 5 ) || ( 0 === $i && '12' !== substr( $month, 5 ) ) ) ) {
 				$words .= '<text x="' . $x( $i ) . '%" y="' . ( $base + 34 ) . '" text-anchor="middle">' . esc_html( substr( $month, 0, 4 ) ) . '</text>';
 			}
 			if ( $n <= 12 && $row['invoiced'] > 0 ) {
