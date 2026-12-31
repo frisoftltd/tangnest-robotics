@@ -405,7 +405,7 @@
 .tr-admin .tr-table--online .column-link_status { width: 18%; }
 .tr-admin .tr-table--online .column-actions { width: 12%; }
 .tr-admin .tr-table--online .tr-row-action a { white-space: normal; }
-.tr-admin .tr-table.tr-table--online .tr-row-action--record_payment a { display: inline-block; }
+.tr-admin .tr-table.tr-table--online .tr-row-action--record_payment a { display: inline-block; padding-top: 5px; padding-bottom: 4px; }
 .tr-admin .tr-table--online .column-link_status .tr-roomy, .tr-admin .tr-table.tr-table--online .column-link_status .tr-row-action:not(.tr-row-action--copy_link) .tr-admin__icon { display: none; }
 .tr-admin .tr-table--online .tr-pill { white-space: normal; }
 .tr-admin .tr-table--camps .column-parent_name { width: 22%; }
@@ -515,6 +515,7 @@
 	.tr-admin .tr-table .tr-row-action a, .tr-admin .tr-more summary { min-height: 40px; padding: 6px 12px; font-size: 13.5px; }
 	.tr-admin .tr-roomy, .tr-admin .tr-table--online .column-link_status .tr-roomy { display: inline; }
 	.tr-admin .tr-table--online .tr-person > .tr-face { display: inline-flex; }
+	.tr-admin .tr-table.tr-table--online .tr-row-action--record_payment a { padding-top: 10px; padding-bottom: 10px; }
 	.tr-admin .tr-table .tr-more .tr-row-action a { min-height: 44px; }
 	.tr-admin .tr-more > div { right: auto; left: 0; }
 	.tr-admin .tr-table tbody tr .tr-more > div, .tr-admin .tr-table tbody tr:nth-child(n+4):nth-last-child(-n+2) .tr-more > div { position: static; margin-top: 6px; box-shadow: none; }
