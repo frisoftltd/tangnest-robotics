@@ -16,6 +16,7 @@ class TR_Admin_Menu {
 	const PAGE_CAMPS    = TR_Camps::PAGE;
 	const PAGE_ONLINE   = TR_Online::ADMIN_PAGE;
 	const PAGE_SETTINGS = 'tangnest-robotics-settings';
+	const PAGE_ANALYTICS = 'tangnest-robotics-analytics';
 
 	public function __construct() {
 		add_action( 'admin_menu', [ $this, 'register_menu' ] );
@@ -43,6 +44,7 @@ class TR_Admin_Menu {
 		add_action( 'admin_init', [ 'TR_Invoices_Table', 'maybe_handle_monthly_toggle' ] );
 		add_action( 'admin_init', [ $this, 'maybe_handle_row_actions' ] );
 		add_action( 'admin_init', [ $this, 'maybe_handle_family_row_actions' ] );
+		add_action( 'current_screen', [ 'TR_Csv', 'maybe_send' ] );
 	}
 
 	public function register_menu(): void {
@@ -57,6 +59,7 @@ class TR_Admin_Menu {
 		);
 
 		add_submenu_page( self::PAGE_FAMILIES, __( 'Families', 'tangnest-robotics' ), __( 'Families', 'tangnest-robotics' ), self::CAP, self::PAGE_FAMILIES, [ $this, 'render_families_page' ] );
+		add_submenu_page( self::PAGE_FAMILIES, __( 'Analytics', 'tangnest-robotics' ), __( 'Analytics', 'tangnest-robotics' ), self::CAP, self::PAGE_ANALYTICS, [ 'TR_Analytics_Page', 'render' ] );
 		add_submenu_page( self::PAGE_FAMILIES, __( 'Camps', 'tangnest-robotics' ), __( 'Camps', 'tangnest-robotics' ), self::CAP, self::PAGE_CAMPS, [ $this, 'render_camps_page' ] );
 		add_submenu_page( self::PAGE_FAMILIES, __( 'Online', 'tangnest-robotics' ), __( 'Online', 'tangnest-robotics' ), self::CAP, self::PAGE_ONLINE, [ 'TR_Online_Page', 'render' ] );
 		add_submenu_page( self::PAGE_FAMILIES, __( 'Students', 'tangnest-robotics' ), __( 'Students', 'tangnest-robotics' ), self::CAP, self::PAGE_STUDENTS, [ $this, 'render_students_page' ] );
@@ -131,7 +134,7 @@ class TR_Admin_Menu {
 			'title'    => __( 'Families & Robotics Management', 'tangnest-robotics' ),
 			'subtitle' => __( 'Manage parents, enrolled students, packages, access links, and invoice status.', 'tangnest-robotics' ),
 			'search'   => __( 'Search by parent name or email…', 'tangnest-robotics' ),
-			'buttons'  => [ [ __( 'Add New Family', 'tangnest-robotics' ), add_query_arg( [ 'page' => self::PAGE_FAMILIES, 'action' => 'add' ], admin_url( 'admin.php' ) ), true ] ],
+			'buttons'  => [ TR_Csv::button( self::PAGE_FAMILIES ), [ __( 'Add New Family', 'tangnest-robotics' ), add_query_arg( [ 'page' => self::PAGE_FAMILIES, 'action' => 'add' ], admin_url( 'admin.php' ) ), true ] ],
 			'tiles'    => [
 				[ 'blue', 'families', __( 'Total Families', 'tangnest-robotics' ), number_format_i18n( array_sum( $now['status'] ) ), $split, $now['at'] ],
 				[ 'turquoise', 'invoices', __( 'Total Invoiced', 'tangnest-robotics' ), number_format( $now['invoiced'] ) . ' RWF', __( 'This month', 'tangnest-robotics' ), $now['at'] ],
@@ -284,7 +287,7 @@ class TR_Admin_Menu {
 			'title'    => __( 'Students Directory', 'tangnest-robotics' ),
 			'subtitle' => __( 'Monitor individual student enrollment, progress through packages, and active status.', 'tangnest-robotics' ),
 			'search'   => __( 'Search by student or parent name…', 'tangnest-robotics' ),
-			'buttons'  => [ [ __( 'Add New Student', 'tangnest-robotics' ), add_query_arg( [ 'page' => self::PAGE_STUDENTS, 'action' => 'add' ], admin_url( 'admin.php' ) ), true ] ],
+			'buttons'  => [ TR_Csv::button( self::PAGE_STUDENTS ), [ __( 'Add New Student', 'tangnest-robotics' ), add_query_arg( [ 'page' => self::PAGE_STUDENTS, 'action' => 'add' ], admin_url( 'admin.php' ) ), true ] ],
 			'tiles'    => $tiles,
 		] );
 		?>

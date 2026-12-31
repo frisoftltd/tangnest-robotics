@@ -708,13 +708,7 @@ class TR_Invoice_Actions {
 	}
 
 	private static function export_csv( array $ids ): void {
-		nocache_headers();
-		header( 'Content-Type: text/csv; charset=utf-8' );
-		header( 'Content-Disposition: attachment; filename=tangnest-invoices-' . gmdate( 'Y-m-d' ) . '.csv' );
-
-		$output = fopen( 'php://output', 'w' );
-		fputcsv( $output, [ 'ID', 'Family', 'Period', 'Amount', 'Currency', 'Status', 'Due Date', 'Paid Date', 'Method', 'Reference' ] );
-
+		$rows = [];
 		foreach ( $ids as $id ) {
 			$invoice = TR_Invoices::get( $id );
 			if ( null === $invoice ) {
@@ -724,7 +718,7 @@ class TR_Invoice_Actions {
 			$family = TR_Families::get( (int) $invoice->family_id );
 			$user   = $family ? get_userdata( (int) $family->parent_user_id ) : null;
 
-			fputcsv( $output, [
+			$rows[] = [
 				$invoice->id,
 				$user ? $user->display_name : '',
 				$invoice->period,
@@ -735,10 +729,10 @@ class TR_Invoice_Actions {
 				$invoice->paid_at,
 				$invoice->payment_method,
 				$invoice->payment_reference,
-			] );
+			];
 		}
 
-		fclose( $output );
+		TR_Csv::send( 'invoices', [ 'ID', 'Family', 'Period', 'Amount', 'Currency', 'Status', 'Due Date', 'Paid Date', 'Method', 'Reference' ], $rows );
 		exit;
 	}
 

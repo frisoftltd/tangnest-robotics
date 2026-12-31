@@ -26,6 +26,10 @@ class TR_Invoices {
 		return TR_DB::table_invoices();
 	}
 
+	private static function is_date( ?string $date ): bool {
+		return ! in_array( (string) $date, [ '', '0000-00-00' ], true );
+	}
+
 	/**
 	 * v0.11.1 — the single source of truth for whether an invoice is
 	 * overdue right now, as opposed to whichever of the nightly sweep
@@ -92,9 +96,24 @@ class TR_Invoices {
 		];
 	}
 
+	/**
+	 * v0.21.0: every way to make an invoice gives both dates. Should one ever
+	 * come without, it covers its whole month, as the 0.8.1 upgrade did for the
+	 * old ones: prepare() would turn NULL into '' and MySQL that into 0000-00-00,
+	 * which reads "30 Nov".
+	 */
 	public static function insert( array $data ): int {
 		global $wpdb;
-		$now = current_time( 'mysql' );
+		$now   = current_time( 'mysql' );
+		$month = 1 === preg_match( '/^\d{4}-\d{2}$/', (string) $data['period'] ) ? strtotime( $data['period'] . '-01' ) : false;
+		foreach ( [ 'period_start' => 'Y-m-01', 'period_end' => 'Y-m-t' ] as $name => $format ) {
+			if ( ! self::is_date( $data[ $name ] ?? null ) ) {
+				if ( false === $month ) {
+					return 0;
+				}
+				$data[ $name ] = gmdate( $format, $month );
+			}
+		}
 
 		$snapshot = $data['student_snapshot'] ?? null;
 		if ( is_array( $snapshot ) ) {
@@ -107,8 +126,8 @@ class TR_Invoices {
 			[
 				absint( $data['family_id'] ),
 				$data['period'],
-				( $data['period_start'] ?? '' ) !== '' ? $data['period_start'] : null,
-				( $data['period_end'] ?? '' ) !== '' ? $data['period_end'] : null,
+				$data['period_start'],
+				$data['period_end'],
 				number_format( (float) ( $data['amount'] ?? 0 ), 2, '.', '' ),
 				$data['currency'] ?? 'RWF',
 				in_array( $data['status'] ?? 'pending', self::STATUSES, true ) ? $data['status'] : 'pending',
@@ -624,7 +643,7 @@ class TR_Invoices {
 	 * invoice created before period_start/period_end existed).
 	 */
 	public static function period_range_short( object $invoice ): string {
-		if ( empty( $invoice->period_start ) || empty( $invoice->period_end ) ) {
+		if ( ! self::is_date( $invoice->period_start ?? null ) || ! self::is_date( $invoice->period_end ?? null ) ) {
 			return '';
 		}
 
@@ -636,7 +655,7 @@ class TR_Invoices {
 	 * body copy. Falls back to the bare period when either date is unset.
 	 */
 	public static function period_label_with_range( object $invoice ): string {
-		if ( empty( $invoice->period_start ) || empty( $invoice->period_end ) ) {
+		if ( ! self::is_date( $invoice->period_start ?? null ) || ! self::is_date( $invoice->period_end ?? null ) ) {
 			return $invoice->period;
 		}
 

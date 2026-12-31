@@ -3,8 +3,6 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 /** The list of Robotics → Camps (v0.20.1), 20 families a page, in the look of the Online screen. */
 class TR_Camps_Table extends TR_Admin_Table {
-	const PER_PAGE = 20;
-
 	public function __construct() {
 		parent::__construct( [
 			'singular' => 'camp family',
@@ -36,7 +34,7 @@ class TR_Camps_Table extends TR_Admin_Table {
 		$filters = [ 'view' => $this->view(), 'package_id' => $this->package_id(), 'search' => self::asked( 's' ) ];
 		$total   = TR_Camps::count_rows( $filters );
 
-		$this->items = TR_Camps::get_rows( $filters + [ 'per_page' => self::PER_PAGE, 'page' => $this->get_pagenum() ] );
+		$this->items = TR_Camps::get_rows( $filters + [ 'per_page' => $this->each, 'page' => $this->get_pagenum() ] );
 		if ( $this->items ) {
 			update_meta_cache( 'user', array_map( static fn( $item ) => (int) $item->parent_user_id, $this->items ) );
 		}
@@ -44,8 +42,8 @@ class TR_Camps_Table extends TR_Admin_Table {
 		$this->_column_headers = [ $this->get_columns(), [], [] ];
 		$this->set_pagination_args( [
 			'total_items' => $total,
-			'per_page'    => self::PER_PAGE,
-			'total_pages' => (int) ceil( $total / self::PER_PAGE ),
+			'per_page'    => $this->each,
+			'total_pages' => (int) ceil( $total / $this->each ),
 		] );
 	}
 
@@ -91,13 +89,40 @@ class TR_Camps_Table extends TR_Admin_Table {
 		return $item->invoice && in_array( $item->invoice->status, [ 'pending', 'overdue' ], true );
 	}
 
+	protected function csv_header(): array {
+		return [ 'Family ID', 'Parent', 'Email', 'Phone', 'Registered', 'Camp', 'Starts', 'Ends', 'Active Children', 'Children', 'Amount RWF', 'Invoice ID', 'Invoice Status', 'Paid On' ];
+	}
+
+	protected function csv_row( object $item ): array {
+		return [
+			(int) $item->id,
+			self::parent_name( $item ),
+			(string) $item->user_email,
+			TR_Csv::phone( (string) $item->phone ),
+			TR_Csv::date( $item->created_at ),
+			(string) $item->camp_name,
+			TR_Csv::date( $item->program_start_date ),
+			TR_Csv::date( $item->program_end_date ),
+			(int) $item->active_students,
+			TR_Csv::names( self::active_children( $item ) ),
+			(float) $item->monthly_amount,
+			$item->invoice ? (int) $item->invoice->id : '',
+			$item->invoice ? ucfirst( TR_Invoices::effective_status( $item->invoice ) ) : '',
+			$item->invoice ? TR_Csv::date( $item->invoice->paid_at ) : '',
+		];
+	}
+
+	private static function active_children( object $item ): array {
+		return TR_Students::get_list( [ 'family_id' => (int) $item->id, 'status' => 'active', 'orderby' => 'id', 'per_page' => 50 ] );
+	}
+
 	public function column_parent_name( $item ): string {
 		return self::parent_cell( $item, self::edit_url( $item ), [
 			$item->user_email ?? '',
 			$item->phone ?? '',
 			/* translators: %s: date */
 			sprintf( __( 'Registered %s', 'tangnest-robotics' ), substr( (string) $item->created_at, 0, 10 ) ),
-		], TR_Students::get_list( [ 'family_id' => (int) $item->id, 'status' => 'active', 'orderby' => 'id', 'per_page' => 50 ] ) );
+		], self::active_children( $item ) );
 	}
 
 	public function column_camp( $item ): string {

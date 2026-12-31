@@ -96,7 +96,7 @@ class TR_Families_Table extends TR_Admin_Table {
 	public function prepare_items(): void {
 		global $wpdb;
 
-		$per_page     = 20;
+		$per_page     = $this->each;
 		$current_page = $this->get_pagenum();
 		$status       = isset( $_REQUEST['status'] ) ? sanitize_key( wp_unslash( $_REQUEST['status'] ) ) : '';
 		$search       = isset( $_REQUEST['s'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['s'] ) ) : '';
@@ -204,29 +204,65 @@ class TR_Families_Table extends TR_Admin_Table {
 		return array_values( array_filter( $this->invoices[ (int) $item->id ] ?? [], static fn( $invoice ) => 'paid' !== $invoice->status ) );
 	}
 
-	/** Overdue when any invoice is, else Pending when any is unpaid, else Paid. Below it what the old columns said. */
+	/** Overdue when any invoice is, else Pending when any is unpaid, else Paid. @return array{0:string, 1:string} words, kind of pill. */
+	private function state( object $item ): array {
+		$unpaid = $this->unpaid( $item );
+		if ( in_array( 'overdue', array_map( [ 'TR_Invoices', 'effective_status' ], $unpaid ), true ) ) {
+			return [ __( 'Overdue', 'tangnest-robotics' ), 'bad' ];
+		}
+		if ( ! empty( $unpaid ) ) {
+			return [ __( 'Pending', 'tangnest-robotics' ), 'wait' ];
+		}
+
+		return ! empty( $this->invoices[ (int) $item->id ] ) ? [ __( 'Paid', 'tangnest-robotics' ), 'good' ] : [ __( 'No invoice', 'tangnest-robotics' ), 'off' ];
+	}
+
+	/** The day of the newest payment, '' without one. */
+	private function last_payment( object $item ): string {
+		$paid = array_filter( array_map( static fn( $invoice ) => 'paid' === $invoice->status ? substr( (string) $invoice->paid_at, 0, 10 ) : '', $this->invoices[ (int) $item->id ] ?? [] ) );
+
+		return $paid ? max( $paid ) : '';
+	}
+
+	protected function csv_header(): array {
+		return [ 'Family ID', 'Parent', 'Email', 'Phone', 'Active Children', 'Children', 'Package', 'Progress', 'Status', 'Monthly Amount RWF', 'Invoice Status', 'Balance RWF', 'Last Payment', 'Billing Day', 'Next Billing', 'Added On' ];
+	}
+
+	protected function csv_row( object $item ): array {
+		$children = $this->children[ (int) $item->id ] ?? [];
+
+		return [
+			(int) $item->id,
+			self::parent_name( $item ),
+			(string) $item->user_email,
+			TR_Csv::phone( (string) $item->phone ),
+			count( $children ),
+			TR_Csv::names( $children ),
+			empty( $item->package_id ) ? '' : (string) ( TR_Programs::get( (int) $item->package_id )->name ?? '' ),
+			empty( $item->package_id ) ? '' : TR_Families::progress_label( $item ),
+			ucfirst( $item->status ),
+			(float) $item->monthly_amount,
+			$this->state( $item )[0],
+			(float) array_sum( array_map( static fn( $invoice ) => (float) $invoice->amount, $this->unpaid( $item ) ) ),
+			$this->last_payment( $item ),
+			(int) $item->billing_day > 0 ? (int) $item->billing_day : '',
+			(string) TR_Families::next_billing_date( (int) $item->id ),
+			TR_Csv::date( $item->created_at ),
+		];
+	}
+
+	/** The state of the invoices, and below it what the old columns said. */
 	public function column_invoice( $item ): string {
 		$unpaid = $this->unpaid( $item );
-		$states = array_map( [ 'TR_Invoices', 'effective_status' ], $unpaid );
-		$paid   = array_filter( array_map( static fn( $invoice ) => 'paid' === $invoice->status ? substr( (string) $invoice->paid_at, 0, 10 ) : '', $this->invoices[ (int) $item->id ] ?? [] ) );
+		$paid   = $this->last_payment( $item );
 		$day    = (int) $item->billing_day;
 		$next   = TR_Families::next_billing_date( (int) $item->id );
 
-		if ( in_array( 'overdue', $states, true ) ) {
-			$out = self::pill( __( 'Overdue', 'tangnest-robotics' ), 'bad' );
-		} elseif ( ! empty( $unpaid ) ) {
-			$out = self::pill( __( 'Pending', 'tangnest-robotics' ), 'wait' );
-		} elseif ( ! empty( $this->invoices[ (int) $item->id ] ) ) {
-			$out = self::pill( __( 'Paid', 'tangnest-robotics' ), 'good' );
-		} else {
-			$out = self::pill( __( 'No invoice', 'tangnest-robotics' ), 'off' );
-		}
-
-		return $out
+		return self::pill( ...$this->state( $item ) )
 			/* translators: %s: amount */
 			. self::line( sprintf( __( 'Balance: %s', 'tangnest-robotics' ), self::money( array_sum( array_map( static fn( $invoice ) => (float) $invoice->amount, $unpaid ) ) ) ), $unpaid ? 'tr-line--due' : '' )
 			/* translators: %s: date, or "Never" */
-			. self::line( sprintf( __( 'Last payment: %s', 'tangnest-robotics' ), $paid ? max( $paid ) : __( 'Never', 'tangnest-robotics' ) ) )
+			. self::line( sprintf( __( 'Last payment: %s', 'tangnest-robotics' ), $paid ?: __( 'Never', 'tangnest-robotics' ) ) )
 			. self::line( $day > 0
 				/* translators: 1: date, 2: day of the month */
 				? sprintf( __( 'Next billing: %1$s (day %2$d)', 'tangnest-robotics' ), $next ?: '—', $day )

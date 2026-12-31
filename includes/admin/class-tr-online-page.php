@@ -136,6 +136,7 @@ class TR_Online_Page {
 			'title'    => __( 'Online Courses & Registrations', 'tangnest-robotics' ),
 			'subtitle' => __( 'Manage online course enrollments, free trials, access links, and IremboPay invoices.', 'tangnest-robotics' ),
 			'search'   => __( 'Search parents, children, or courses…', 'tangnest-robotics' ),
+			'buttons'  => [ TR_Csv::button( TR_Admin_Menu::PAGE_ONLINE ) ],
 			'tiles'    => [
 				[ 'blue', 'invoices', __( 'Invoiced', 'tangnest-robotics' ), number_format( $now['invoiced'] ) . ' RWF', __( 'All online invoices', 'tangnest-robotics' ), $now['at'] ],
 				/* translators: %d: number of invoices */

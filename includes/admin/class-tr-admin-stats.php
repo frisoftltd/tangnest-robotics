@@ -40,7 +40,7 @@ class TR_Admin_Stats {
 	}
 
 	public static function forget(): void {
-		foreach ( [ 'families', 'students', 'progress', 'online', 'camps', 'packages', 'months' ] as $name ) {
+		foreach ( [ 'families', 'students', 'progress', 'online', 'camps', 'packages', 'months', 'analytics' ] as $name ) {
 			delete_transient( self::PREFIX . $name );
 		}
 		self::$changed = false;
@@ -149,6 +149,57 @@ class TR_Admin_Stats {
 	/** The monthly summary of the Invoices screen, newest month first: programme families only. */
 	public static function months(): array {
 		return self::kept( 'months', self::TTL, static fn(): array => [ 'rows' => TR_Invoices_Table::monthly_breakdown() ] );
+	}
+
+	/** The month an invoice counts in on Analytics: see TR_Analytics_Page. Prepared. */
+	private static function month_sql(): string {
+		return '( CASE WHEN ' . TR_Families::type_clause( null, 'f.family_type' ) . ' THEN i.period ELSE LEFT( i.issued_at, 7 ) END )';
+	}
+
+	private static function is_month( string $month ): bool {
+		return 1 === preg_match( '/^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/', $month );
+	}
+
+	/**
+	 * Everything the Analytics screen adds up, of all months and all three kinds
+	 * of families, so that another choice of months asks the database nothing.
+	 *
+	 * @return array months: 'Y-m' => rows of type, status, method (paid only), n, total. families: 'Y-m' => families
+	 *               with an invoice. added: 'Y-m' => new children. active: type => active children now. trials: see TR_Online_Trials::counts().
+	 */
+	public static function analytics(): array {
+		return self::kept( 'analytics', self::TTL, static function (): array {
+			global $wpdb;
+
+			$out  = [ 'months' => [], 'families' => [], 'added' => [], 'active' => [], 'trials' => TR_Online_Trials::counts() ];
+			$from = ' FROM ' . TR_DB::table_invoices() . ' i INNER JOIN ' . TR_DB::table_families() . ' f ON f.id = i.family_id';
+			foreach ( (array) $wpdb->get_results( 'SELECT ' . self::month_sql() . " AS ym, f.family_type AS type, i.status, ( CASE WHEN i.status = 'paid' THEN COALESCE( i.payment_method, '' ) ELSE '' END ) AS method, COUNT(*) AS n, COALESCE( SUM( i.amount ), 0 ) AS total" . $from . ' GROUP BY ym, type, i.status, method' ) as $row ) {
+				if ( self::is_month( (string) $row->ym ) ) {
+					$out['months'][ $row->ym ][] = [ 'type' => (string) $row->type, 'status' => (string) $row->status, 'method' => (string) $row->method, 'n' => (int) $row->n, 'total' => (float) $row->total ];
+				}
+			}
+			foreach ( (array) $wpdb->get_results( 'SELECT ' . self::month_sql() . ' AS ym, COUNT( DISTINCT i.family_id ) AS n' . $from . " WHERE i.status <> 'cancelled' GROUP BY ym" ) as $row ) {
+				$out['families'][ $row->ym ] = (int) $row->n;
+			}
+			foreach ( (array) $wpdb->get_results( 'SELECT LEFT( created_at, 7 ) AS ym, COUNT(*) AS n FROM ' . TR_DB::table_students() . ' GROUP BY ym' ) as $row ) {
+				$out['added'][ $row->ym ] = (int) $row->n;
+			}
+			foreach ( (array) $wpdb->get_results( 'SELECT f.family_type AS type, COUNT(*) AS n FROM ' . TR_DB::table_students() . ' s INNER JOIN ' . TR_DB::table_families() . " f ON f.id = s.family_id WHERE s.status = 'active' GROUP BY f.family_type" ) as $row ) {
+				$out['active'][ $row->type ] = (int) $row->n;
+			}
+
+			return $out;
+		} );
+	}
+
+	/** Families with an invoice in these months, each counted once. The one number that months cannot be added up for. */
+	public static function families_invoiced( string $from, string $to ): int {
+		global $wpdb;
+
+		return (int) $wpdb->get_var( $wpdb->prepare(
+			'SELECT COUNT( DISTINCT i.family_id ) FROM ' . TR_DB::table_invoices() . ' i INNER JOIN ' . TR_DB::table_families() . " f ON f.id = i.family_id WHERE i.status <> 'cancelled' AND " . self::month_sql() . ' BETWEEN %s AND %s',
+			[ $from, $to ]
+		) );
 	}
 
 	/** All children, and the two packages with the most active children. */

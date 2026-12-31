@@ -8,6 +8,27 @@ if ( ! class_exists( 'WP_List_Table' ) ) {
 /** What the lists in the new look share (v0.20.0): pictures, pills, button-style actions and page numbers. */
 abstract class TR_Admin_Table extends WP_List_Table {
 
+	/** Rows on a page. */
+	protected int $each = 20;
+
+	/** Names of the columns in the CSV file (v0.21.0), and one row of it. */
+	protected function csv_header(): array {
+		return [];
+	}
+
+	protected function csv_row( object $item ): array {
+		return [];
+	}
+
+	/** What the list shows now, on all its pages. @return array{0:string[], 1:array[]} */
+	public function export(): array {
+		unset( $_REQUEST['paged'] );
+		$this->each = 1000000;
+		$this->prepare_items();
+
+		return [ $this->csv_header(), array_map( [ $this, 'csv_row' ], (array) $this->items ) ];
+	}
+
 	protected function get_table_classes(): array {
 		return [ 'widefat', 'tr-table', 'tr-table--' . $this->_args['plural'] ];
 	}

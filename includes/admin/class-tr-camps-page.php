@@ -123,6 +123,7 @@ class TR_Camps_Page {
 			'title'    => __( 'Camps & Registrations', 'tangnest-robotics' ),
 			'subtitle' => __( 'Manage camp families, their invoices and access links, and move them to the programme.', 'tangnest-robotics' ),
 			'search'   => __( 'Search parents, children, or camps…', 'tangnest-robotics' ),
+			'buttons'  => [ TR_Csv::button( TR_Admin_Menu::PAGE_CAMPS ) ],
 			'tiles'    => [
 				/* translators: %d: number of families */
 				[ 'blue', 'camps', $past ? __( 'Past Camps', 'tangnest-robotics' ) : __( 'Current Camps', 'tangnest-robotics' ), number_format_i18n( $now['camps'] ), sprintf( _n( '%d family', '%d families', $now['families'], 'tangnest-robotics' ), $now['families'] ), $now['at'] ],

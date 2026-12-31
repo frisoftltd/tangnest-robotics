@@ -7,8 +7,6 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  * there.
  */
 class TR_Online_Table extends TR_Admin_Table {
-	const PER_PAGE = 20;
-
 	/** For the rows on this page, read once: family id => children; family id => invoice id => state. */
 	private array $children = [];
 	private array $states   = [];
@@ -53,7 +51,7 @@ class TR_Online_Table extends TR_Admin_Table {
 		$filters = self::filters();
 		$total   = TR_Online::count_rows( $filters );
 
-		$this->items = TR_Online::get_rows( $filters + [ 'per_page' => self::PER_PAGE, 'page' => $this->get_pagenum() ] );
+		$this->items = TR_Online::get_rows( $filters + [ 'per_page' => $this->each, 'page' => $this->get_pagenum() ] );
 		if ( $this->items ) {
 			update_meta_cache( 'user', array_map( static fn( $item ) => (int) $item->parent_user_id, $this->items ) );
 		}
@@ -61,8 +59,8 @@ class TR_Online_Table extends TR_Admin_Table {
 		$this->_column_headers = [ $this->get_columns(), [], [] ];
 		$this->set_pagination_args( [
 			'total_items' => $total,
-			'per_page'    => self::PER_PAGE,
-			'total_pages' => (int) ceil( $total / self::PER_PAGE ),
+			'per_page'    => $this->each,
+			'total_pages' => (int) ceil( $total / $this->each ),
 		] );
 	}
 
@@ -130,6 +128,52 @@ class TR_Online_Table extends TR_Admin_Table {
 
 	private function state( object $item, ?object $invoice ): string {
 		return $this->states[ (int) $item->id ][ $invoice ? (int) $invoice->id : 0 ] ??= TR_Online::enrollment_state( $item, $invoice );
+	}
+
+	protected function csv_header(): array {
+		return [ 'Family ID', 'Parent', 'Email', 'Phone', 'Registered', 'Course', 'Active Children', 'Children', 'Amount RWF', 'Invoices', 'Unpaid RWF', 'Enrollment', 'Trials' ];
+	}
+
+	/** One row a family. Several invoices or trials stand in one cell: "#12 Paid 47500; #15 Pending 37500". */
+	protected function csv_row( object $item ): array {
+		$names  = [
+			'failed'       => 'Enrollment failed',
+			'suspended'    => 'Suspended',
+			'not_enrolled' => 'Not enrolled',
+			'enrolled'     => 'Enrolled',
+			'waiting'      => 'Waiting for payment',
+		];
+		$bills  = $states = $trials = [];
+		foreach ( $item->invoices ?: [ null ] as $invoice ) {
+			$state    = $this->state( $item, $invoice );
+			$states[] = $names[ $state ] ?? $state;
+			if ( $invoice ) {
+				$bills[] = '#' . (int) $invoice->id . ' ' . ucfirst( TR_Invoices::effective_status( $invoice ) ) . ' ' . TR_Csv::cell( (float) $invoice->amount );
+			}
+		}
+		foreach ( $this->children( $item ) as $child ) {
+			$status = TR_Online_Trials::status( $child );
+			if ( TR_Online_Trials::STATUS_NONE !== $status ) {
+				$trials[] = $child->first_name . ': ' . $status . ( '' !== TR_Online_Trials::end_date( $child ) ? ' (' . TR_Online_Trials::end_date( $child ) . ')' : '' );
+			}
+		}
+		$active = $this->active_children( $item );
+
+		return [
+			(int) $item->id,
+			self::parent_name( $item ),
+			(string) $item->user_email,
+			TR_Csv::phone( (string) get_user_meta( (int) $item->parent_user_id, 'phone_number', true ) ),
+			TR_Csv::date( $item->created_at ),
+			(string) $item->package_name,
+			count( $active ),
+			TR_Csv::names( $active ),
+			(float) $item->monthly_amount,
+			implode( '; ', $bills ),
+			(float) array_sum( array_map( static fn( $invoice ) => (float) $invoice->amount, $this->unpaid( $item ) ) ),
+			implode( '; ', array_unique( $states ) ),
+			implode( '; ', $trials ),
+		];
 	}
 
 	public function column_parent_name( $item ): string {

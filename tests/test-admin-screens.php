@@ -32,7 +32,7 @@ function wp_trim_words( $t, $n ) { return implode( ' ', array_slice( explode( ' 
 function submit_button( ...$a ) { echo '<input type="submit">'; }
 function tiles( string $method ): array { return array_diff_key( TR_Admin_Stats::$method(), [ 'at' => 1 ] ); }
 
-foreach ( [ 'admin-stats', 'admin-shell', 'admin-table', 'families-table', 'students-table', 'admin-menu', 'invoice-actions', 'invoices-table', 'online-page', 'online-table', 'camps-page', 'camps-table', 'packages-table', 'packages-page', 'settings-page' ] as $f ) { require_once ROOT . "includes/admin/class-tr-$f.php"; }
+foreach ( [ 'admin-stats', 'admin-shell', 'admin-table', 'csv', 'analytics-page', 'families-table', 'students-table', 'admin-menu', 'invoice-actions', 'invoices-table', 'online-page', 'online-table', 'camps-page', 'camps-table', 'packages-table', 'packages-page', 'settings-page' ] as $f ) { require_once ROOT . "includes/admin/class-tr-$f.php"; }
 $GLOBALS['CAPS'] = [ 'manage_options', 'list_users' ];
 
 /** Answers the statements of the tiles; counts them. */
@@ -114,7 +114,7 @@ check( 1 === substr_count( $h, 'class="is-here"' ) && 1 === preg_match( '#famili
 foreach ( TR_Admin_Shell::SCREENS as $page => $icon ) { $x = screen( [ 'page' => $page, 'here' => 'A form' ] ); check( 1 === substr_count( $x, 'class="is-here"' ) && 1 === preg_match( '#page=' . preg_quote( $page ) . '" title="[^"]*" class="is-here"#', $x ), "active item follows the screen, also on its forms: $icon" ); }
 check( substr_count( $h, '<div' ) === substr_count( $h, '</div>' ) && false === strpos( $h, '<x>' ) && false === strpos( $h, 'Total <i>' ) && false === strpos( $h, 'Staff <b>' ), 'closed and escaped' );
 check( false !== strpos( $h, 'updated 14:05' ), 'every tile says when it was counted' );
-preg_match_all( '#<li><a href="[^"]*page=([\w-]+)" title="([^"]*)"#', $h, $m ); check( [ 'Families', 'Camps', 'Online', 'Students', 'Packages', 'Invoices', 'Settings' ] === $m[2] && array_keys( TR_Admin_Shell::SCREENS ) === $m[1] && 7 === substr_count( $h, '<li>' ), 'our menu: our seven screens and nothing else' );
+preg_match_all( '#<li><a href="[^"]*page=([\w-]+)" title="([^"]*)"#', $h, $m ); check( [ 'Analytics', 'Families', 'Camps', 'Online', 'Students', 'Packages', 'Invoices', 'Settings' ] === $m[2] && array_keys( TR_Admin_Shell::SCREENS ) === $m[1] && 8 === substr_count( $h, '<li>' ), 'our menu: our eight screens and nothing else' );
 check( TR_Admin_Shell::has_screen( 'toplevel_page_tangnest-robotics-families' ) && TR_Admin_Shell::has_screen( 'robotics_page_tangnest-robotics-online' ) && ! TR_Admin_Shell::has_screen( 'tools_page_tangnest-robotics-other' ) && ! TR_Admin_Shell::has_screen( 'dashboard' ), 'which screens stand in the shell' );
 check( false !== strpos( $h, 'form="' . TR_Admin_Shell::FORM . '"' ) && false === strpos( screen( [ 'search' => '' ] ), 'type="search"' ), 'the search box belongs to the list; a form has none' );
 
@@ -242,6 +242,65 @@ check( 'admin.php?page=x&status=active&paged=%#%' === $LINKS['base'], 'a page nu
 
 // ------------------------------------------- one family on the Invoices screen
 $_GET = [ 'family_id' => '7' ]; $_REQUEST = $_GET; check( 7 === TR_Invoices_Table::family_filter(), 'the family of the "Invoices" button' ); $_GET = [ 'family_id' => 'x' ]; $_REQUEST = $_GET; check( 0 === TR_Invoices_Table::family_filter(), 'anything else: all families' ); $_GET = $_REQUEST = [];
+
+// ------------------------------------------------------------------ Analytics
+$pay = static fn( $ym, $type, $status, $n, $total, $method = '' ) => [ 'ym' => $ym, 'type' => $type, 'status' => $status, 'method' => $method, 'n' => $n, 'total' => $total ];
+$mem = $GLOBALS['wpdb']; $db = $GLOBALS['wpdb'] = new Tile_DB();
+$db->answers = [
+	'COUNT( DISTINCT i.family_id ) AS n' => [ [ 'ym' => '2026-11', 'n' => 3 ], [ 'ym' => '2026-12', 'n' => 2 ] ],
+	'AS ym, f.family_type' => [ $pay( '2026-12', 'programme', 'paid', 2, 95000, 'cash' ), $pay( '2026-12', 'online', 'overdue', 1, 5000 ), $pay( '2026-12', 'online', 'cancelled', 4, 999 ), $pay( '2026-11', 'programme', 'paid', 1, 60000, 'irembopay' ), $pay( '2026-11', 'camp', 'waived', 1, 777 ), $pay( '2026-11', 'camp', 'pending', 1, 20000 ), $pay( '2026-08', 'programme', 'paid', 1, 40000, '' ), $pay( '2027-01', 'programme', 'pending', 1, 47500 ), $pay( '0000-00', 'programme', 'paid', 1, 1, 'cash' ) ],
+	'LEFT( created_at, 7 )' => [ [ 'ym' => '2026-12', 'n' => 4 ], [ 'ym' => '2026-01', 'n' => 9 ] ],
+	's.status = \'active\' GROUP BY f.family_type' => [ [ 'type' => 'programme', 'n' => 6 ], [ 'type' => 'online', 'n' => 2 ] ],
+	'trial_status, COUNT' => [ [ 'trial_status' => 'none', 'n' => 5 ], [ 'trial_status' => 'converted', 'n' => 3 ], [ 'trial_status' => 'suspended', 'n' => 1 ], [ 'trial_status' => 'active', 'n' => 2 ] ],
+]; $db->asked = []; TR_Admin_Stats::forget();
+$screen = static function ( array $get = [] ): string { $_GET = $get; ob_start(); TR_Analytics_Page::render(); $_GET = []; return ob_get_clean(); };
+$all = TR_Admin_Stats::analytics(); $sql = implode( "\n", $db->asked ); $n = count( $db->asked );
+check( [ '2026-12', '2026-11', '2026-08', '2027-01' ] === array_keys( $all['months'] ), 'Analytics: a month that is none (0000-00) is left out' );
+check( 2 === substr_count( $sql, "( CASE WHEN f.family_type = 'programme' THEN i.period ELSE LEFT( i.issued_at, 7 ) END )" ), 'programme: the invoice month, as on Invoices; camps and online: the month issued' );
+TR_Admin_Stats::analytics(); check( $n === count( $db->asked ), 'kept for five minutes' );
+$range = static function ( array $get ) use ( $all ): array { $_GET = $get; $r = TR_Analytics_Page::range( $all ); $_GET = []; return $r; };
+check( [ [ '2026-10', '2026-12', 3 ], [ '2026-12', '2026-12', 1 ], [ '2026-07', '2026-12', 6 ], [ '2026-01', '2026-12', 12 ], [ '2026-10', '2026-12', 3 ] ] === [ $range( [] ), $range( [ 'range' => '1' ] ), $range( [ 'range' => '6' ] ), $range( [ 'range' => '12' ] ), $range( [ 'range' => '99' ] ) ], '1, 3, 6 and 12 months, up to this month; three when nothing is chosen' );
+check( [ [ '2026-08', '2026-11', 0 ], [ '2026-08', '2026-11', 0 ], [ '2026-01', '2027-01', 0 ], [ '2026-10', '2026-12', 3 ], [ '2026-10', '2026-12', 3 ] ] === [ $range( [ 'from' => '2026-08', 'to' => '2026-11' ] ), $range( [ 'from' => '2026-11', 'to' => '2026-08' ] ), $range( [ 'from' => '0001-01', 'to' => '9999-12' ] ), $range( [ 'from' => '2026-13', 'to' => '2026-12' ] ), $range( [ 'from' => [ 'x' ], 'to' => '<b>' ] ) ], 'a range of one\'s own: turned round, held to the months there are, or refused' );
+$h = $screen(); $t = html_entity_decode( strip_tags( $h ) );
+check( false !== strpos( $t, '180,000 RWF' ) && false !== strpos( $t, '155,000 RWF' ) && false !== strpos( $t, '86.1% collection rate' ) && false !== strpos( $t, '25,000 RWF' ) && false !== strpos( $t, '2 unpaid invoices' ) && false !== strpos( $t, '+350.0% vs the 3 months before' ), 'tiles: three months added up, waived and cancelled out, against the three before' );
+check( false !== strpos( $t, '4 children added in these months' ) && false !== strpos( $t, '6 students (75.0%)' ) && false !== strpos( $t, '0 students (0.0%)' ) && false !== strpos( $t, '2 students (25.0%)' ), 'children now, by kind of family' );
+check( false !== strpos( $t, '3 of 4 children paid · 2 trials still running, not counted' ) && false !== strpos( $t, '75%' ), 'trials: paid / (paid + ended unpaid), per child' );
+check( false !== strpos( $t, '95,000 RWF (61.3%)' ) && false !== strpos( $t, 'IremboPay' ) && false !== strpos( $t, '60,000 RWF (38.7%)' ), 'payments by method, of what was collected' );
+check( false !== strpos( $t, '1 invoice for a later month (47,500 RWF) is not counted here.' ) && false !== strpos( $h, 'from=2026-10&to=2027-01' ) && false === strpos( strip_tags( $screen( [ 'from' => '2026-10', 'to' => '2026-12' ] ) ), 'later month' ), 'an invoice after this month is told about, with a link' );
+check( false !== strpos( $t, 'In-Person Programme: 155,000 invoiced, 155,000 collected · Camp: 20,000 invoiced, 0 collected · Online: 5,000 invoiced, 0 collected' ), 'the part of each kind: the programme alone is the Invoices screen' );
+check( 3 === substr_count( $h, 'tr-chart__month' ) && 4 === substr_count( $h, '<rect class="tr-is-' ) && 4 === preg_match_all( '#<line class="tr-is-#', $h ) && false === strpos( $h, 'NAN' ) && false === strpos( $h, 'INF' ), 'chart: three months, a bar only where there is money, two lines' );
+check( false === strpos( $h, 'tr-admin__search' ) && false === strpos( $h, '<script' ), 'no search box and no script on Analytics' );
+$h = $screen( [ 'from' => '2026-09', 'to' => '2026-09' ] ); check( false !== strpos( $h, 'No invoices in these months.' ) && false !== strpos( $h, 'No payments in these months.' ) && false !== strpos( $h, '<td class="tr-num">—</td>' ), 'a month without anything: words instead of a picture, no made-up percentage' );
+check( false === strpos( $screen( [ 'range' => '1' ] ), 'tr-chart__wash' ) && 13 === substr_count( $screen( [ 'from' => '2026-01', 'to' => '2027-01' ] ), 'tr-chart__month' ), 'one month without a line; thirteen months fit' );
+$b = new ReflectionMethod( 'TR_Analytics_Page', 'brief' ); $b->setAccessible( true ); check( [ '0', '950', '1K', '9.5K', '100K', '925K', '1M', '1.41M', '10M' ] === array_map( static fn( $x ) => $b->invoke( null, (float) $x ), [ 0, 950, 1000, 9500, 100000, 925050, 999600, 1410000, 10000000 ] ), 'short amounts' );
+$_GET = [ 'from' => '2026-11', 'to' => '2026-12' ]; $x = TR_Analytics_Page::export(); $_GET = [];
+check( 'months-2026-11-to-2026-12' === $x[0] && [ '2026-11', 3, 2 + 1, 80000.0, 60000.0, 20000.0, 75.0, 60000.0, 60000.0, 20000.0, 0.0, 0.0, 0.0 ] === $x[2][0] && count( $x[1] ) === count( $x[2][0] ), 'the file of the months, with the programme, camps and online apart' );
+$db->answers = [ 'AS ym, f.family_type' => [] ]; TR_Admin_Stats::forget(); $h = $screen(); check( false !== strpos( $h, 'No free trial has ended yet' ) && false !== strpos( $h, 'No invoices in these months.' ), 'a new site: no error' );
+
+$GLOBALS['wpdb'] = $mem;
+
+// ------------------------------------------------------------------ CSV files
+check( [ "'=1+1", "'+250788000001", "'-5", "'@x", "' =1", "'\t=1", "'\tx", "'\r\n=1", "'＝1", "'\xC2\xA0=1", "'\xE2\x80\x8B=1" ] === array_map( [ 'TR_Csv', 'cell' ], [ '=1+1', '+250788000001', '-5', '@x', ' =1', "\t=1", "\tx", "\r\n=1", '＝1', "\xC2\xA0=1", "\xE2\x80\x8B=1" ] ), 'CSV: a formula becomes plain text, also behind a space that cannot be seen' );
+check( [ 'Aimée O\'Neil', 'a=b', '0788-123-456', '', '47500', '-5', '47500.5' ] === array_map( [ 'TR_Csv', 'cell' ], [ 'Aimée O\'Neil', 'a=b', '0788-123-456', null, 47500.0, -5, '47500.5' ] ) && '47500.50' === TR_Csv::cell( 47500.5 ), 'names and our own numbers stay as they are' );
+check( [ '0788-123-456', '0788-123-456', '+256701234567', '' ] === array_map( [ 'TR_Csv', 'phone' ], [ '+250788123456', '0788123456', '+256701234567', '' ] ), 'phones keep their 0' );
+$f = fopen( 'php://memory', 'w+' ); $hard = [ 'a,b', 'say "hi"', "two\nlines", 'back\\', '\\"x', 'é' ]; TR_Csv::write( $f, [ 'ID', '=x' ], [ $hard ] ); rewind( $f ); $raw = stream_get_contents( $f ); rewind( $f ); fread( $f, 3 ); $one = fgetcsv( $f, 0, ',', '"', '' ); $two = fgetcsv( $f, 0, ',', '"', '' );
+check( "\xEF\xBB\xBF" === substr( $raw, 0, 3 ) && [ 'ID', "'=x" ] === $one && $hard === $two, 'the file: UTF-8 mark, and commas, quotes, new lines and \\ come back unchanged' );
+$_GET = [ 's' => 'a&b=c', 'status' => 'active', 'paged' => '3', 'tr_notice' => 'x', 'view' => [ 'x' ] ]; $u = TR_Csv::button( 'tangnest-robotics-families' )[1]; $_GET = [];
+check( false !== strpos( $u, '_wpnonce=' ) && false !== strpos( $u, 'status=active' ) && false === strpos( $u, 'paged' ) && false === strpos( $u, 'tr_notice' ) && false === strpos( $u, 'a&b=c' ), 'the button keeps the tab and the search, not the page number' );
+$die = static function ( array $get, array $caps ): bool { $_GET = $get; $was = $GLOBALS['CAPS']; $GLOBALS['CAPS'] = $caps; try { TR_Csv::maybe_send(); return false; } catch ( DieCalled $e ) { return true; } finally { $_GET = []; $GLOBALS['CAPS'] = $was; } };
+$ask = [ 'page' => 'tangnest-robotics-families', 'tr_csv' => '1' ];
+check( $die( $ask, [ 'manage_options' ] ) && $die( $ask + [ '_wpnonce' => 'good' ], [ 'edit_posts' ] ) && ! $die( [ 'page' => 'tangnest-robotics-families' ], [] ) && ! $die( [ 'page' => 'tangnest-robotics-settings', 'tr_csv' => '1' ], [ 'manage_options' ] ), 'no key, or not an administrator: refused; other screens: nothing' );
+$secret = '/pass|token|link|url|user ?name|login/i';
+foreach ( [ 'TR_Families_Table', 'TR_Students_Table', 'TR_Online_Table', 'TR_Camps_Table' ] as $class ) { $m = new ReflectionMethod( $class, 'csv_header' ); $m->setAccessible( true ); $head = $m->invoke( new $class() ); check( [] === preg_grep( $secret, $head ) && count( $head ) === count( array_unique( $head ) ) && count( $head ) > 10, "$class: no password, username or link among the columns" ); }
+
+// ------------------------------------------------ an invoice without its dates
+class Insert_DB extends Tile_DB { public $insert_id = 0; public string $did = ''; public function query( $q ) { $this->did = $q; $this->insert_id = 5; return 1; } }
+$was = $GLOBALS['wpdb']; $GLOBALS['wpdb'] = $i = new Insert_DB(); $new = [ 'family_id' => 1, 'period' => '2027-02', 'amount' => 1, 'status' => 'pending', 'due_date' => '2027-02-01' ];
+TR_Invoices::insert( $new ); $a = $i->did; TR_Invoices::insert( $new + [ 'period_start' => '0000-00-00', 'period_end' => null ] ); $b = $i->did; TR_Invoices::insert( $new + [ 'period_start' => '2027-01-31', 'period_end' => '2027-02-27' ] ); $c = $i->did; $i->did = '';
+check( false !== strpos( $a, "'2027-02-01', '2027-02-28'" ) && $a === $b && false !== strpos( $c, "'2027-01-31', '2027-02-27'" ), 'an invoice without start and end covers its month; given dates are not touched' );
+check( 0 === TR_Invoices::insert( [ 'period' => 'x' ] + $new ) && '' === $i->did, 'without dates and without a month: not saved' ); $GLOBALS['wpdb'] = $was;
+$x = static fn( $a, $b ) => (object) [ 'period' => '2026-12', 'period_start' => $a, 'period_end' => $b ];
+check( [ '', '', '1 Dec – 31 Dec' ] === [ TR_Invoices::period_range_short( $x( '0000-00-00', '0000-00-00' ) ), TR_Invoices::period_range_short( $x( null, '2026-12-31' ) ), TR_Invoices::period_range_short( $x( '2026-12-01', '2026-12-31' ) ) ] && '2026-12' === TR_Invoices::period_label_with_range( $x( '0000-00-00', '0000-00-00' ) ), 'no "30 Nov – 30 Nov": without dates only the month is shown' );
 
 check( [] === ( $GLOBALS['PHP_NOTICES'] ?? [] ), 'no PHP notice ' . implode( ', ', array_unique( $GLOBALS['PHP_NOTICES'] ?? [] ) ) );
 

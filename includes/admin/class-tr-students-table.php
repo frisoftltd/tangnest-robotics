@@ -98,7 +98,7 @@ class TR_Students_Table extends TR_Admin_Table {
 	public function prepare_items(): void {
 		global $wpdb;
 
-		$per_page     = 20;
+		$per_page     = $this->each;
 		$current_page = $this->get_pagenum();
 		$status       = isset( $_REQUEST['status'] ) ? sanitize_key( wp_unslash( $_REQUEST['status'] ) ) : '';
 		$package_id   = isset( $_REQUEST['package_id'] ) ? absint( $_REQUEST['package_id'] ) : 0;
@@ -227,6 +227,29 @@ class TR_Students_Table extends TR_Admin_Table {
 		}
 
 		return ( null === $percent ? '' : '<span class="tr-bar"><i><b style="width:' . (int) round( $percent ) . '%"></b></i><strong>' . (int) round( $percent ) . '%</strong></span>' ) . self::line( $words );
+	}
+
+	protected function csv_header(): array {
+		return [ 'Student ID', 'First Name', 'Last Name', 'Parent', 'Family ID', 'Kind', 'Package', 'Progress', 'Lessons Done', 'Lessons', 'Status', 'Added On' ];
+	}
+
+	protected function csv_row( object $item ): array {
+		$lessons = $this->lessons[ (int) $item->wp_user_id ] ?? null;
+
+		return [
+			(int) $item->id,
+			(string) $item->first_name,
+			(string) $item->last_name,
+			(string) $item->parent_name,
+			(int) $item->family_id,
+			ucfirst( (string) $item->family_type ),
+			empty( $item->package_id ) ? '' : (string) ( TR_Programs::get( (int) $item->package_id )->name ?? '' ),
+			empty( $item->family_id ) || empty( $item->package_id ) ? '' : TR_Families::progress_label( $this->family_progress_stub( $item ) ),
+			$lessons['done'] ?? '',
+			$lessons['total'] ?? '',
+			ucfirst( $item->status ),
+			TR_Csv::date( $item->created_at ),
+		];
 	}
 
 	private static function edit_url( object $item ): string {
