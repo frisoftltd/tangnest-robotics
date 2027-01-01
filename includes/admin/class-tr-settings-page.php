@@ -15,6 +15,7 @@ class TR_Settings_Page {
 	const CAMP_NONCE       = 'tr_camp_settings_save';
 	const ONLINE_NONCE     = 'tr_online_settings_save';
 	const CONTACT_NONCE    = 'tr_save_contact';
+	const LOOK_NONCE       = 'tr_look_save';
 	const ADDRESS_NONCE    = 'tr_irembopay_confirm_address';
 
 	/** v0.20.2: the tabs. Each box has its own form, key and button, as before; saving comes back to its tab. */
@@ -34,6 +35,11 @@ class TR_Settings_Page {
 	public static function maybe_handle_submit(): void {
 		if ( isset( $_POST['tr_settings_nonce'] ) ) {
 			self::handle_settings_save();
+			return;
+		}
+
+		if ( isset( $_POST['tr_look_nonce'] ) ) {
+			self::handle_look_save();
 			return;
 		}
 
@@ -191,6 +197,20 @@ class TR_Settings_Page {
 		$page_id = isset( $_POST['dashboard_page_id'] ) ? absint( $_POST['dashboard_page_id'] ) : 0;
 		update_option( TR_Parent_Dashboard::OPTION_PAGE_ID, $page_id );
 		update_option( TR_Logger::DEBUG_OPTION, ! empty( $_POST['debug_logging'] ) );
+
+		wp_safe_redirect( self::tab_url( 'general', [ 'updated' => 1 ] ) );
+		exit;
+	}
+
+	/** v0.21.1 — WordPress's menu in the Tangnest look, or as WordPress made it. */
+	private static function handle_look_save(): void {
+		check_admin_referer( self::LOOK_NONCE, 'tr_look_nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do that.', 'tangnest-robotics' ) );
+		}
+
+		update_option( TR_Admin_Look::OPTION, '0' === ( $_POST['navy_menu'] ?? '1' ) ? '0' : '1' );
 
 		wp_safe_redirect( self::tab_url( 'general', [ 'updated' => 1 ] ) );
 		exit;
@@ -473,6 +493,16 @@ class TR_Settings_Page {
 					</tr>
 				</table>
 				<?php submit_button( __( 'Save Settings', 'tangnest-robotics' ) ); ?>
+			</form>
+		</section>
+
+		<?php $navy = TR_Admin_Look::is_on(); ?>
+		<section class="tr-box">
+			<h2><?php esc_html_e( 'Navy admin menu', 'tangnest-robotics' ); ?> <span class="tr-pill tr-pill--<?php echo $navy ? 'good' : 'off'; ?>"><?php echo $navy ? esc_html__( 'On', 'tangnest-robotics' ) : esc_html__( 'Off', 'tangnest-robotics' ); ?></span></h2>
+			<form method="post">
+				<?php wp_nonce_field( self::LOOK_NONCE, 'tr_look_nonce' ); ?>
+				<p><?php esc_html_e( 'Shows the WordPress menu in the Tangnest look, for everybody who can open Robotics. It changes colours only: every entry stays and works. Switch it off if it ever clashes with another plugin.', 'tangnest-robotics' ); ?></p>
+				<p class="submit"><button type="submit" class="button" name="navy_menu" value="<?php echo $navy ? '0' : '1'; ?>"><?php echo $navy ? esc_html__( 'Switch off', 'tangnest-robotics' ) : esc_html__( 'Switch on', 'tangnest-robotics' ); ?></button></p>
 			</form>
 		</section>
 

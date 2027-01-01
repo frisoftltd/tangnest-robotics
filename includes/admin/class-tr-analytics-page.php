@@ -210,7 +210,7 @@ class TR_Analytics_Page {
 				</section>
 				<section class="tr-box tr-months">
 					<h2><?php esc_html_e( 'Monthly Summary Breakdown', 'tangnest-robotics' ); ?> <small>RWF</small></h2>
-					<?php self::table( $rows, $sum, TR_Admin_Stats::families_invoiced( $from, $to ) ); ?>
+					<?php self::table( $all, $months, $sum ); ?>
 					<?php self::notes( $all, $months, $range ); ?>
 				</section>
 				<section class="tr-box">
@@ -263,18 +263,28 @@ class TR_Analytics_Page {
 		return [ $step * ceil( $most / $step ), $step ];
 	}
 
-	/** Bars and a line for each of the two, in one picture and on one scale. */
+	/** Bars and lines: invoiced and collected. */
 	private static function chart( array $rows ): string {
+		return self::drawing( $rows, [ 'invoiced' => 'blue', 'collected' => 'turquoise' ], true, __( 'Invoiced and collected for each month. The same numbers are in the table below.', 'tangnest-robotics' ) );
+	}
+
+	/** Lines only, for the Invoices screen: outstanding and collected. $rows: 'Y-m' => invoiced, collected, outstanding. */
+	public static function lines( array $rows ): string {
+		return self::drawing( $rows, [ 'outstanding' => 'orange', 'collected' => 'turquoise' ], false, __( 'Collected and outstanding for each month. The same numbers are in the Monthly Summary.', 'tangnest-robotics' ), 240 );
+	}
+
+	/** $series: what is drawn, and its colour; the first one is the higher in the legend's order. $with_bars: also bars, and the value of the first. */
+	private static function drawing( array $rows, array $series, bool $with_bars, string $label, int $plot = self::PLOT ): string {
 		$n    = count( $rows );
-		$base = self::ABOVE + self::PLOT;
+		$base = self::ABOVE + $plot;
 		$tall = $base + ( $n > 4 ? 40 : 26 ); // More than four months: short names, with the year under them.
-		$most = (float) max( array_column( $rows, 'invoiced' ) );
+		$most = (float) max( array_merge( ...array_map( static fn( string $what ): array => array_column( $rows, $what ), array_keys( $series ) ) ) );
 		if ( $most <= 0 ) {
 			return '<p class="tr-chart__none">' . esc_html__( 'No invoices in these months.', 'tangnest-robotics' ) . '</p>';
 		}
 		[ $top, $step ] = self::scale( $most );
 
-		$y     = static fn( float $value ): string => sprintf( '%.1F', $base - self::PLOT * $value / $top );
+		$y     = static fn( float $value ): string => sprintf( '%.1F', $base - $plot * $value / $top );
 		$x     = static fn( int $i, float $move = 0.0 ): string => sprintf( '%.3F', ( $i + 0.5 ) * 100 / $n + $move );
 		$wide  = min( 5.5, 30 / $n );
 		$each  = (int) ceil( $n / 12 ); // With more than twelve months, not every month has its name.
@@ -287,24 +297,25 @@ class TR_Analytics_Page {
 
 		$i    = 0;
 		$last = null;
-		$area = '';
+		$area = [];
 		foreach ( $rows as $month => $row ) {
-			foreach ( [ 'invoiced' => [ 'blue', -$wide, -1 ], 'collected' => [ 'turquoise', 0.0, 1 ] ] as $what => [ $colour, $move, $gap ] ) {
-				if ( $row[ $what ] > 0 ) { // The foot of the bar is cut off by the frame around it, so only its top is round.
-					$bars .= '<rect class="tr-is-' . $colour . '" x="' . $x( $i, $move ) . '%" width="' . sprintf( '%.3F', $wide ) . '%" y="' . $y( $row[ $what ] ) . '" height="' . sprintf( '%.1F', self::PLOT * $row[ $what ] / $top + 6 ) . '" rx="4" transform="translate(' . $gap . ' 0)"/>';
+			foreach ( $series as $what => $colour ) {
+				$left = array_key_first( $series ) === $what;
+				if ( $with_bars && $row[ $what ] > 0 ) { // The foot of the bar is cut off by the frame around it, so only its top is round.
+					$bars .= '<rect class="tr-is-' . $colour . '" x="' . $x( $i, $left ? -$wide : 0.0 ) . '%" width="' . sprintf( '%.3F', $wide ) . '%" y="' . $y( $row[ $what ] ) . '" height="' . sprintf( '%.1F', $plot * $row[ $what ] / $top + 6 ) . '" rx="4" transform="translate(' . ( $left ? -1 : 1 ) . ' 0)"/>';
 				}
 				if ( null !== $last ) {
 					$lines .= '<line class="tr-is-' . $colour . '" x1="' . $x( $i - 1 ) . '%" y1="' . $y( $last[ $what ] ) . '" x2="' . $x( $i ) . '%" y2="' . $y( $row[ $what ] ) . '"/>';
 				}
+				$area[ $what ] = ( $area[ $what ] ?? '' ) . $x( $i ) . ',' . $y( $row[ $what ] ) . ' ';
 				$dots .= $n > 1 ? '<circle class="tr-is-' . $colour . '" cx="' . $x( $i ) . '%" cy="' . $y( $row[ $what ] ) . '" r="' . ( $n > 12 ? 3 : 4.5 ) . '"/>' : '';
 			}
-			$area  .= $x( $i ) . ',' . $y( $row['invoiced'] ) . ' ';
 			$skip   = 0 !== ( $n - 1 - $i ) % $each ? null : ( $n > 6 && 1 === intdiv( $n - 1 - $i, $each ) % 2 ? ' class="tr-chart__other"' : '' );
 			$words .= null === $skip ? '' : '<text' . $skip . ' x="' . $x( $i ) . '%" y="' . ( $base + 19 ) . '" text-anchor="middle">' . esc_html( self::name( $month, $n > 4 ? 'M' : 'M Y' ) ) . '</text>';
 			if ( $n > 4 && ( '01' === substr( $month, 5 ) || ( 0 === $i && '12' !== substr( $month, 5 ) ) ) ) {
 				$words .= '<text x="' . $x( $i ) . '%" y="' . ( $base + 34 ) . '" text-anchor="middle">' . esc_html( substr( $month, 0, 4 ) ) . '</text>';
 			}
-			if ( $n <= 12 && $row['invoiced'] > 0 ) {
+			if ( $with_bars && $n <= 12 && $row['invoiced'] > 0 ) {
 				$words .= '<text class="tr-chart__value' . ( $n > 6 ? ' tr-chart__many' : '' ) . '" x="' . $x( $i ) . '%" y="' . $y( $row['invoiced'] ) . '" dy="-11" text-anchor="middle">' . esc_html( $n <= 3 ? self::money( $row['invoiced'] ) : self::brief( $row['invoiced'] ) ) . '</text>';
 			}
 			/* translators: 1: month, 2: amount, 3: amount, 4: amount */
@@ -312,10 +323,14 @@ class TR_Analytics_Page {
 			$last   = $row;
 			$i++;
 		}
-		$wash = $n > 1 ? '<svg viewBox="0 0 100 ' . $base . '" width="100%" height="' . $base . '" preserveAspectRatio="none"><polygon class="tr-chart__wash" points="' . $x( 0 ) . ',' . $base . ' ' . $area . $x( $n - 1 ) . ',' . $base . '"/></svg>' : '';
+		$wash = '';
+		foreach ( $n > 1 ? ( $with_bars ? array_slice( $series, 0, 1 ) : $series ) : [] as $what => $colour ) {
+			$wash .= '<polygon class="tr-chart__wash tr-is-' . $colour . '" points="' . $x( 0 ) . ',' . $base . ' ' . $area[ $what ] . $x( $n - 1 ) . ',' . $base . '"/>';
+		}
+		$wash = '' !== $wash ? '<svg viewBox="0 0 100 ' . $base . '" width="100%" height="' . $base . '" preserveAspectRatio="none">' . $wash . '</svg>' : '';
 
 		return '<div class="tr-chart"><svg class="tr-chart__axis" width="46" height="' . $tall . '" aria-hidden="true">' . $axis . '</svg>'
-			. '<svg class="tr-chart__plot" width="100%" height="' . $tall . '" role="img" aria-label="' . esc_attr__( 'Invoiced and collected for each month. The same numbers are in the table below.', 'tangnest-robotics' ) . '">'
+			. '<svg class="tr-chart__plot" width="100%" height="' . $tall . '" role="img" aria-label="' . esc_attr( $label ) . '">'
 			. $grid . $wash . '<svg width="100%" height="' . $base . '">' . $bars . '</svg><g class="tr-chart__lines">' . $lines . '</g><g class="tr-chart__dots">' . $dots . '</g>' . $words . $hover . '</svg></div>';
 	}
 
@@ -364,7 +379,17 @@ class TR_Analytics_Page {
 
 	// ----------------------------------------------------------- the lower half
 
-	private static function table( array $rows, array $sum, int $families ): void {
+	/** Every month there is, newest first, the chosen ones marked; the box scrolls and the sums stay in view. */
+	private static function table( array $all, array $months, array $sum ): void {
+		$known = array_merge( array_keys( $all['months'] ), $months );
+		$every = array_values( array_unique( $known ) ); // Only these: one mistyped year must not fill the list with empty months.
+		sort( $every );
+		$rows  = self::rows( $all, $every );
+		$span  = self::name( $months[0], 'M Y' ) . ( count( $months ) > 1 ? ' – ' . self::name( end( $months ), 'M Y' ) : '' );
+		$sums  = [ [ count( $every ) > count( $months ) ? __( 'Chosen months', 'tangnest-robotics' ) : __( 'Total', 'tangnest-robotics' ), $span, $sum, TR_Admin_Stats::families_invoiced( $months[0], end( $months ) ) ] ];
+		if ( count( $every ) > count( $months ) ) {
+			$sums[] = [ __( 'All months', 'tangnest-robotics' ), '', self::sum( $all, $every ), TR_Admin_Stats::families_invoiced( $every[0], end( $every ) ) ];
+		}
 		$heads = [ __( 'Month', 'tangnest-robotics' ), __( 'Families', 'tangnest-robotics' ), __( 'Invoices', 'tangnest-robotics' ), __( 'Invoiced', 'tangnest-robotics' ), __( 'Collected', 'tangnest-robotics' ), __( 'Outstanding', 'tangnest-robotics' ), __( 'Paid Rate', 'tangnest-robotics' ) ];
 		/* translators: %d: number of families */
 		$small = static fn( array $row, int $families ): string => '<small>' . esc_html( sprintf( _n( '%d family', '%d families', $families, 'tangnest-robotics' ), $families ) )
@@ -372,17 +397,17 @@ class TR_Analytics_Page {
 			. '<br>' . esc_html( sprintf( _n( '%d invoice', '%d invoices', $row['count'], 'tangnest-robotics' ), $row['count'] ) ) . '</small>'; // Where it is narrow, in place of two columns.
 		$cells = static function ( array $row, int $families ): void {
 			foreach ( [ number_format( $families ), number_format( $row['count'] ), number_format( $row['invoiced'] ), number_format( $row['collected'] ), number_format( $row['outstanding'] ), $row['invoiced'] > 0 ? number_format( $row['collection_rate'], 1 ) . '%' : '—' ] as $i => $cell ) {
-				echo '<td class="tr-num' . ( $i < 2 ? ' tr-count' : '' ) . '">' . esc_html( $cell ) . '</td>';
+				echo '<td class="tr-num' . ( $i < 2 ? ' tr-count' : ( 2 === $i ? ' tr-invoiced' : '' ) ) . '">' . esc_html( $cell ) . '</td>';
 			}
 		};
 		?>
-		<div class="tr-months__scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'Monthly Summary Breakdown', 'tangnest-robotics' ); ?>">
+		<div class="tr-months__scroll tr-scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'Monthly Summary Breakdown', 'tangnest-robotics' ); ?>">
 			<table class="tr-monthly-summary__table">
-				<thead><tr><?php foreach ( $heads as $i => $head ) : ?><th scope="col"<?php echo $i > 0 ? ' class="tr-num' . ( $i < 3 ? ' tr-count' : '' ) . '"' : ''; ?>><?php echo esc_html( $head ); ?></th><?php endforeach; ?></tr></thead>
+				<thead><tr><?php foreach ( $heads as $i => $head ) : ?><th scope="col"<?php echo $i > 0 ? ' class="tr-num' . ( $i < 3 ? ' tr-count' : ( 3 === $i ? ' tr-invoiced' : '' ) ) . '"' : ''; ?>><?php echo esc_html( $head ); ?></th><?php endforeach; ?></tr></thead>
 				<tbody>
-					<?php foreach ( array_reverse( $rows, true ) as $month => $row ) : ?><tr><th scope="row"><?php echo esc_html( self::name( $month, 'M Y' ) ) . $small( $row, $row['families'] ); // Escaped where it is built. ?></th><?php $cells( $row, $row['families'] ); ?></tr><?php endforeach; ?>
+					<?php foreach ( array_reverse( $rows, true ) as $month => $row ) : ?><tr<?php echo count( $sums ) > 1 && in_array( $month, $months, true ) ? ' class="is-chosen"' : ''; ?>><th scope="row"><?php echo esc_html( self::name( $month, 'M Y' ) ) . $small( $row, $row['families'] ); // Escaped where it is built. ?></th><?php $cells( $row, $row['families'] ); ?></tr><?php endforeach; ?>
 				</tbody>
-				<tfoot><tr class="tr-monthly-summary__total"><th scope="row"><?php echo esc_html__( 'Total', 'tangnest-robotics' ) . $small( $sum, $families ); // Escaped where it is built. ?></th><?php $cells( $sum, $families ); ?></tr></tfoot>
+				<tfoot><?php foreach ( $sums as [ $name, $title, $row, $families ] ) : ?><tr class="tr-monthly-summary__total"><th scope="row"<?php echo '' !== $title ? ' title="' . esc_attr( $title ) . '"' : ''; ?>><?php echo esc_html( $name ) . $small( $row, $families ); // Escaped where it is built. ?></th><?php $cells( $row, $families ); ?></tr><?php endforeach; ?></tfoot>
 			</table>
 		</div>
 		<?php
@@ -404,7 +429,7 @@ class TR_Analytics_Page {
 		if ( $sum['count'] > 0 ) {
 			echo '<p class="tr-note">' . esc_html( sprintf(
 				/* translators: 1: number of invoices, 2: amount */
-				_n( '%1$d invoice for a later month (%2$s) is not counted here.', '%1$d invoices for later months (%2$s) are not counted here.', $sum['count'], 'tangnest-robotics' ),
+				_n( '%1$d invoice for a later month (%2$s) is not in the chosen months.', '%1$d invoices for later months (%2$s) are not in the chosen months.', $sum['count'], 'tangnest-robotics' ),
 				$sum['count'],
 				self::money( $sum['invoiced'] )
 			) ) . ' <a href="' . esc_url( self::url( [ 'from' => $months[0], 'to' => max( $later ) ] ) ) . '">' . esc_html__( 'Show them too', 'tangnest-robotics' ) . '</a></p>';

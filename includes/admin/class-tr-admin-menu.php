@@ -41,7 +41,6 @@ class TR_Admin_Menu {
 		add_action( 'admin_init', [ 'TR_Invoice_Actions', 'maybe_handle_submit' ] );
 		add_action( 'admin_init', [ 'TR_Invoice_Actions', 'maybe_handle_row_actions' ] );
 		add_action( 'admin_init', [ 'TR_Invoice_Actions', 'maybe_handle_bulk_actions' ] );
-		add_action( 'admin_init', [ 'TR_Invoices_Table', 'maybe_handle_monthly_toggle' ] );
 		add_action( 'admin_init', [ $this, 'maybe_handle_row_actions' ] );
 		add_action( 'admin_init', [ $this, 'maybe_handle_family_row_actions' ] );
 		add_action( 'current_screen', [ 'TR_Csv', 'maybe_send' ] );
@@ -146,6 +145,7 @@ class TR_Admin_Menu {
 		] );
 		?>
 			<?php self::render_copy_link_box(); ?>
+			<?php if ( 'invoice' === ( $_GET['tr_for'] ?? '' ) ) : ?><p class="tr-admin__only"><strong><?php esc_html_e( 'Create an invoice:', 'tangnest-robotics' ); ?></strong> <?php esc_html_e( 'find the family below, then press "More…" and "Create invoice" in its row.', 'tangnest-robotics' ); ?></p><?php endif; ?>
 
 			<form method="get" id="<?php echo esc_attr( TR_Admin_Shell::FORM ); ?>" class="tr-list">
 				<input type="hidden" name="page" value="<?php echo esc_attr( self::PAGE_FAMILIES ); ?>">
@@ -382,15 +382,14 @@ class TR_Admin_Menu {
 			'subtitle' => __( 'Track IremboPay billing, monthly summaries, payment reminders, and collection progress.', 'tangnest-robotics' ),
 			'search'   => __( 'Search by parent name', 'tangnest-robotics' ),
 			'tiles'    => $table->tiles(),
-			'aside'    => [ $table, 'render_mini_summary' ],
+			'below'    => [ $table, 'render_overview' ],
+			'aside'    => static function () use ( $table ): void { $table->render_month_box(); TR_Invoices_Table::render_quick_actions(); },
 		] );
 		?>
 
 			<?php if ( '' !== $of_family ) : ?>
 				<p class="tr-admin__only"><?php /* translators: %s: parent name */ echo esc_html( sprintf( __( 'Only the invoices of %s, all periods.', 'tangnest-robotics' ), $of_family ) ); ?> <a href="<?php echo esc_url( admin_url( 'admin.php?page=' . self::PAGE_INVOICES ) ); ?>"><?php esc_html_e( 'Show all families', 'tangnest-robotics' ); ?></a></p>
 			<?php endif; ?>
-
-			<?php $table->render_monthly_breakdown(); ?>
 
 			<form method="get" id="<?php echo esc_attr( TR_Admin_Shell::FORM ); ?>" class="tr-list">
 				<input type="hidden" name="page" value="<?php echo esc_attr( self::PAGE_INVOICES ); ?>">

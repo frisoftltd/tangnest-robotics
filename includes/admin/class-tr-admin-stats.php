@@ -40,7 +40,7 @@ class TR_Admin_Stats {
 	}
 
 	public static function forget(): void {
-		foreach ( [ 'families', 'students', 'progress', 'online', 'camps', 'packages', 'months', 'analytics' ] as $name ) {
+		foreach ( [ 'families', 'students', 'progress', 'online', 'camps', 'packages', 'all_months', 'analytics' ] as $name ) {
 			delete_transient( self::PREFIX . $name );
 		}
 		self::$changed = false;
@@ -148,7 +148,7 @@ class TR_Admin_Stats {
 
 	/** The monthly summary of the Invoices screen, newest month first: programme families only. */
 	public static function months(): array {
-		return self::kept( 'months', self::TTL, static fn(): array => [ 'rows' => TR_Invoices_Table::monthly_breakdown() ] );
+		return self::kept( 'all_months', self::TTL, static fn(): array => [ 'rows' => TR_Invoices_Table::monthly_breakdown() ] );
 	}
 
 	/** The month an invoice counts in on Analytics: see TR_Analytics_Page. Prepared. */

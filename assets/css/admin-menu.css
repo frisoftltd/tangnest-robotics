@@ -1,0 +1,126 @@
+/* ==========================================================================
+ * WordPress's admin menu in the Tangnest look (v0.21.1). See TR_Admin_Look:
+ * loaded only for users who can open Robotics, everything under .tr-navy.
+ * Colours and shapes only. The menu stays 160 px wide (36 px folded), as the
+ * block editor and other plugins expect.
+ * ========================================================================== */
+@font-face { font-family: "TR Inter"; src: url("../fonts/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+
+body.tr-navy { --tr-navy: #0f2a47; --tr-navy-2: #17395e; --tr-pill: #0a7f90; --tr-item: 40px; }
+
+/* The ground, with the picture at its foot. WordPress lets it hang 120 px under the window. */
+.tr-navy #adminmenuback {
+	background: var(--tr-navy) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 130'%3E%3Cg fill='%232f6aa3'%3E%3Cpath opacity='.28' d='M112 42a9 9 0 0 1 17-5 7 7 0 0 1 12 5 6 6 0 0 1 3 11h-34a6 6 0 0 1 2-11Z'/%3E%3Cpath opacity='.34' d='M26 96V58l7-14 7 14v10h4V52l8-18 8 18v16h4V60l6-12 6 12v36Z'/%3E%3Cpath opacity='.3' d='M0 92c22-20 46-16 66-4s56 14 94-16v58H0Z'/%3E%3Cpath opacity='.42' d='M0 112c30-14 62-10 88-2s50 4 72-12v32H0Z'/%3E%3C/g%3E%3C/svg%3E") no-repeat left calc(100% - 120px) / 100% auto;
+}
+.tr-navy #adminmenuwrap, .tr-navy #adminmenu { background: none; }
+.tr-navy #adminmenu { position: relative; margin-top: 0; padding-top: 76px; font-family: "TR Inter", -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+
+/* The logo. */
+.tr-navy #adminmenu .tr-navy__logo { position: absolute; top: 0; right: 0; left: 0; height: 64px; border-bottom: 1px solid rgba(255, 255, 255, .12); }
+.tr-navy #adminmenu .tr-navy__logo a { display: flex; align-items: center; gap: 9px; height: 64px; padding: 0 0 0 12px; box-sizing: border-box; color: #fff; }
+.tr-navy #adminmenu .tr-navy__logo a:hover { box-shadow: none; }
+.tr-navy #adminmenu .tr-navy__logo svg { flex: none; width: 30px; height: 28px; }
+.tr-navy #adminmenu .tr-navy__logo strong { display: block; font-size: 17px; font-weight: 700; line-height: 1.15; }
+.tr-navy #adminmenu .tr-navy__logo small { display: block; color: #35d0df; font-size: 9px; font-weight: 600; letter-spacing: .06em; white-space: nowrap; }
+
+/* The entries. The pill is the link; the row behind it stays clear. */
+.tr-navy #adminmenu li.menu-top { min-height: var(--tr-item); }
+.tr-navy #adminmenu li.menu-top:hover, .tr-navy #adminmenu li.opensub > a.menu-top, .tr-navy #adminmenu li.current.menu-top { background-color: transparent; }
+.tr-navy #adminmenu a.menu-top { min-height: var(--tr-item); margin: 0 6px 2px; border-radius: 8px; color: #fff; font-size: 13.5px; font-weight: 500; }
+.tr-navy #adminmenu a.menu-top:hover, .tr-navy #adminmenu li.menu-top:hover > a.menu-top, .tr-navy #adminmenu li.opensub > a.menu-top, .tr-navy #adminmenu li > a.menu-top:focus-visible { border-radius: 8px; background-color: rgba(255, 255, 255, .1); box-shadow: none; color: #fff; }
+.tr-navy #adminmenu a:focus-visible { outline: 2px solid #35d0df; outline-offset: -2px; border-radius: 8px; box-shadow: none; }
+.tr-navy #adminmenu div.wp-menu-image { width: 34px; height: var(--tr-item); }
+.tr-navy #adminmenu div.wp-menu-image::before { padding: 10px 0; }
+.tr-navy #adminmenu .wp-menu-image img { box-sizing: content-box; padding-top: 12px; }
+.tr-navy #adminmenu div.wp-menu-name { padding: 11px 6px 11px 34px; line-height: 18px; }
+.tr-navy #adminmenu li.menu-top div.wp-menu-image, .tr-navy #adminmenu li.menu-top:hover div.wp-menu-image, .tr-navy #adminmenu li.menu-top a:focus div.wp-menu-image { color: #dbe7f5; }
+.tr-navy #adminmenu div.wp-menu-image.svg { filter: brightness(0) invert(1); opacity: .88; }
+.tr-navy #adminmenu li.current > a.menu-top, .tr-navy #adminmenu li.current:hover > a.menu-top { background: var(--tr-pill); color: #fff; }
+.tr-navy #adminmenu li.wp-has-current-submenu > a.wp-has-current-submenu, .tr-navy #adminmenu li.wp-has-current-submenu:hover > a.wp-has-current-submenu { background: var(--tr-navy-2); color: #fff; }
+.tr-navy #adminmenu li.current div.wp-menu-image, .tr-navy #adminmenu li.wp-has-current-submenu div.wp-menu-image { color: #fff; }
+.tr-navy ul#adminmenu a.wp-has-current-submenu::after, .tr-navy ul#adminmenu > li.current > a.current::after { display: none; }
+.tr-navy #adminmenu li.wp-menu-separator { height: 1px; margin: 6px 14px 8px; background: rgba(255, 255, 255, .12); }
+.tr-navy #adminmenu div.separator { display: none; }
+.tr-navy #adminmenu .awaiting-mod, .tr-navy #adminmenu .update-plugins, .tr-navy #adminmenu .menu-counter { background-color: #d63a1e; color: #fff; }
+
+/* The entries under an entry: open in place, or flying out. */
+.tr-navy #adminmenu .wp-submenu { background-color: var(--tr-navy-2); }
+.tr-navy #adminmenu .wp-has-current-submenu .wp-submenu { background-color: transparent; }
+.tr-navy #adminmenu li.wp-has-submenu.wp-not-current-submenu.opensub:hover::after, .tr-navy #adminmenu li.wp-has-submenu.wp-not-current-submenu:focus-within::after { top: 12px; border-right-color: var(--tr-navy-2); }
+.tr-navy #adminmenu .wp-submenu a, .tr-navy #adminmenu .wp-has-current-submenu .wp-submenu a { color: #c9d8ea; }
+.tr-navy #adminmenu .wp-submenu a:hover, .tr-navy #adminmenu .wp-submenu a:focus, .tr-navy #adminmenu .wp-has-current-submenu .wp-submenu a:hover, .tr-navy #adminmenu .wp-has-current-submenu .wp-submenu a:focus { box-shadow: none; background: rgba(255, 255, 255, .1); color: #fff; }
+.tr-navy #adminmenu .wp-submenu > li > a { margin: 0 6px 2px; padding: 6px 10px; border-radius: 7px; }
+.tr-navy #adminmenu .wp-submenu li.current > a, .tr-navy #adminmenu .wp-submenu li.current > a:hover, .tr-navy #adminmenu .wp-submenu li.current > a:focus { background: var(--tr-pill); color: #fff; font-weight: 600; }
+.tr-navy #adminmenu .wp-submenu .wp-submenu-head, .tr-navy #adminmenu .wp-has-current-submenu .wp-submenu .wp-submenu-head { background: none; color: #fff; font-weight: 600; }
+
+/* Our own line icons. */
+.tr-navy #adminmenu #toplevel_page_tangnest-robotics-families .wp-menu-image::before, .tr-navy #adminmenu .wp-submenu a[href^="admin.php?page=tangnest-robotics-"]::before { display: inline-block; background: currentColor; content: ""; -webkit-mask: var(--tr-i) center / contain no-repeat; mask: var(--tr-i) center / contain no-repeat; }
+.tr-navy #adminmenu #toplevel_page_tangnest-robotics-families .wp-menu-image::before { width: 21px; height: 21px; margin-top: 6px; padding: 0; }
+.tr-navy #adminmenu .wp-submenu a[href^="admin.php?page=tangnest-robotics-"] { display: flex; align-items: center; gap: 9px; min-height: 32px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
+.tr-navy #adminmenu .wp-submenu a[href^="admin.php?page=tangnest-robotics-"]::before { flex: none; width: 16px; height: 16px; }
+
+/* "Collapse Menu": WordPress's own. */
+.tr-navy #collapse-button { height: var(--tr-item); margin-top: 6px; color: #dbe7f5; font-family: inherit; }
+.tr-navy #collapse-button:hover, .tr-navy #collapse-button:focus { box-shadow: none; color: #fff; }
+.tr-navy #collapse-button:focus-visible { outline: 2px solid #35d0df; outline-offset: -2px; border-radius: 8px; }
+.tr-navy #collapse-button .collapse-button-icon { left: 4px; height: var(--tr-item); }
+.tr-navy #collapse-button .collapse-button-label { top: 11px; padding-left: 40px; }
+
+/* Folded: by the button (.folded), or by WordPress itself on a narrow window. */
+@media (min-width: 783px) {
+	.tr-navy.folded #adminmenu a.menu-top { height: var(--tr-item); margin-right: 2px; margin-left: 2px; }
+	.tr-navy.folded #adminmenu div.wp-menu-image { width: 32px; height: var(--tr-item); }
+	.tr-navy.folded #adminmenu .tr-navy__logo a { padding-left: 6px; }
+	.tr-navy.folded #adminmenu .tr-navy__logo svg { width: 24px; }
+	.tr-navy.folded #adminmenu .tr-navy__logo span { display: none; }
+	.tr-navy.folded #adminmenu .wp-has-current-submenu .wp-submenu { background-color: var(--tr-navy-2); }
+	.tr-navy.folded #collapse-button .collapse-button-icon { left: 0; }
+}
+@media (min-width: 783px) and (max-width: 960px) {
+	.tr-navy.auto-fold #adminmenu a.menu-top { height: var(--tr-item); margin-right: 2px; margin-left: 2px; }
+	.tr-navy.auto-fold #adminmenu div.wp-menu-image { width: 32px; height: var(--tr-item); }
+	.tr-navy.auto-fold #adminmenu .tr-navy__logo a { padding-left: 6px; }
+	.tr-navy.auto-fold #adminmenu .tr-navy__logo svg { width: 24px; }
+	.tr-navy.auto-fold #adminmenu .tr-navy__logo span { display: none; }
+	.tr-navy.auto-fold #adminmenu .wp-has-current-submenu .wp-submenu { background-color: var(--tr-navy-2); }
+	.tr-navy.auto-fold #collapse-button .collapse-button-icon { left: 0; }
+}
+/* The phone's drawer: WordPress's own, 190 px, opened by the button in its bar. */
+@media (max-width: 782px) {
+	.tr-navy.auto-fold #adminmenu { position: absolute; }
+	.tr-navy.auto-fold #adminmenu li.menu-top > a.menu-top { min-height: 44px; padding: 2px 0; font-size: 15px; }
+	.tr-navy.auto-fold #adminmenu .wp-submenu { background-color: transparent; }
+	.tr-navy.auto-fold #adminmenu li.menu-top .wp-submenu > li > a { min-height: 44px; padding: 11px 10px 11px 18px; box-sizing: border-box; font-size: 15px; }
+	.tr-navy.auto-fold #adminmenu li.menu-top .wp-submenu > li > a[href^="admin.php?page=tangnest-robotics-"] { padding-top: 0; padding-bottom: 0; }
+	.tr-navy.auto-fold #adminmenu li.menu-top:not(#toplevel_page_tangnest-robotics-families) div.wp-menu-image::before { padding-top: 10px; }
+	.tr-navy.auto-fold #adminmenu .tr-navy__logo a { padding: 0 0 0 14px; }
+}
+
+/* ---------------------------------- WordPress's bar in white, on our screens */
+.tr-navy.tangnest-robotics-page #wpadminbar { background: #fff; box-shadow: 0 1px 0 #e2e7ef; color: #3e4b63; }
+.tr-navy.tangnest-robotics-page #wpadminbar .ab-item, .tr-navy.tangnest-robotics-page #wpadminbar a.ab-item, .tr-navy.tangnest-robotics-page #wpadminbar > #wp-toolbar span.ab-label, .tr-navy.tangnest-robotics-page #wpadminbar .ab-icon, .tr-navy.tangnest-robotics-page #wpadminbar .ab-icon::before, .tr-navy.tangnest-robotics-page #wpadminbar .ab-item::before, .tr-navy.tangnest-robotics-page #wpadminbar .ab-item::after, .tr-navy.tangnest-robotics-page #wpadminbar .display-name, .tr-navy.tangnest-robotics-page #wpadminbar .username { color: #3e4b63; }
+.tr-navy.tangnest-robotics-page #wpadminbar .menupop .ab-sub-wrapper { border: 1px solid #e2e7ef; background: #fff; box-shadow: 0 12px 30px rgba(17, 28, 48, .16); }
+.tr-navy.tangnest-robotics-page #wpadminbar .quicklinks .menupop ul.ab-sub-secondary, .tr-navy.tangnest-robotics-page #wpadminbar .quicklinks .menupop ul.ab-sub-secondary .ab-submenu { background: #f4f7fb; }
+.tr-navy.tangnest-robotics-page #wpadminbar .quicklinks .menupop ul li a { color: #3e4b63; }
+.tr-navy.tangnest-robotics-page #wpadminbar .ab-top-menu > li.hover > .ab-item, .tr-navy.tangnest-robotics-page #wpadminbar:not(.mobile) .ab-top-menu > li:hover > .ab-item, .tr-navy.tangnest-robotics-page #wpadminbar:not(.mobile) .ab-top-menu > li > .ab-item:focus { background: #eef3fa; color: #2459d6; }
+.tr-navy.tangnest-robotics-page #wpadminbar .quicklinks .menupop ul li a:hover, .tr-navy.tangnest-robotics-page #wpadminbar .quicklinks .menupop ul li a:focus, .tr-navy.tangnest-robotics-page #wpadminbar li:hover > .ab-item .ab-icon, .tr-navy.tangnest-robotics-page #wpadminbar li:hover > .ab-item .ab-icon::before, .tr-navy.tangnest-robotics-page #wpadminbar li:hover > .ab-item::before, .tr-navy.tangnest-robotics-page #wpadminbar > #wp-toolbar li:hover span.ab-label { color: #2459d6; }
+.tr-navy.tangnest-robotics-page #wpadminbar #wp-admin-bar-recovery-mode > .ab-item { color: #fff; }
+.tr-navy.tangnest-robotics-page.wp-responsive-open #wpadminbar #wp-admin-bar-menu-toggle a, .tr-navy.tangnest-robotics-page .wp-responsive-open #wpadminbar #wp-admin-bar-menu-toggle a { background: #eef3fa; }
+.tr-navy.tangnest-robotics-page .wp-responsive-open #wpadminbar #wp-admin-bar-menu-toggle .ab-icon::before { color: #2459d6; }
+
+/* The way to this screen. Where the bar has no room for it, it stands in the row below. */
+.tr-navy #wpadminbar #wp-admin-bar-tr-crumbs { display: none; }
+@media (min-width: 1200px) {
+	.tr-navy.tangnest-robotics-page #wpadminbar #wp-toolbar { display: flex; }
+	.tr-navy.tangnest-robotics-page #wpadminbar #wp-admin-bar-root-default { display: flex; flex: 1 1 0; float: none; min-width: 0; }
+	.tr-navy.tangnest-robotics-page #wpadminbar #wp-admin-bar-root-default > li { flex: none; }
+	.tr-navy.tangnest-robotics-page #wpadminbar #wp-admin-bar-top-secondary { flex: none; float: none; }
+	.tr-navy.tangnest-robotics-page #wpadminbar #wp-admin-bar-root-default > #wp-admin-bar-tr-crumbs { display: block; flex: 0 1 auto; min-width: 0; margin-left: 10px; overflow: hidden; border-left: 1px solid #e2e7ef; }
+	.tr-navy.tangnest-robotics-page #wpadminbar #wp-admin-bar-tr-crumbs .ab-item { overflow: hidden; padding: 0 12px; background: none; text-overflow: ellipsis; white-space: nowrap; }
+	.tr-navy.tangnest-robotics-page #wpadminbar #wp-admin-bar-tr-crumbs a { display: inline; padding: 0; color: #56627a; }
+	.tr-navy.tangnest-robotics-page #wpadminbar #wp-admin-bar-tr-crumbs a:hover { color: #2459d6; text-decoration: underline; }
+	.tr-navy.tangnest-robotics-page #wpadminbar #wp-admin-bar-tr-crumbs span { color: #111c30; font-weight: 600; }
+	.tr-navy.tangnest-robotics-page #wpadminbar #wp-admin-bar-tr-crumbs .ab-item > * + *::before { margin: 0 7px; color: #97a2b5; font-weight: 400; content: "\203A"; }
+	.tr-navy .tr-admin .tr-admin__crumbs .tr-in-bar { display: none; }
+	.tr-navy .tr-admin .tr-admin__crumbs .tr-in-bar + [aria-current]::before { display: none; }
+}

@@ -1,7 +1,7 @@
 <?php
 /**
  * Standalone test for v0.20.0: the staff screens in the look of the design. The
- * tiles and when they are counted again, our menu, "Collapse Menu", and every
+ * tiles and when they are counted again, the look of WordPress's menu, the monthly summary, and every
  * action of the Families and Students lists. Run directly with
  * `php tests/test-admin-screens.php`, no WordPress bootstrap. Exits non-zero on
  * any failure. The made-up site is in online-site.php.
@@ -32,7 +32,7 @@ function wp_trim_words( $t, $n ) { return implode( ' ', array_slice( explode( ' 
 function submit_button( ...$a ) { echo '<input type="submit">'; }
 function tiles( string $method ): array { return array_diff_key( TR_Admin_Stats::$method(), [ 'at' => 1 ] ); }
 
-foreach ( [ 'admin-stats', 'admin-shell', 'admin-table', 'csv', 'analytics-page', 'families-table', 'students-table', 'admin-menu', 'invoice-actions', 'invoices-table', 'online-page', 'online-table', 'camps-page', 'camps-table', 'packages-table', 'packages-page', 'settings-page' ] as $f ) { require_once ROOT . "includes/admin/class-tr-$f.php"; }
+foreach ( [ 'admin-stats', 'admin-shell', 'admin-look', 'admin-table', 'csv', 'analytics-page', 'families-table', 'students-table', 'admin-menu', 'invoice-actions', 'invoices-table', 'online-page', 'online-table', 'camps-page', 'camps-table', 'packages-table', 'packages-page', 'settings-page' ] as $f ) { require_once ROOT . "includes/admin/class-tr-$f.php"; }
 $GLOBALS['CAPS'] = [ 'manage_options', 'list_users' ];
 
 /** Answers the statements of the tiles; counts them. */
@@ -110,22 +110,31 @@ function screen( array $more = [] ): string {
 	ob_start(); TR_Admin_Shell::open( $more + [ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'title' => 'Families <x>', 'search' => 'Search here', 'tiles' => [ [ 'blue', 'families', 'Total <i>', '42', 'Active: 36', 14 * 3600 + 5 * 60 ] ] ] ); TR_Admin_Shell::close(); return ob_get_clean();
 }
 $h = screen(); check( false === strpos( $h, 'tr-admin__bell' ), 'nothing waits: no bell' ); $GLOBALS['HELD'] = [ 'Held <b>' ]; $x = screen(); check( 1 === preg_match( '#<details class="tr-admin__drop tr-admin__bell".*<b>1</b></summary>#s', $x ) && false !== strpos( $x, 'Held &lt;b&gt;' ), 'a held payment: the bell, without JavaScript' ); $GLOBALS['HELD'] = [];
-check( 1 === substr_count( $h, 'class="is-here"' ) && 1 === preg_match( '#families" title="Families" class="is-here"#', $h ), 'one menu item is active: Families' );
-foreach ( TR_Admin_Shell::SCREENS as $page => $icon ) { $x = screen( [ 'page' => $page, 'here' => 'A form' ] ); check( 1 === substr_count( $x, 'class="is-here"' ) && 1 === preg_match( '#page=' . preg_quote( $page ) . '" title="[^"]*" class="is-here"#', $x ), "active item follows the screen, also on its forms: $icon" ); }
 check( substr_count( $h, '<div' ) === substr_count( $h, '</div>' ) && false === strpos( $h, '<x>' ) && false === strpos( $h, 'Total <i>' ) && false === strpos( $h, 'Staff <b>' ), 'closed and escaped' );
 check( false !== strpos( $h, 'updated 14:05' ), 'every tile says when it was counted' );
-preg_match_all( '#<li><a href="[^"]*page=([\w-]+)" title="([^"]*)"#', $h, $m ); check( [ 'Analytics', 'Families', 'Camps', 'Online', 'Students', 'Packages', 'Invoices', 'Settings' ] === $m[2] && array_keys( TR_Admin_Shell::SCREENS ) === $m[1] && 8 === substr_count( $h, '<li>' ), 'our menu: our eight screens and nothing else' );
 check( TR_Admin_Shell::has_screen( 'toplevel_page_tangnest-robotics-families' ) && TR_Admin_Shell::has_screen( 'robotics_page_tangnest-robotics-online' ) && ! TR_Admin_Shell::has_screen( 'tools_page_tangnest-robotics-other' ) && ! TR_Admin_Shell::has_screen( 'dashboard' ), 'which screens stand in the shell' );
 check( false !== strpos( $h, 'form="' . TR_Admin_Shell::FORM . '"' ) && false === strpos( screen( [ 'search' => '' ] ), 'type="search"' ), 'the search box belongs to the list; a form has none' );
 
-// "Collapse Menu": per person.
-function collapse( array $post ): string { $_POST = $post; try { TR_Admin_Shell::save_collapsed(); } catch ( DieCalled $e ) { $_POST = []; return $e->getMessage(); } return 'no answer'; }
-check( false === strpos( $h, 'is-collapsed' ) && ! TR_Admin_Shell::is_collapsed(), 'open at first' );
-collapse( [ 'tr_menu_nonce' => 'bad', 'collapsed' => '1' ] ); check( ! TR_Admin_Shell::is_collapsed(), 'not without the key of the form' );
-$GLOBALS['CAPS'] = []; collapse( [ 'tr_menu_nonce' => 'good', 'collapsed' => '1' ] ); check( ! TR_Admin_Shell::is_collapsed(), 'not without permission' ); $GLOBALS['CAPS'] = [ 'manage_options', 'list_users' ];
-check( false !== strpos( collapse( [ 'tr_menu_nonce' => 'good', 'collapsed' => '1' ] ), 'families' ) && false !== strpos( $h = screen(), 'is-collapsed' ) && false !== strpos( $h, 'name="collapsed" value="0"' ), 'collapsed, and the button now opens' );
-$GLOBALS['ME'] = wp_insert_user( [ 'user_login' => 'staff2', 'user_email' => 'staff2@example.test', 'user_pass' => 'x', 'display_name' => 'Two' ] ); check( ! TR_Admin_Shell::is_collapsed(), 'a colleague has their own choice' );
-$GLOBALS['ME'] = $staff; collapse( [ 'tr_menu_nonce' => 'good', 'collapsed' => '0' ] ); check( ! TR_Admin_Shell::is_collapsed(), 'opened again' );
+// ------------------------------------------ WordPress's menu in our look (v0.21.1)
+check( false === strpos( $h, '<nav' . ' class="tr-admin__menu' ) && false === strpos( $h, 'is-here' ) && false === strpos( $h, 'tr-admin-open' ) && false === strpos( $h, 'name="collapsed"' ), 'one menu: the screens have none of their own' );
+function get_current_screen() { return isset( $GLOBALS['SCREEN'] ) ? (object) [ 'id' => $GLOBALS['SCREEN'] ] : null; }
+class Bar { public array $nodes = []; public function add_node( $n ) { $this->nodes[] = $n; } }
+function look( string $screen ): array { $GLOBALS['SCREEN'] = $screen; $bar = new Bar(); TR_Admin_Look::crumbs( $bar ); ob_start(); TR_Admin_Look::logo(); return [ TR_Admin_Look::body_class( 'x' ), ob_get_clean(), $bar->nodes ]; }
+$GLOBALS['ADMIN'] = true; $ours = 'robotics_page_tangnest-robotics-invoices';
+[ $class, $logo, $bar ] = look( 'edit-post' ); check( false !== strpos( $class, ' tr-navy ' ) && 1 === substr_count( $logo, '<li' ) && false !== strpos( $logo, 'STEM ACADEMY' ) && false === strpos( $logo, '<script' ) && [] === $bar, 'on by default, also on Posts: the look and the logo; the way to the screen only on ours' );
+[ , , $bar ] = look( $ours ); check( 1 === count( $bar ) && 'Admin PortalRoboticsInvoices' === strip_tags( $bar[0]['title'] ) && false !== strpos( $bar[0]['title'], '<span aria-current="page">Invoices</span>' ), 'Admin Portal > Robotics > Invoices in the bar' );
+$_GET['action'] = 'edit'; [ , , $bar ] = look( 'toplevel_page_tangnest-robotics-families' ); unset( $_GET['action'] ); check( 3 === substr_count( $bar[0]['title'], '<a ' ), 'on a form the list is a link' );
+$GLOBALS['CAPS'] = [ 'edit_posts', 'edit_others_posts' ]; check( [ 'x', '', [] ] === look( $ours ) && ! TR_Admin_Look::applies(), 'an editor or an instructor: WordPress unchanged' ); $GLOBALS['CAPS'] = [ 'manage_options', 'list_users' ];
+$GLOBALS['ADMIN'] = false; check( [ 'x', '', [] ] === look( $ours ), 'nothing on the website itself' ); $GLOBALS['ADMIN'] = true;
+$look = static function ( array $post ): string { $m = new ReflectionMethod( 'TR_Settings_Page', 'handle_look_save' ); $m->setAccessible( true ); $_POST = $post; try { $m->invoke( null ); return 'no answer'; } catch ( DieCalled $e ) { return $e->getMessage(); } finally { $_POST = []; } };
+$look( [ 'tr_look_nonce' => 'bad', 'navy_menu' => '0' ] ); check( TR_Admin_Look::is_on(), 'the switch: not without the key of the form' );
+$GLOBALS['CAPS'] = []; $look( [ 'tr_look_nonce' => 'good', 'navy_menu' => '0' ] ); check( TR_Admin_Look::is_on(), 'nor without permission' ); $GLOBALS['CAPS'] = [ 'manage_options', 'list_users' ];
+$look( [ 'tr_look_nonce' => 'good', 'navy_menu' => '0' ] ); check( ! TR_Admin_Look::is_on() && [ 'x', '', [] ] === look( $ours ), 'switched off: WordPress unchanged' );
+$look( [ 'tr_look_nonce' => 'good', 'navy_menu' => '1' ] ); check( TR_Admin_Look::is_on(), 'and on again' );
+check( 1 + count( TR_Admin_Shell::SCREENS ) === substr_count( TR_Admin_Look::icons(), '--tr-i:url(' ) && array_keys( TR_Admin_Shell::SCREENS ) === array_keys( TR_Admin_Shell::names() ), 'an icon for Robotics and for each of its screens' );
+$css = preg_replace( '#/\*.*?\*/#s', '', file_get_contents( ROOT . 'assets/css/admin-menu.css' ) ); preg_match_all( '/([^{}@]+)\{[^{}]*\}/', $css, $m ); $all = []; foreach ( $m[1] as $x ) { $all = array_merge( $all, array_map( 'trim', explode( ',', preg_replace( '/\([^()]*\)/', '', $x ) ) ) ); }
+check( count( $all ) > 60 && [] === array_filter( $all, static fn( $x ) => 1 !== preg_match( '/^(?:body)?\.tr-navy|^font-face$/', $x ) ), 'every rule of the look begins with .tr-navy: without that class nothing changes' );
+$GLOBALS['ADMIN'] = false; unset( $GLOBALS['SCREEN'] );
 
 // ----------------------------------------------------- the rows of Families
 /** The links of a cell: key => [ words, address, whole link ]. */
@@ -266,8 +275,9 @@ check( false !== strpos( $t, '180,000 RWF' ) && false !== strpos( $t, '155,000 R
 check( false !== strpos( $t, '4 children added in these months' ) && false !== strpos( $t, '6 students (75.0%)' ) && false !== strpos( $t, '0 students (0.0%)' ) && false !== strpos( $t, '2 students (25.0%)' ), 'children now, by kind of family' );
 check( false !== strpos( $t, '3 of 4 children paid · 2 trials still running, not counted' ) && false !== strpos( $t, '75%' ), 'trials: paid / (paid + ended unpaid), per child' );
 check( false !== strpos( $t, '95,000 RWF (61.3%)' ) && false !== strpos( $t, 'IremboPay' ) && false !== strpos( $t, '60,000 RWF (38.7%)' ), 'payments by method, of what was collected' );
-check( false !== strpos( $t, '1 invoice for a later month (47,500 RWF) is not counted here.' ) && false !== strpos( $h, 'from=2026-10&to=2027-01' ) && false === strpos( strip_tags( $screen( [ 'from' => '2026-10', 'to' => '2026-12' ] ) ), 'later month' ), 'an invoice after this month is told about, with a link' );
+check( false !== strpos( $t, '1 invoice for a later month (47,500 RWF) is not in the chosen months.' ) && false !== strpos( $h, 'from=2026-10&to=2027-01' ) && false === strpos( strip_tags( $screen( [ 'from' => '2026-10', 'to' => '2026-12' ] ) ), 'later month' ), 'an invoice after this month is told about, with a link' );
 check( false !== strpos( $t, 'In-Person Programme: 155,000 invoiced, 155,000 collected · Camp: 20,000 invoiced, 0 collected · Online: 5,000 invoiced, 0 collected' ), 'the part of each kind: the programme alone is the Invoices screen' );
+check( 3 === substr_count( $h, 'class="is-chosen"' ) && 1 === preg_match( '#<tbody>.*Jan 2027.*Dec 2026.*Nov 2026.*Oct 2026.*Aug 2026.*</tbody>.*Chosen months.*All months#s', $h ) && false === strpos( substr( $h, strpos( $h, '<tbody>' ) ), 'Sep 2026</th>' ), 'the table: every month there is, newest first, the chosen ones marked, both sums at the foot' );
 check( 3 === substr_count( $h, 'tr-chart__month' ) && 4 === substr_count( $h, '<rect class="tr-is-' ) && 4 === preg_match_all( '#<line class="tr-is-#', $h ) && false === strpos( $h, 'NAN' ) && false === strpos( $h, 'INF' ), 'chart: three months, a bar only where there is money, two lines' );
 check( false === strpos( $h, 'tr-admin__search' ) && false === strpos( $h, '<script' ), 'no search box and no script on Analytics' );
 $h = $screen( [ 'from' => '2026-09', 'to' => '2026-09' ] ); check( false !== strpos( $h, 'No invoices in these months.' ) && false !== strpos( $h, 'No payments in these months.' ) && false !== strpos( $h, '<td class="tr-num">—</td>' ), 'a month without anything: words instead of a picture, no made-up percentage' );
@@ -278,6 +288,23 @@ check( 'months-2026-11-to-2026-12' === $x[0] && [ '2026-11', 3, 2 + 1, 80000.0, 
 $db->answers = [ 'AS ym, f.family_type' => [] ]; TR_Admin_Stats::forget(); $h = $screen(); check( false !== strpos( $h, 'No free trial has ended yet' ) && false !== strpos( $h, 'No invoices in these months.' ), 'a new site: no error' );
 
 $GLOBALS['wpdb'] = $mem;
+
+// --------------------------------------------- Invoices: the monthly summary (v0.21.1)
+class Month_DB extends Tile_DB { public array $periods = []; public function get_col( $q ) { $this->asked[] = $q; return $this->periods; } }
+$was = $GLOBALS['wpdb']; $GLOBALS['wpdb'] = $mdb = new Month_DB(); $box = [];
+foreach ( [ 0, 1, 5, 30 ] as $n ) {
+	$mdb->periods = []; $rows = [];
+	for ( $i = 0; $i < $n; $i++ ) { $mdb->periods[] = $p = gmdate( 'Y-m', strtotime( "2026-12-01 -$i months" ) ); $rows[] = [ 'period' => $p, 'status' => 'paid', 'cnt' => 1, 'total' => 1000 ]; $rows[] = [ 'period' => $p, 'status' => 'overdue', 'cnt' => 2, 'total' => 3000 ]; }
+	$mdb->answers = [ 'SELECT period, status' => $rows ]; TR_Admin_Stats::forget(); $t = new TR_Invoices_Table(); ob_start(); $t->render_month_box(); $box[ $n ] = ob_get_clean();
+	$body = substr( $box[ $n ], (int) strpos( $box[ $n ], '<tbody>' ), (int) strpos( $box[ $n ], '</tbody>' ) - (int) strpos( $box[ $n ], '<tbody>' ) );
+	if ( $n ) { preg_match_all( '/>(\d{4}-\d\d)</', $body, $m ); check( $mdb->periods === $m[1] && 1 === preg_match( '#<tfoot>.*Total.*' . number_format( 4000 * $n ) . '.*' . number_format( 1000 * $n ) . '.*' . number_format( 3000 * $n ) . '.*25\.0%.*</tfoot>#s', $box[ $n ] ), "$n month(s): every one, newest first, and the sum of all of them at the foot" ); }
+}
+check( false !== strpos( $box[0], 'No invoices yet.' ) && false === strpos( $box[0], '<table' ), 'no month at all: a sentence' );
+check( false === strpos( implode( $box ), 'Show more' ) && false === strpos( implode( $box ), 'longer list' ) && false !== strpos( $box[30], 'class="tr-scroll" tabindex="0"' ), 'no "Show more months"; the box can be scrolled with the keyboard' );
+ob_start(); ( new TR_Invoices_Table() )->render_overview(); $x = ob_get_clean(); check( 4 === substr_count( $x, 'tr-chart__month' ) && false !== strpos( $x, 'Sep 2026' ) && false !== strpos( $x, 'Dec 2026' ) && 6 === preg_match_all( '#<line class="tr-is-#', $x ) && false === strpos( $x, '<rect class="tr-is-' ), 'Collection Overview: the last four months, two lines, no bars' );
+ob_start(); TR_Invoices_Table::render_quick_actions(); $x = html_entity_decode( ob_get_clean() ); preg_match_all( '#<a href="([^"]*)"#', $x, $m );
+check( 4 === count( $m[1] ) && false !== strpos( $m[1][0], 'families&tr_for=invoice' ) && false !== strpos( $m[1][1], 'status=overdue&period=' ) && false !== strpos( $m[1][2], 'status=pending&period=' ) && false !== strpos( $m[1][3], 'tr_csv=1' ) && false !== strpos( $m[1][3], '_wpnonce=' ), 'four quick actions, each leading to a real one' );
+$GLOBALS['wpdb'] = $was; TR_Admin_Stats::forget();
 
 // ------------------------------------------------------------------ CSV files
 check( [ "'=1+1", "'+250788000001", "'-5", "'@x", "' =1", "'\t=1", "'\tx", "'\r\n=1", "'＝1", "'\xC2\xA0=1", "'\xE2\x80\x8B=1" ] === array_map( [ 'TR_Csv', 'cell' ], [ '=1+1', '+250788000001', '-5', '@x', ' =1', "\t=1", "\tx", "\r\n=1", '＝1', "\xC2\xA0=1", "\xE2\x80\x8B=1" ] ), 'CSV: a formula becomes plain text, also behind a space that cannot be seen' );
@@ -291,7 +318,7 @@ $die = static function ( array $get, array $caps ): bool { $_GET = $get; $was = 
 $ask = [ 'page' => 'tangnest-robotics-families', 'tr_csv' => '1' ];
 check( $die( $ask, [ 'manage_options' ] ) && $die( $ask + [ '_wpnonce' => 'good' ], [ 'edit_posts' ] ) && ! $die( [ 'page' => 'tangnest-robotics-families' ], [] ) && ! $die( [ 'page' => 'tangnest-robotics-settings', 'tr_csv' => '1' ], [ 'manage_options' ] ), 'no key, or not an administrator: refused; other screens: nothing' );
 $secret = '/pass|token|link|url|user ?name|login/i';
-foreach ( [ 'TR_Families_Table', 'TR_Students_Table', 'TR_Online_Table', 'TR_Camps_Table' ] as $class ) { $m = new ReflectionMethod( $class, 'csv_header' ); $m->setAccessible( true ); $head = $m->invoke( new $class() ); check( [] === preg_grep( $secret, $head ) && count( $head ) === count( array_unique( $head ) ) && count( $head ) > 10, "$class: no password, username or link among the columns" ); }
+foreach ( [ 'TR_Families_Table', 'TR_Students_Table', 'TR_Online_Table', 'TR_Camps_Table', 'TR_Invoices_Table' ] as $class ) { $m = new ReflectionMethod( $class, 'csv_header' ); $m->setAccessible( true ); $head = $m->invoke( new $class() ); check( [] === preg_grep( $secret, $head ) && count( $head ) === count( array_unique( $head ) ) && count( $head ) >= 10, "$class: no password, username or link among the columns" ); }
 
 // ------------------------------------------------ an invoice without its dates
 class Insert_DB extends Tile_DB { public $insert_id = 0; public string $did = ''; public function query( $q ) { $this->did = $q; $this->insert_id = 5; return 1; } }

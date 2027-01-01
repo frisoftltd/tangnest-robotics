@@ -132,9 +132,9 @@
  * The staff screens in the look of the design (v0.20.0). Everything is under
  * .tr-admin; the few rules outside it only make room for it, on our own screens.
  *
- * Widths are of the WINDOW, and WordPress's own menu takes 160 px of it: below
- * 1200 px our menu is a strip of icons, below 783 px (WordPress's own phone
- * size) a drawer at the top.
+ * Widths are of the WINDOW, and WordPress's menu takes 160 px of it, 36 px when
+ * folded; below 783 px (WordPress's own phone size) it is a drawer. Its look is
+ * admin-menu.css.
  * ========================================================================== */
 @font-face { font-family: "TR Inter"; src: url("../fonts/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 
@@ -144,7 +144,7 @@
 
 .tr-admin {
 	--navy: #14223a; --navy-2: #1d2d48; --text: #111c30; --muted: #56627a; --line: #e2e7ef; --page: #f8fafc; --blue: #2459d6; --turquoise: #0a7f90;
-	--bar: 32px; --menu: 200px; --gutter: 28px;
+	--bar: 32px; --gutter: 28px;
 	display: flex; min-height: calc(100vh - var(--bar)); background: var(--page); color: var(--text);
 	font: 400 14px/1.45 "TR Inter", -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 }
@@ -156,29 +156,10 @@
 .tr-admin summary { list-style: none; cursor: pointer; }
 .tr-admin summary::-webkit-details-marker { display: none; }
 
-/* ------------------------------------------------------------------ our menu */
-.tr-admin .tr-admin__open { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; opacity: 0; }
-.tr-admin .tr-admin__menu { flex: 0 0 var(--menu); width: var(--menu); background: linear-gradient(180deg, var(--navy-2), var(--navy) 60%); }
-.tr-admin .tr-admin__menu-in { position: sticky; top: var(--bar); display: flex; flex-direction: column; height: calc(100vh - var(--bar)); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #43536f transparent; }
-.tr-admin .tr-admin__brand { display: flex; flex: none; align-items: center; gap: 10px; height: 64px; padding: 0 18px; border-bottom: 1px solid rgba(255, 255, 255, .1); color: #fff; text-decoration: none; }
-.tr-admin .tr-admin__logo { flex: none; width: 34px; height: 32px; }
-.tr-admin .tr-admin__brand strong { display: block; font-size: 18px; line-height: 1.15; }
-.tr-admin .tr-admin__brand small { display: block; color: #35d0df; font-size: 10px; font-weight: 600; letter-spacing: .06em; }
-.tr-admin .tr-admin__menu ul { flex: 1 0 auto; margin: 0; padding: 14px 12px; list-style: none; }
-.tr-admin .tr-admin__menu li { margin: 0 0 4px; }
-.tr-admin .tr-admin__menu li a, .tr-admin .tr-admin__collapse button { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: 7px; background: none; color: #d5deeb; font: 500 14px/1.2 "TR Inter", sans-serif; text-align: left; text-decoration: none; cursor: pointer; }
-.tr-admin .tr-admin__menu li a:hover, .tr-admin .tr-admin__collapse button:hover { background: rgba(255, 255, 255, .08); color: #fff; }
-.tr-admin .tr-admin__menu li a.is-here { background: var(--turquoise); color: #fff; }
-.tr-admin .tr-admin__collapse { flex: none; margin: 0; padding: 0 12px 10px; }
-.tr-admin .tr-admin__me { display: flex; flex: none; align-items: center; gap: 10px; padding: 12px 18px; border-top: 1px solid rgba(255, 255, 255, .1); color: #fff; overflow-wrap: anywhere; }
-.tr-admin .tr-admin__me img, .tr-admin .tr-admin__staff img { flex: none; width: 36px; height: 36px; border-radius: 50%; background: #cfe3f5; }
-.tr-admin .tr-admin__me strong { display: block; font-size: 13px; line-height: 1.25; }
-.tr-admin .tr-admin__me small { color: #aebbd0; font-size: 12px; }
-
-/* ------------------------------------------------------------------- top bar */
+/* ------------------------------------------------------------------- top row */
+.tr-admin .tr-admin__staff img { flex: none; width: 36px; height: 36px; border-radius: 50%; background: #cfe3f5; }
 .tr-admin .tr-admin__page { flex: 1 1 0; min-width: 0; }
 .tr-admin .tr-admin__top { position: sticky; z-index: 30; top: var(--bar); display: flex; align-items: center; gap: 18px; height: 64px; padding: 0 var(--gutter); border-bottom: 1px solid var(--line); background: #fff; }
-.tr-admin .tr-admin__burger { display: none; }
 .tr-admin .tr-admin__crumbs { display: flex; flex: 1 1 0; min-width: 0; align-items: center; white-space: nowrap; }
 .tr-admin .tr-admin__crumbs > * { color: var(--muted); text-decoration: none; }
 .tr-admin .tr-admin__crumbs a:hover { color: var(--blue); }
@@ -408,23 +389,57 @@
 .tr-admin .tr-table--packages .column-actions { width: 19.5%; }
 .tr-admin .tr-list:has(.tr-table--packages) .tablenav.top { display: none; }
 
-.tr-admin .tr-admin__tiles--aside .tr-mini { grid-column: 1 / -1; }
-.tr-admin .tr-admin__tiles--aside .tr-admin__tile-name { font-size: 13px; letter-spacing: -.01em; }
-.tr-admin .tr-admin__main .tr-mini h2 { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 10px; margin: 0 0 6px; font-size: 14.5px; }
+/* The numbers and the chart on the left, the months and the quick actions on the right. */
+.tr-admin .tr-beside { display: grid; grid-template-columns: minmax(0, 1fr) 392px; gap: 20px; margin: 0 0 24px; }
+.tr-admin .tr-beside__main, .tr-admin .tr-beside__side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.tr-admin .tr-beside .tr-admin__tiles { margin: 0; }
+.tr-admin .tr-beside .tr-box { margin: 0; }
+.tr-admin .tr-beside .tr-trend, .tr-admin .tr-beside .tr-quick { flex: 1 0 auto; }
+.tr-admin .tr-admin__main .tr-mini h2 { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 10px; margin: 0 0 6px; font-size: 16px; }
 .tr-admin .tr-mini h2 small { color: #6b7690; font-size: 11px; font-weight: 400; }
-.tr-admin .tr-mini table { width: 100%; margin: 0 0 8px; border-spacing: 0; }
-.tr-admin .tr-mini th, .tr-admin .tr-mini td { padding: 5px 0 5px 6px; border-bottom: 1px solid #edf0f5; font-size: 12px; text-align: right; white-space: nowrap; }
-.tr-admin .tr-mini th { color: var(--muted); font-size: 11px; font-weight: 500; }
-.tr-admin .tr-mini th:first-child, .tr-admin .tr-mini td:first-child { padding-left: 0; text-align: left; }
+.tr-admin .tr-mini table { width: 100%; border-spacing: 0; }
+.tr-admin .tr-mini th, .tr-admin .tr-mini td { height: 29px; padding: 0 0 0 6px; border-bottom: 1px solid #edf0f5; box-sizing: border-box; font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.tr-admin .tr-mini thead th { color: var(--muted); font-size: 11px; font-weight: 500; }
+.tr-admin .tr-mini th:first-child { padding-left: 4px; text-align: left; }
+.tr-admin .tr-mini td:last-child, .tr-admin .tr-mini th:last-child { padding-right: 6px; }
 .tr-admin .tr-mini a { text-decoration: none; }
 .tr-admin .tr-mini a[aria-current] { font-weight: 700; }
-.tr-admin .tr-mini .tr-link { margin-top: auto; font-size: 12.5px; }
-.tr-admin .tr-monthly-summary { overflow-x: auto; }
+.tr-admin .tr-mini .tr-scroll { container-type: inline-size; }
+.tr-admin .tr-mini th small { display: none; color: var(--muted); font-size: 11px; font-weight: 400; line-height: 1.2; }
+@container (max-width: 460px) {
+	.tr-admin .tr-mini .tr-count { display: none; }
+	.tr-admin .tr-mini th small { display: block; }
+	.tr-admin .tr-mini tbody > tr > *, .tr-admin .tr-mini tfoot > tr > * { height: 38px; }
+	.tr-admin .tr-mini tfoot td { font-size: 11.5px; letter-spacing: -.01em; }
+}
+@container (max-width: 335px) {
+	.tr-admin .tr-mini th, .tr-admin .tr-mini td { padding-left: 4px; font-size: 11.5px; }
+	.tr-admin .tr-mini thead th, .tr-admin .tr-mini tfoot td, .tr-admin .tr-mini th small { font-size: 10.5px; }
+	.tr-admin .tr-mini td:last-child, .tr-admin .tr-mini th:last-child { padding-right: 3px; }
+}
+/* The smallest phones: what was invoiced is the sum of the two that stay. */
+@container (max-width: 300px) {
+	.tr-admin .tr-mini .tr-invoiced { display: none; }
+}
+.tr-admin .tr-mini .tr-note { margin-top: 8px; margin-bottom: 0; }
+.tr-admin .tr-quick > div { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.tr-admin .tr-quick a { display: flex; flex-direction: column; align-items: center; gap: 9px; min-height: 92px; padding: 14px 4px 10px; border: 1px solid var(--line); border-radius: 10px; box-sizing: border-box; background: #fbfcfe; color: var(--text); font-size: 13px; font-weight: 500; line-height: 1.3; text-align: center; text-decoration: none; }
+.tr-admin .tr-quick a:hover { border-color: var(--blue); background: #f4f7fe; color: var(--blue); }
+
+/* A box that scrolls inside itself: about five rows, the heads and the sums stay. */
+.tr-admin .tr-scroll { position: relative; max-height: 264px; overflow: auto; border: 1px solid #edf0f5; border-radius: 8px; overscroll-behavior: auto; scrollbar-width: thin; }
+.tr-admin .tr-scroll:focus-visible { outline: 3px solid #22b8cc; outline-offset: 1px; }
+.tr-admin .tr-scroll thead { position: sticky; z-index: 2; top: 0; }
+.tr-admin .tr-scroll tfoot { position: sticky; z-index: 2; bottom: 0; }
+.tr-admin .tr-scroll thead th { background: #f6f8fb; }
+.tr-admin .tr-scroll tbody tr:last-child > * { border-bottom: 0; }
+.tr-admin .tr-scroll tfoot tr > * { border-bottom: 0; background: #f6f8fb; font-weight: 600; }
+.tr-admin .tr-scroll tfoot tr:first-child > * { border-top: 1px solid #cfd7e3; }
+.tr-admin .tr-scroll tr.is-chosen > * { background: #e8f8fa; }
 .tr-admin .tr-monthly-summary__table { width: 100%; border-spacing: 0; }
 .tr-admin .tr-monthly-summary__table th, .tr-admin .tr-monthly-summary__table td { padding: 8px 10px; border-bottom: 1px solid #edf0f5; text-align: left; white-space: nowrap; }
 .tr-admin .tr-monthly-summary__table .tr-num { text-align: right; }
-.tr-admin .tr-monthly-summary__row--current > * { background: #e8f8fa; }
-.tr-admin .tr-monthly-summary__total td { border-top: 2px solid var(--line); border-bottom: 0; font-weight: 600; }
+
 
 .tr-admin .tr-table .check-column { width: 36px; padding: 0 0 0 14px; text-align: left; vertical-align: middle; }
 .tr-admin .tr-table .check-column input { margin: 0; }
@@ -486,6 +501,7 @@
 .tr-admin .tr-trend { display: flex; flex-direction: column; }
 .tr-admin .tr-trend__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 4px 16px; margin: 0 0 10px; }
 .tr-admin .tr-admin__main .tr-trend__head h2 { margin: 0; font-size: 16.5px; }
+.tr-admin .tr-trend__head h2 small { color: var(--muted); font-size: 12.5px; font-weight: 400; }
 .tr-admin .tr-legend { display: flex; gap: 16px; margin: 2px 0 0; }
 .tr-admin .tr-legend span { display: inline-flex; align-items: center; gap: 7px; }
 .tr-admin .tr-legend i, .tr-admin .tr-donut i { flex: none; width: 11px; height: 11px; border-radius: 3px; background: var(--c); }
@@ -499,7 +515,7 @@
 .tr-admin .tr-chart__grid { stroke: #e8ecf2; }
 .tr-admin .tr-chart__base { stroke: #b9c3d2; }
 .tr-admin .tr-chart rect { fill: var(--c); }
-.tr-admin .tr-chart__wash { fill: #2563eb; opacity: .08; }
+.tr-admin .tr-chart__wash { fill: var(--c); opacity: .08; }
 .tr-admin .tr-chart__lines line { stroke: var(--c); stroke-width: 2; stroke-linecap: round; }
 .tr-admin .tr-chart__dots circle { fill: var(--c); stroke: #fff; stroke-width: 2; }
 .tr-admin .tr-chart rect.tr-chart__month { fill: transparent; }
@@ -518,14 +534,15 @@
 .tr-admin .tr-donut li strong { display: block; font-weight: 600; }
 .tr-admin .tr-donut li span { color: var(--muted); }
 .tr-admin .tr-donut li strong { color: var(--text); }
-.tr-admin .tr-months__scroll { position: relative; margin: 0 0 12px; overflow-x: auto; container-type: inline-size; }
+.tr-admin .tr-months__scroll { max-height: 312px; margin: 0 0 12px; container-type: inline-size; }
 .tr-admin .tr-months th { font-weight: 500; }
 .tr-admin .tr-months .tr-monthly-summary__table th, .tr-admin .tr-months .tr-monthly-summary__table td { padding-right: 6px; padding-left: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .tr-admin .tr-months thead th { color: var(--muted); font-size: 12.5px; }
 .tr-admin .tr-months th small { display: none; color: var(--muted); font-size: 11px; font-weight: 400; white-space: normal; }
-.tr-admin .tr-months tfoot th { border-top: 2px solid var(--line); border-bottom: 0; font-weight: 600; }
 @container (max-width: 530px) {
 	.tr-admin .tr-chart .tr-chart__many { display: none; }
+}
+@container (max-width: 560px) {
 	.tr-admin .tr-months .tr-monthly-summary__table .tr-count { display: none; }
 	.tr-admin .tr-months th small { display: block; white-space: nowrap; }
 }
@@ -536,6 +553,10 @@
 	.tr-admin .tr-chart .tr-chart__other { display: none; }
 	.tr-admin .tr-months .tr-monthly-summary__table th, .tr-admin .tr-months .tr-monthly-summary__table td { padding-right: 2px; padding-left: 2px; font-size: 11.5px; }
 	.tr-admin .tr-months .tr-monthly-summary__table thead th { font-size: 10.5px; }
+	.tr-admin .tr-months .tr-monthly-summary__table tfoot th, .tr-admin .tr-months .tr-monthly-summary__table th small { white-space: normal; }
+}
+@container (max-width: 300px) {
+	.tr-admin .tr-months .tr-monthly-summary__table .tr-invoiced { display: none; }
 }
 .tr-admin .tr-admin__main .tr-note { margin: 0 0 6px; color: var(--muted); font-size: 12.5px; }
 .tr-admin .tr-measures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
@@ -550,10 +571,8 @@
 	.tr-admin .tr-admin__tile:has(.tr-spark) strong { font-size: 19px; }
 }
 @media (min-width: 1500px) {
-	.tr-admin .tr-admin__tiles--aside { grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 392px); gap: 14px; }
-	.tr-admin .tr-admin__tiles--aside .tr-mini { grid-column: auto; }
-	.tr-admin .tr-admin__tiles--aside .tr-admin__tile:not(.tr-mini) { flex-direction: column; gap: 10px; padding: 14px; }
-	.tr-admin .tr-admin__tiles--aside .tr-admin__tile:not(.tr-mini) strong { font-size: 18px; white-space: nowrap; }
+	.tr-admin .tr-beside .tr-admin__tile { flex-direction: column; gap: 10px; padding: 14px; }
+	.tr-admin .tr-beside .tr-admin__tile strong { font-size: 19px; white-space: nowrap; }
 }
 @media (max-width: 1499px) {
 	.tr-admin .tr-table--packages .column-name { width: 17%; }
@@ -607,29 +626,19 @@
 	.tr-admin .tr-admin__top { gap: 12px; }
 }
 @media (max-width: 1399px) {
-	.tr-admin { --menu: 184px; --gutter: 20px; }
+	.tr-admin { --gutter: 20px; }
 	.tr-admin .tr-admin__crumbs a { display: none; }
 	.tr-admin .tr-admin__crumbs > * + *::before { display: none; }
 }
-/* -------------------------------------------------------------- "Collapse Menu" */
-@media (min-width: 1200px) {
-	.tr-admin.is-collapsed { --menu: 60px; }
-	.tr-admin.is-collapsed .tr-admin__word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-	.tr-admin.is-collapsed .tr-admin__brand, .tr-admin.is-collapsed .tr-admin__me { justify-content: center; padding-right: 0; padding-left: 0; }
-	.tr-admin.is-collapsed .tr-admin__menu li a, .tr-admin.is-collapsed .tr-admin__collapse button { justify-content: center; padding: 0; }
-	.tr-admin.is-collapsed .tr-admin__menu ul { padding-right: 10px; padding-left: 10px; }
-	.tr-admin.is-collapsed .tr-admin__collapse .tr-admin__icon { transform: rotate(180deg); }
+@media (max-width: 1499px) {
+	.tr-admin .tr-beside .tr-beside__main .tr-admin__tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 783px) and (max-width: 1199px) {
-	.tr-admin { --menu: 56px; --gutter: 18px; }
-	.tr-admin .tr-admin__menu .tr-admin__word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-	.tr-admin .tr-admin__brand, .tr-admin .tr-admin__me { justify-content: center; padding-right: 0; padding-left: 0; }
-	.tr-admin .tr-admin__menu li a { justify-content: center; padding: 0; }
-	.tr-admin .tr-admin__menu ul { padding-right: 9px; padding-left: 9px; }
-	.tr-admin .tr-admin__collapse { display: none; }
+	.tr-admin { --gutter: 18px; }
 	.tr-admin .tr-admin__staff > span { display: none; }
 }
 @media (max-width: 1100px) {
+	.tr-admin .tr-beside { grid-template-columns: minmax(0, 1fr); }
 	.tr-admin .tr-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.tr-admin .tr-fields__four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.tr-admin .tr-two { grid-template-columns: minmax(0, 1fr); }
@@ -673,16 +682,7 @@
 @media (max-width: 782px) {
 	.tr-admin { --bar: 46px; --gutter: 14px; display: block; }
 	.tangnest-robotics-page.auto-fold #wpcontent { padding-left: 0; }
-	.tr-admin .tr-admin__menu { display: none; width: auto; }
-	.tr-admin .tr-admin__open:checked ~ .tr-admin__menu { display: block; }
-	.tr-admin .tr-admin__menu-in { position: static; height: auto; }
-	.tr-admin .tr-admin__menu ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-	.tr-admin .tr-admin__menu li { margin: 0; }
-	.tr-admin .tr-admin__menu li a { min-height: 44px; }
-	.tr-admin .tr-admin__collapse, .tr-admin .tr-admin__me { display: none; }
 	.tr-admin .tr-admin__top { position: static; flex-wrap: wrap; gap: 8px 10px; height: auto; padding: 8px var(--gutter); }
-	.tr-admin .tr-admin__burger { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 8px; background: var(--navy); color: #fff; cursor: pointer; }
-	.tr-admin .tr-admin__open:focus-visible ~ .tr-admin__page .tr-admin__burger { outline: 3px solid #22b8cc; outline-offset: 2px; }
 	.tr-admin .tr-admin__search { flex: 1 0 100%; order: 5; height: 44px; }
 	.tr-admin .tr-admin__search input { height: 42px; font-size: 16px; }
 	.tr-admin .tr-admin__search button { height: 42px; }

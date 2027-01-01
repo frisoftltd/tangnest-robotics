@@ -707,6 +707,23 @@ class TR_Invoice_Actions {
 		exit;
 	}
 
+	const CSV_HEADER = [ 'ID', 'Family', 'Period', 'Amount', 'Currency', 'Status', 'Due Date', 'Paid Date', 'Method', 'Reference' ];
+
+	public static function csv_row( object $invoice, string $family ): array {
+		return [
+			$invoice->id,
+			$family,
+			$invoice->period,
+			$invoice->amount,
+			$invoice->currency,
+			$invoice->status,
+			$invoice->due_date,
+			$invoice->paid_at,
+			$invoice->payment_method,
+			$invoice->payment_reference,
+		];
+	}
+
 	private static function export_csv( array $ids ): void {
 		$rows = [];
 		foreach ( $ids as $id ) {
@@ -718,21 +735,10 @@ class TR_Invoice_Actions {
 			$family = TR_Families::get( (int) $invoice->family_id );
 			$user   = $family ? get_userdata( (int) $family->parent_user_id ) : null;
 
-			$rows[] = [
-				$invoice->id,
-				$user ? $user->display_name : '',
-				$invoice->period,
-				$invoice->amount,
-				$invoice->currency,
-				$invoice->status,
-				$invoice->due_date,
-				$invoice->paid_at,
-				$invoice->payment_method,
-				$invoice->payment_reference,
-			];
+			$rows[] = self::csv_row( $invoice, $user ? $user->display_name : '' );
 		}
 
-		TR_Csv::send( 'invoices', [ 'ID', 'Family', 'Period', 'Amount', 'Currency', 'Status', 'Due Date', 'Paid Date', 'Method', 'Reference' ], $rows );
+		TR_Csv::send( 'invoices', self::CSV_HEADER, $rows );
 		exit;
 	}
 

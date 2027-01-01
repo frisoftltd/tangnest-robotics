@@ -11,8 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  */
 class TR_Invoices_Table extends TR_Admin_Table {
 
-	const PERIOD_FILTER_META_KEY     = 'tr_invoices_period_filter';
-	const MONTHLY_COLLAPSED_META_KEY = 'tr_invoices_monthly_collapsed';
+	const PERIOD_FILTER_META_KEY = 'tr_invoices_period_filter';
 
 	private array $summary = [];
 
@@ -329,7 +328,7 @@ class TR_Invoices_Table extends TR_Admin_Table {
 	public function prepare_items(): void {
 		global $wpdb;
 
-		$per_page     = 20;
+		$per_page     = $this->each;
 		$current_page = $this->get_pagenum();
 
 		$orderby_map = [
@@ -465,9 +464,19 @@ class TR_Invoices_Table extends TR_Admin_Table {
 		];
 	}
 
-	/** The box next to the tiles: the three newest months. The table with twelve opens below it. */
-	public function render_mini_summary(): void {
-		$kept = TR_Admin_Stats::months();
+	/** The box next to the tiles: every month with an invoice, newest first. It scrolls inside itself; the sum stays in view. */
+	public function render_month_box(): void {
+		$kept  = TR_Admin_Stats::months();
+		// Where the box is narrow, the count stands under the month instead of in its own column.
+		$small = static fn( array $row ): string => '<small>' . esc_html( sprintf( /* translators: %s: number of invoices */ _n( '%s invoice', '%s invoices', $row['invoice_count'], 'tangnest-robotics' ), number_format( $row['invoice_count'] ) ) ) . '</small>';
+		$total = self::monthly_breakdown_total( $kept['rows'] );
+		$cells = static function ( array $row ): void {
+			echo '<td class="tr-count">' . esc_html( number_format( $row['invoice_count'] ) ) . '</td>';
+			echo '<td class="tr-invoiced">' . esc_html( number_format( $row['invoiced'] ) ) . '</td>';
+			foreach ( [ number_format( $row['collected'] ), number_format( $row['outstanding'] ), number_format( $row['collection_rate'], 1 ) . '%' ] as $cell ) {
+				echo '<td>' . esc_html( $cell ) . '</td>';
+			}
+		};
 		?>
 		<section class="tr-admin__tile tr-mini">
 			<div>
@@ -475,26 +484,75 @@ class TR_Invoices_Table extends TR_Admin_Table {
 				<?php if ( empty( $kept['rows'] ) ) : ?>
 					<p><?php esc_html_e( 'No invoices yet.', 'tangnest-robotics' ); ?></p>
 				<?php else : ?>
-					<table>
-						<thead><tr><th><?php esc_html_e( 'Period', 'tangnest-robotics' ); ?></th><th><?php esc_html_e( 'Invoices', 'tangnest-robotics' ); ?></th><th><?php esc_html_e( 'Invoiced', 'tangnest-robotics' ); ?></th><th><?php esc_html_e( 'Collected', 'tangnest-robotics' ); ?></th><th><?php esc_html_e( 'Outstanding', 'tangnest-robotics' ); ?></th><th><?php esc_html_e( 'Rate', 'tangnest-robotics' ); ?></th></tr></thead>
-						<tbody>
-							<?php foreach ( array_slice( $kept['rows'], 0, 3 ) as $row ) : ?>
-								<tr>
-									<td><?php echo $this->month_link( $row['period'] ); // Escaped where it is built. ?></td>
-									<td><?php echo esc_html( number_format( $row['invoice_count'] ) ); ?></td>
-									<td><?php echo esc_html( number_format( $row['invoiced'] ) ); ?></td>
-									<td><?php echo esc_html( number_format( $row['collected'] ) ); ?></td>
-									<td><?php echo esc_html( number_format( $row['outstanding'] ) ); ?></td>
-									<td><?php echo esc_html( number_format( $row['collection_rate'], 1 ) ); ?>%</td>
-								</tr>
-							<?php endforeach; ?>
-						</tbody>
-					</table>
-					<a class="tr-link" href="<?php echo esc_url( self::toggle_url() ); ?>"><?php echo esc_html( self::monthly_summary_collapsed() ? __( 'Show more months, with totals', 'tangnest-robotics' ) : __( 'Hide the longer list', 'tangnest-robotics' ) ); ?></a>
+					<div class="tr-scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'Monthly Summary', 'tangnest-robotics' ); ?>">
+						<table>
+							<thead><tr><th scope="col"><?php esc_html_e( 'Period', 'tangnest-robotics' ); ?></th><th scope="col" class="tr-count"><?php esc_html_e( 'Invoices', 'tangnest-robotics' ); ?></th><th scope="col" class="tr-invoiced"><?php esc_html_e( 'Invoiced', 'tangnest-robotics' ); ?></th><th scope="col"><?php esc_html_e( 'Collected', 'tangnest-robotics' ); ?></th><th scope="col"><?php esc_html_e( 'Outstanding', 'tangnest-robotics' ); ?></th><th scope="col"><?php esc_html_e( 'Rate', 'tangnest-robotics' ); ?></th></tr></thead>
+							<tbody>
+								<?php foreach ( $kept['rows'] as $row ) : ?><tr<?php echo $row['period'] === $this->resolve_period_filter() ? ' class="is-chosen"' : ''; ?>><th scope="row"><?php echo $this->month_link( $row['period'] ) . $small( $row ); // Escaped where it is built. ?></th><?php $cells( $row ); ?></tr><?php endforeach; ?>
+							</tbody>
+							<tfoot><tr><th scope="row"><?php echo esc_html__( 'Total', 'tangnest-robotics' ) . $small( $total ); // Escaped where it is built. ?></th><?php $cells( $total ); ?></tr></tfoot>
+						</table>
+					</div>
 				<?php endif; ?>
+				<p class="tr-note"><?php
+					printf(
+						/* translators: %s: link to the Camps screen */
+						esc_html__( 'Camp revenue is shown separately under %s.', 'tangnest-robotics' ),
+						'<a href="' . esc_url( admin_url( 'admin.php?page=' . TR_Admin_Menu::PAGE_CAMPS ) ) . '">' . esc_html__( 'Robotics → Camps', 'tangnest-robotics' ) . '</a>'
+					);
+				?></p>
 			</div>
 		</section>
 		<?php
+	}
+
+	/** The last four months up to this one: what came in and what is still owed. */
+	public function render_overview(): void {
+		$rows = [];
+		for ( $back = 3; $back >= 0; $back-- ) {
+			$rows[ gmdate( 'Y-m', strtotime( current_time( 'Y-m' ) . '-01 -' . $back . ' months' ) ) ] = self::totals_from_status_map( [] );
+		}
+		foreach ( TR_Admin_Stats::months()['rows'] as $row ) {
+			if ( isset( $rows[ $row['period'] ] ) ) {
+				$rows[ $row['period'] ] = $row;
+			}
+		}
+		?>
+		<section class="tr-box tr-trend">
+			<div class="tr-trend__head">
+				<h2><?php esc_html_e( 'Collection Overview', 'tangnest-robotics' ); ?> <small><?php esc_html_e( 'Last 4 months, by invoice month', 'tangnest-robotics' ); ?></small></h2>
+				<p class="tr-legend"><span><i class="tr-is-turquoise"></i><?php esc_html_e( 'Collected', 'tangnest-robotics' ); ?></span><span><i class="tr-is-orange"></i><?php esc_html_e( 'Outstanding', 'tangnest-robotics' ); ?></span></p>
+			</div>
+			<?php echo TR_Analytics_Page::lines( $rows ); // Escaped where it is built. ?>
+		</section>
+		<?php
+	}
+
+	/** Four ways into what staff do most. The tabs open for all months: money is owed from older ones too. */
+	public static function render_quick_actions(): void {
+		$to = static fn( array $more ): string => add_query_arg( $more, admin_url( 'admin.php' ) );
+		?>
+		<section class="tr-box tr-quick">
+			<h2><?php esc_html_e( 'Quick Actions', 'tangnest-robotics' ); ?></h2>
+			<div>
+				<?php foreach ( [
+					[ 'blue', 'plus', __( 'Create invoice', 'tangnest-robotics' ), $to( [ 'page' => TR_Admin_Menu::PAGE_FAMILIES, 'tr_for' => 'invoice' ] ) ],
+					[ 'green', 'mail', __( 'Send reminder', 'tangnest-robotics' ), $to( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'status' => 'overdue', 'period' => '' ] ) ],
+					[ 'purple', 'money', __( 'Record payment', 'tangnest-robotics' ), $to( [ 'page' => TR_Admin_Menu::PAGE_INVOICES, 'status' => 'pending', 'period' => '' ] ) ],
+					[ 'orange', 'download', __( 'Export CSV', 'tangnest-robotics' ), TR_Csv::button( TR_Admin_Menu::PAGE_INVOICES )[1] ],
+				] as [ $colour, $icon, $name, $url ] ) : ?><a href="<?php echo esc_url( $url ); ?>"><span class="tr-admin__square tr-admin__square--<?php echo esc_attr( $colour ); ?>"><?php echo TR_Admin_Shell::icon( $icon ); // Escaped where it is built. ?></span><?php echo esc_html( $name ); ?></a><?php endforeach; ?>
+			</div>
+		</section>
+		<?php
+	}
+
+	/** The same columns as the bulk action "Export to CSV". */
+	protected function csv_header(): array {
+		return TR_Invoice_Actions::CSV_HEADER;
+	}
+
+	protected function csv_row( object $item ): array {
+		return TR_Invoice_Actions::csv_row( $item, (string) $item->display_name );
 	}
 
 	/** This address without what belongs to one look only: a page number, an old message. */
@@ -506,13 +564,9 @@ class TR_Invoices_Table extends TR_Admin_Table {
 		return '<a href="' . esc_url( add_query_arg( 'period', $period, self::here() ) ) . '"' . ( $period === $this->resolve_period_filter() ? ' aria-current="true"' : '' ) . '>' . esc_html( $period ) . '</a>';
 	}
 
-	private static function toggle_url(): string {
-		return wp_nonce_url( add_query_arg( 'tr_toggle_monthly', '1', self::here() ), 'tr_toggle_monthly_summary' );
-	}
-
 	/**
 	 * Per-period rows for the Monthly summary table (v0.11.1 Task 2) —
-	 * the last $limit periods that have any invoices, newest first, each
+	 * every period that has any invoices, newest first, each
 	 * using the exact same totals_from_status_map() maths as the scoped
 	 * summary bar above, so a row and the cards agree exactly when that
 	 * period is the one selected.
@@ -525,14 +579,11 @@ class TR_Invoices_Table extends TR_Admin_Table {
 	 * only later forgiven, which is a different thing from one voided
 	 * outright.
 	 */
-	public static function monthly_breakdown( int $limit = 12 ): array {
+	public static function monthly_breakdown(): array {
 		global $wpdb;
 		$invoices_table = TR_DB::table_invoices();
 
-		$periods = $wpdb->get_col( $wpdb->prepare(
-			"SELECT DISTINCT period FROM {$invoices_table} WHERE " . TR_Families::family_id_in_type( 'family_id' ) . " ORDER BY period DESC LIMIT %d",
-			[ $limit ]
-		) );
+		$periods = $wpdb->get_col( "SELECT DISTINCT period FROM {$invoices_table} WHERE " . TR_Families::family_id_in_type( 'family_id' ) . ' ORDER BY period DESC' );
 
 		if ( empty( $periods ) ) {
 			return [];
@@ -590,98 +641,6 @@ class TR_Invoices_Table extends TR_Admin_Table {
 			: 0.0;
 
 		return $total;
-	}
-
-	/**
-	 * Whether the table with all twelve months is closed — user meta, not a
-	 * site option, so one admin can open it without affecting anyone else's
-	 * screen. v0.20.2: closed until somebody opens it ('0'), because the
-	 * newest three months always stand next to the tiles.
-	 */
-	public static function monthly_summary_collapsed(): bool {
-		return '0' !== (string) get_user_meta( get_current_user_id(), self::MONTHLY_COLLAPSED_META_KEY, true );
-	}
-
-	/**
-	 * The toggle link is a plain nonced GET round-trip, like every other
-	 * interactive control on this screen (row actions, bulk actions,
-	 * filters): it works without JavaScript, and the choice is kept.
-	 */
-	public static function maybe_handle_monthly_toggle(): void {
-		if ( ! isset( $_GET['tr_toggle_monthly'] ) || TR_Admin_Menu::PAGE_INVOICES !== ( $_GET['page'] ?? '' ) ) {
-			return;
-		}
-
-		check_admin_referer( 'tr_toggle_monthly_summary' );
-
-		if ( ! current_user_can( TR_Admin_Menu::CAP ) ) {
-			wp_die( esc_html__( 'You do not have permission to do that.', 'tangnest-robotics' ) );
-		}
-
-		$user_id   = get_current_user_id();
-		$collapsed = self::monthly_summary_collapsed();
-		update_user_meta( $user_id, self::MONTHLY_COLLAPSED_META_KEY, $collapsed ? '0' : '1' );
-
-		wp_safe_redirect( remove_query_arg( [ 'tr_toggle_monthly', '_wpnonce' ], $_SERVER['REQUEST_URI'] ?? '' ) );
-		exit;
-	}
-
-	public function render_monthly_breakdown(): void {
-		$breakdown = TR_Admin_Stats::months()['rows'];
-		if ( self::monthly_summary_collapsed() || empty( $breakdown ) ) {
-			return;
-		}
-
-		$selected_period = $this->resolve_period_filter();
-		$total           = self::monthly_breakdown_total( $breakdown );
-		?>
-		<section class="tr-box tr-monthly-summary">
-			<h2><?php esc_html_e( 'Monthly summary (RWF)', 'tangnest-robotics' ); ?></h2>
-			<table class="tr-monthly-summary__table">
-				<thead>
-					<tr>
-						<th><?php esc_html_e( 'Period', 'tangnest-robotics' ); ?></th>
-						<th class="tr-num"><?php esc_html_e( 'Invoices', 'tangnest-robotics' ); ?></th>
-						<th class="tr-num"><?php esc_html_e( 'Invoiced', 'tangnest-robotics' ); ?></th>
-						<th class="tr-num"><?php esc_html_e( 'Collected', 'tangnest-robotics' ); ?></th>
-						<th class="tr-num"><?php esc_html_e( 'Outstanding', 'tangnest-robotics' ); ?></th>
-						<th class="tr-num"><?php esc_html_e( 'Rate', 'tangnest-robotics' ); ?></th>
-					</tr>
-				</thead>
-				<tbody>
-					<?php foreach ( $breakdown as $row ) : ?>
-						<tr<?php echo $row['period'] === $selected_period ? ' class="tr-monthly-summary__row--current"' : ''; ?>>
-							<td><?php echo $this->month_link( $row['period'] ); // Escaped where it is built. ?></td>
-							<td class="tr-num"><?php echo esc_html( number_format( $row['invoice_count'] ) ); ?></td>
-							<td class="tr-num"><?php echo esc_html( number_format( $row['invoiced'], 0 ) ); ?></td>
-							<td class="tr-num"><?php echo esc_html( number_format( $row['collected'], 0 ) ); ?></td>
-							<td class="tr-num"><?php echo esc_html( number_format( $row['outstanding'], 0 ) ); ?></td>
-							<td class="tr-num"><?php echo esc_html( number_format( $row['collection_rate'], 1 ) ); ?>%</td>
-						</tr>
-					<?php endforeach; ?>
-				</tbody>
-				<tfoot>
-					<tr class="tr-monthly-summary__total">
-						<td><?php esc_html_e( 'Total', 'tangnest-robotics' ); ?></td>
-						<td class="tr-num"><?php echo esc_html( number_format( $total['invoice_count'] ) ); ?></td>
-						<td class="tr-num"><?php echo esc_html( number_format( $total['invoiced'], 0 ) ); ?></td>
-						<td class="tr-num"><?php echo esc_html( number_format( $total['collected'], 0 ) ); ?></td>
-						<td class="tr-num"><?php echo esc_html( number_format( $total['outstanding'], 0 ) ); ?></td>
-						<td class="tr-num"><?php echo esc_html( number_format( $total['collection_rate'], 1 ) ); ?>%</td>
-					</tr>
-				</tfoot>
-			</table>
-			<p class="description tr-monthly-summary__note">
-				<?php
-				printf(
-					/* translators: %s: link to the Camps screen */
-					esc_html__( 'Camp revenue is shown separately under %s.', 'tangnest-robotics' ),
-					'<a href="' . esc_url( admin_url( 'admin.php?page=' . TR_Admin_Menu::PAGE_CAMPS ) ) . '">' . esc_html__( 'Robotics → Camps', 'tangnest-robotics' ) . '</a>'
-				);
-				?>
-			</p>
-		</section>
-		<?php
 	}
 
 	public function column_default( $item, $column_name ) {

@@ -13,7 +13,7 @@ class TR_Csv {
 	const NONCE = 'tr_csv_export';
 
 	/** What a list is narrowed to and sorted by. It goes from the screen's address into the button's. */
-	const KEEP = [ 'status', 's', 'view', 'package_id', 'invoice', 'orderby', 'order', 'range', 'from', 'to' ];
+	const KEEP = [ 'status', 's', 'view', 'package_id', 'invoice', 'orderby', 'order', 'range', 'from', 'to', 'period', 'program_id', 'family_id' ];
 
 	/** page => what makes the file: name, header, rows. */
 	private static function makers(): array {
@@ -22,6 +22,7 @@ class TR_Csv {
 			TR_Admin_Menu::PAGE_STUDENTS  => static fn(): array => array_merge( [ 'students' ], ( new TR_Students_Table() )->export() ),
 			TR_Admin_Menu::PAGE_ONLINE    => static fn(): array => array_merge( [ 'online' ], ( new TR_Online_Table() )->export() ),
 			TR_Admin_Menu::PAGE_CAMPS     => static fn(): array => array_merge( [ 'camps' ], ( new TR_Camps_Table() )->export() ),
+			TR_Admin_Menu::PAGE_INVOICES  => static fn(): array => array_merge( [ 'invoices' ], ( new TR_Invoices_Table() )->export() ),
 			TR_Admin_Menu::PAGE_ANALYTICS => [ 'TR_Analytics_Page', 'export' ],
 		];
 	}
